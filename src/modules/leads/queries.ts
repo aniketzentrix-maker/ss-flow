@@ -2,6 +2,7 @@ import { prisma } from "@/db";
 import { findDuplicateMatches } from "@/modules/leads/duplicates";
 import { LEAD_STALE_WARNING_DAYS, staleThresholdDate } from "@/modules/leads/follow-up";
 import { BUSINESS_ROOTS } from "@/lib/domain/business-categories";
+import { normalizeProductGst } from "@/lib/domain/gst";
 import { flattenVariantSpecs, MERGED_PRODUCT_SKUS } from "@/lib/domain/product-spec-fields";
 
 export async function leadProductCatalog(plantIds: string[]) {
@@ -63,6 +64,7 @@ export async function leadProductCatalog(plantIds: string[]) {
       sku: true,
       categoryId: true,
       plantId: true,
+      gstPercent: true,
       category: { select: { id: true, name: true, code: true, parentId: true } },
       variants: {
         where: { isActive: true },
@@ -185,6 +187,7 @@ export async function leadProductCatalog(plantIds: string[]) {
         sku: product.sku,
         categoryId: uiCat ? uiCat.id : (product.categoryId ?? ""),
         categoryName: uiCat ? uiCat.name : "",
+        gstPercent: normalizeProductGst(product.gstPercent?.toString()),
         variants: product.variants.map((variant) => {
           const materialMaster = variant.materialMaster;
           const attributes =

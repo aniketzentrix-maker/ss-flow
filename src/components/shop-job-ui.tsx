@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { AlertCallout } from "@/components/alert-callout";
 import { ShopPrepareMaterial } from "@/components/shop-prepare-material";
 import { formatQty, kg, labelFor, when } from "@/lib/format";
 import type { ShopJobView } from "@/lib/shop/job-access";
+import type { SemanticTone } from "@/lib/semantic-colors";
 
 export function ShopAlert({
   tone = "info",
@@ -12,17 +14,12 @@ export function ShopAlert({
   title: string;
   children: React.ReactNode;
 }) {
-  const styles =
-    tone === "warning"
-      ? "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      : tone === "danger"
-        ? "border-red-200 bg-red-50 text-red-950 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
-        : "border-border bg-muted/20 text-foreground";
+  const alertTone: SemanticTone = tone === "danger" ? "danger" : tone === "warning" ? "warning" : "info";
   return (
-    <div className={`rounded-xl border p-4 text-sm ${styles}`}>
+    <AlertCallout tone={alertTone} className="rounded-xl p-4" role={tone === "danger" ? "alert" : "status"}>
       <p className="font-semibold">{title}</p>
-      <div className="mt-1 text-muted [&_a]:text-accent [&_a]:underline">{children}</div>
-    </div>
+      <div className="mt-1 font-normal text-muted [&_a]:text-accent [&_a]:underline">{children}</div>
+    </AlertCallout>
   );
 }
 

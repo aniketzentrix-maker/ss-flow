@@ -743,7 +743,7 @@ export function ProductVariantManager({
                             ₹{variant.sellingPrice}/{variant.unit?.symbol || "UOM"}
                           </span>
                         ) : (
-                          <span className="inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                          <span className="inline-flex rounded-md border border-warning-border bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
                             Rate pending
                           </span>
                         )}

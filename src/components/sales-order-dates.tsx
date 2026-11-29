@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { FormFeedback } from "@/components/form-feedback";
@@ -51,9 +52,9 @@ export function SalesOrderDatesEditor({
         </Field>
       </div>
       {isPromisedLate ? (
-        <p className="text-xs text-amber-700 dark:text-amber-300">
+        <AlertCallout size="sm">
           Notice: Promised delivery date ({promised}) is later than customer&apos;s required delivery date ({requiredDate}).
-        </p>
+        </AlertCallout>
       ) : null}
       <FormFeedback error={error} success={success} />
       <div className="flex gap-2">

@@ -86,7 +86,7 @@ export function usePost() {
         // Structured pending-rate lists render in the panel; keep toast short.
         const toastMsg =
           code === "QUOTATION_RATES_PENDING"
-            ? "Final quotation banane ke liye pending items ka rate set karein."
+            ? "Set rates on pending items before generating the final quotation."
             : errorMsg;
         toast.error(toastMsg);
         return null;

@@ -6,7 +6,7 @@ import {
 
 export const QUOTATION_RATES_PENDING_CODE = "QUOTATION_RATES_PENDING";
 export const QUOTATION_RATES_PENDING_MESSAGE =
-  "Final quotation banane ke liye in items ka rate set karein:";
+  "Set rates on these items before generating the final quotation:";
 
 export type LeadItemRateFields = {
   marketPrice?: { toString(): string } | string | null;

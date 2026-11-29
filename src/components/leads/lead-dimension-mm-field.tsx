@@ -127,7 +127,7 @@ export function LeadDimensionMmField({
               <span className="font-semibold text-foreground">{formatLinearMm(convertedPreview)} mm</span>
             </p>
           ) : inchRaw.trim() && parseInchValue(inchRaw) == null ? (
-            <p className="text-xs text-amber-700 dark:text-amber-200">Enter a valid inch value.</p>
+            <p className="text-xs font-medium text-warning">Enter a valid inch value.</p>
           ) : null}
         </div>
       )}

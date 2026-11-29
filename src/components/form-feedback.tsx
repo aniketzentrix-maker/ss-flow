@@ -1,4 +1,4 @@
-import { semanticColors } from "@/lib/semantic-colors";
+import { AlertCallout } from "@/components/alert-callout";
 
 export function FormFeedback({
   error,
@@ -10,17 +10,14 @@ export function FormFeedback({
   return (
     <div className="space-y-2">
       {error ? (
-        <p className={`rounded-[10px] ${semanticColors.danger.bg} px-3 py-2 text-sm ${semanticColors.danger.text}`} role="alert">
+        <AlertCallout tone="danger" role="alert">
           {error}
-        </p>
+        </AlertCallout>
       ) : null}
       {success ? (
-        <p
-          className={`rounded-[10px] border ${semanticColors.success.border} ${semanticColors.success.bg} px-3 py-2 text-sm font-medium ${semanticColors.success.text}`}
-          role="status"
-        >
+        <AlertCallout tone="success" role="status">
           {success}
-        </p>
+        </AlertCallout>
       ) : null}
     </div>
   );

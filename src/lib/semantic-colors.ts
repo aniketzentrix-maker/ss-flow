@@ -62,7 +62,9 @@ export function getIconContainerClass(tone: SemanticTone): string {
 
 /**
  * Get alert/message box classes for form feedback and notifications.
+ * Includes border + medium weight so warnings stay readable on light cards.
  */
 export function getAlertClass(tone: SemanticTone): string {
-  return `rounded-[10px] ${semanticColors[tone].bg} px-3 py-2 text-sm ${semanticColors[tone].text}`;
+  const colors = semanticColors[tone];
+  return `rounded-[10px] border ${colors.border} ${colors.bg} px-3 py-2 text-sm font-medium ${colors.text}`;
 }

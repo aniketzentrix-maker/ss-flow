@@ -9,6 +9,7 @@ import {
   useWatch,
   type UseFormRegisterReturn,
 } from "react-hook-form";
+import { AlertCallout } from "@/components/alert-callout";
 import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass } from "@/components/form-controls";
 import { usePost } from "@/components/use-post";
@@ -993,9 +994,9 @@ export function SubmitForm({
           </Field>
         ),
       )}
-      <p className={`rounded-[10px] px-3 py-2 text-sm ${reconciled ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
+      <AlertCallout tone={reconciled ? "success" : "warning"}>
         Output {output.toFixed(3)} kg · Consumed {consumed.toFixed(3)} kg {reconciled ? "· balanced" : "· check quantities"}
-      </p>
+      </AlertCallout>
       <Field label="Closing counter">
         <input className={controlClass} {...form.register("closingReading")} />
       </Field>
@@ -1047,12 +1048,16 @@ export function IdAction({
   redirectTo,
   confirmText,
   body,
+  disabled = false,
+  disabledReason,
 }: {
   url: string;
   label: string;
   redirectTo?: string;
   confirmText?: string;
   body?: Record<string, unknown>;
+  disabled?: boolean;
+  disabledReason?: string | null;
 }) {
   const { post, error, success, pending } = usePost();
   const { confirm, ConfirmDialog } = useConfirmModal();
@@ -1060,8 +1065,10 @@ export function IdAction({
     <div className="space-y-2">
       <button
         type="button"
-        disabled={pending}
+        disabled={pending || disabled}
+        title={disabled && disabledReason ? disabledReason : undefined}
         onClick={() => {
+          if (disabled) return;
           if (confirmText) {
             confirm({
               title: label,
@@ -1266,10 +1273,12 @@ export function DispatchForm({
       customerId: customers[0]?.id ?? "",
       batchId: batches[0]?.id ?? "",
       salesOrderItemId: "",
+      deliveryAddress: "",
       qty: "",
     },
   });
   const customerId = form.watch("customerId");
+  const salesOrderItemId = form.watch("salesOrderItemId");
   const linesForCustomer = salesLines.filter((line) => line.customerId === customerId);
   return (
     <form
@@ -1280,6 +1289,7 @@ export function DispatchForm({
           {
             ...values,
             salesOrderItemId: values.salesOrderItemId || undefined,
+            deliveryAddress: values.deliveryAddress?.trim() || undefined,
           },
           "/dispatch",
         ),
@@ -1314,6 +1324,17 @@ export function DispatchForm({
       <Field label="Qty kg" required>
         <input className={controlClass} inputMode="decimal" placeholder="0.000" {...form.register("qty")} />
       </Field>
+      {salesOrderItemId ? (
+        <div className="md:col-span-2">
+          <Field label="Delivery address" required>
+            <textarea
+              className={`${controlClass} min-h-20`}
+              placeholder="Confirm ship-to address"
+              {...form.register("deliveryAddress")}
+            />
+          </Field>
+        </div>
+      ) : null}
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button pending={pending}>Dispatch</Button>
@@ -1642,9 +1663,9 @@ export function SalesOrderForm({
           </Field>
         </div>
         {isPromisedLate ? (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
+          <AlertCallout size="sm">
             <span className="font-semibold">Notice:</span> Promised delivery date ({promisedDate}) is later than customer&apos;s required delivery date ({requiredDeliveryDate}).
-          </div>
+          </AlertCallout>
         ) : null}
       </div>
       <Field label="Priority">

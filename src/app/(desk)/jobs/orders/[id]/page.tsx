@@ -77,7 +77,7 @@ export default async function JobBoardOrderPage({ params }: { params: Promise<{ 
                   {job.sequence}. {job.name}
                 </span>
                 {locked ? (
-                  <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                  <span className="mt-0.5 block text-xs font-medium text-warning">
                     Blocked by {job.predecessors.find((l) => l.predecessor.status !== "closed")?.predecessor.name}
                   </span>
                 ) : null}

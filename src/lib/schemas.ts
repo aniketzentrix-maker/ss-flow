@@ -230,6 +230,8 @@ export const dispatchSchema = z.object({
   batchId: z.string().uuid(),
   qty,
   salesOrderItemId: z.string().uuid().optional(),
+  /** Confirmed delivery address for this shipment (required when dispatching against an SO line). */
+  deliveryAddress: z.string().trim().max(500).optional(),
 });
 
 const optionalRate = z.preprocess((value) => {

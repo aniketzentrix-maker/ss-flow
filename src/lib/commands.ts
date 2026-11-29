@@ -1891,7 +1891,13 @@ export async function requestCorrection(
 
 export async function dispatchGoods(
   session: SessionUser,
-  input: { customerId: string; batchId: string; qty: string; salesOrderItemId?: string },
+  input: {
+    customerId: string;
+    batchId: string;
+    qty: string;
+    salesOrderItemId?: string;
+    deliveryAddress?: string;
+  },
   key: string | null,
 ) {
   allow(session, "dispatch.manage");
@@ -1920,11 +1926,19 @@ export async function dispatchGoods(
           "Only quality-passed stock can be dispatched.",
         );
 
+      const deliveryAddress = input.deliveryAddress?.trim() || null;
       let orderId: string;
       let salesOrderItemId = input.salesOrderItemId ?? null;
       let dispatchType: "dispatch" | "dispatch_reserved" = "dispatch";
 
       if (salesOrderItemId) {
+        if (!deliveryAddress) {
+          throw new AppError(
+            400,
+            "VALIDATION",
+            "Confirm the delivery address before dispatching this sales order line.",
+          );
+        }
         const line = await tx.salesOrderItem.findFirst({
           where: { id: salesOrderItemId },
           include: { order: true },
@@ -1960,7 +1974,15 @@ export async function dispatchGoods(
         );
         await tx.salesOrder.update({
           where: { id: line.orderId },
-          data: { status: complete ? "completed" : "partially_dispatched" },
+          data: {
+            status: complete ? "completed" : "partially_dispatched",
+            deliveryAddress,
+          },
+        });
+        // Keep source lead address in sync when dispatching from the SO page.
+        await tx.lead.updateMany({
+          where: { salesOrderId: line.orderId, plantId, deletedAt: null },
+          data: { address: deliveryAddress },
         });
       } else {
         const orderNo = await nextNumber(tx, plantId, "SO");
@@ -1973,6 +1995,7 @@ export async function dispatchGoods(
             customerId: customer.id,
             number: orderNo,
             status: "dispatched",
+            deliveryAddress,
             items: {
               create: {
                 id: uuidv7(),
@@ -1998,6 +2021,7 @@ export async function dispatchGoods(
           number: shipNo,
           shippedAt: new Date(),
           shippedBy: session.userId,
+          deliveryAddress,
           items: {
             create: {
               id: uuidv7(),

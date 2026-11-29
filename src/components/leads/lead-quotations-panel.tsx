@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { usePost } from "@/components/use-post";
@@ -58,9 +59,9 @@ const actionPrimaryLinkClass =
 function validityLabel(validUntil: string, status: string) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
   const ms = new Date(validUntil).getTime() - Date.now();
-  if (ms <= 0) return { text: "Past validity", tone: "text-amber-700 dark:text-amber-300" as const };
+  if (ms <= 0) return { text: "Past validity", tone: "font-medium text-warning" as const };
   const hours = Math.floor(ms / (1000 * 60 * 60));
-  if (hours < 24) return { text: `${hours}h left`, tone: "text-amber-700 dark:text-amber-300" as const };
+  if (hours < 24) return { text: `${hours}h left`, tone: "font-medium text-warning" as const };
   const days = Math.ceil(ms / (1000 * 60 * 60 * 24));
   return { text: `${days} day(s) left`, tone: "text-muted" as const };
 }
@@ -168,20 +169,17 @@ export function LeadQuotationsPanel({
         {loading ? <p className="text-sm text-muted">Loading quotations…</p> : null}
         {error ? <p className="text-sm text-danger">{error}</p> : null}
         {pendingRateItems.length ? (
-          <div
-            className="mb-4 rounded-[10px] border border-amber-300/70 bg-amber-50 px-3 py-3 text-sm text-amber-950 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-100"
-            role="alert"
-          >
+          <AlertCallout className="mb-4" role="alert">
             <p className="font-semibold">{QUOTATION_RATES_PENDING_MESSAGE}</p>
-            <ul className="mt-2 list-none space-y-1">
+            <ul className="mt-2 list-none space-y-1 font-normal">
               {pendingRateItems.map((row) => (
                 <li key={row.leadItemId}>• {row.label}</li>
               ))}
             </ul>
-            <p className="mt-2 text-xs opacity-90">
-              Lead mein pending rates save karke yahan se dobara generate karein.
+            <p className="mt-2 text-xs font-normal opacity-90">
+              Save pending rates on the lead, then generate the quotation again here.
             </p>
-          </div>
+          </AlertCallout>
         ) : null}
 
         {!loading && !rows.length ? (
@@ -221,7 +219,7 @@ export function LeadQuotationsPanel({
                               {row.hasSentCopy ? " · Copy saved" : ""}
                             </p>
                             {!row.approvedAt && row.status === "DRAFT" ? (
-                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                              <p className="mt-1 text-xs font-medium text-warning">
                                 Admin must approve pricing before send
                               </p>
                             ) : null}

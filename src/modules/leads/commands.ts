@@ -42,6 +42,7 @@ import { isValidGstin, leadIdentityPatch } from "@/modules/leads/duplicates";
 import { normalizeLeadOrderType } from "@/modules/leads/order-type";
 import { resolveOrCreateCustomerForLead } from "@/modules/leads/resolve-customer";
 import { normalizeLeadPriority } from "@/modules/leads/status";
+import { normalizeProductGst } from "@/lib/domain/gst";
 import { hashPassword } from "@/lib/auth/password";
 import { validateProductUom } from "@/modules/uom/service";
 
@@ -971,6 +972,7 @@ export async function convertLeadToSalesOrder(
               productId: row.productId,
               rate: row.rate.toString(),
               pricingBasis: row.pricingBasis,
+              gstPercent: row.gstPercent?.toString() ?? null,
             },
           ]),
       );
@@ -1041,11 +1043,14 @@ export async function convertLeadToSalesOrder(
             "Unit price must match the approved quotation; change the quote instead.",
           );
         }
+        const taxPct = normalizeProductGst(
+          quoted?.gstPercent ?? product.taxRate?.toString() ?? "18",
+        );
         orderLines.push({
           productId: product.id,
           qtyOrdered: item.quantity.toString(),
           unitPrice: quotedRate,
-          taxPct: product.taxRate?.toString() || "0",
+          taxPct,
           uom: item.uom || product.salesUom || product.uom,
           specs: {
             ...specifications,
@@ -1123,6 +1128,7 @@ export async function convertLeadToSalesOrder(
             ? new Decimal(input.advanceAmount.trim())
             : null,
           quotationId: acceptedQuotationId,
+          deliveryAddress: lead.address?.trim() || null,
           notes: [lead.notes, lead.officeRemarks].filter(Boolean).join("\n\n") || null,
           items: {
             create: orderLines.map((line) => ({

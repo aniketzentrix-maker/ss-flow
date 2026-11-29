@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
+import { AlertCallout } from "@/components/alert-callout";
 import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass } from "@/components/ui";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
@@ -682,9 +683,9 @@ function LegacyProductCreateForm({
 
   if (!tradingRoot && !manufacturedRoot) {
     return (
-      <p className="rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning">
+      <AlertCallout className="rounded-xl p-4">
         Trading Products and Manufactured Products are not set up yet. Run the business-category ensure step, then return to this form.
-      </p>
+      </AlertCallout>
     );
   }
 

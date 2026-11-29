@@ -10,6 +10,7 @@ import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
 import { LeadDimensionMmField } from "@/components/leads/lead-dimension-mm-field";
 import { isInchConvertibleSpecKey } from "@/lib/domain/dimension-units";
+import { AlertCallout } from "@/components/alert-callout";
 import { toast } from "@/components/toast";
 import {
   resolveProductFieldConfig,
@@ -27,6 +28,7 @@ import {
   activePricingMatchKeys,
   buildNormalizedPricingFingerprint,
 } from "@/lib/domain/product-spec-fields";
+import { normalizeProductGst } from "@/lib/domain/gst";
 import {
   useFieldArray,
   useForm,
@@ -232,7 +234,7 @@ function leadLineAmount(
     }
     return {
       missing:
-        "Amount ke liye estimated weight (kg) chahiye — dimensions / qty complete karke weight auto-calculate hone do.",
+        "Estimated weight (kg) is required for the amount — complete dimensions / quantity so weight can calculate automatically.",
     };
   }
 
@@ -240,7 +242,7 @@ function leadLineAmount(
     if (Number.isFinite(qty) && qty > 0) {
       return { amount: qty * rate, basis: "quantity" };
     }
-    return { missing: "Amount ke liye demand quantity chahiye." };
+    return { missing: "Demand quantity is required for the amount." };
   }
 
   return null;
@@ -433,6 +435,8 @@ type LeadCatalogProduct = {
   sku: string;
   categoryId: string;
   categoryName: string;
+  /** Catalog GST slab ("5" | "18"). */
+  gstPercent?: string;
   variants: {
     id: string;
     materialMasterId: string;
@@ -1286,6 +1290,16 @@ function LeadItemFields({
             priceUom,
             autoEstimatedWeight,
           );
+          const gstPercent = normalizeProductGst(selectedParent?.gstPercent);
+          const gstPctNum = Number(gstPercent);
+          const taxableAmount =
+            lineTotal?.amount != null && Number.isFinite(lineTotal.amount) ? lineTotal.amount : null;
+          const gstAmount =
+            taxableAmount != null ? Math.round(((taxableAmount * gstPctNum) / 100) * 100) / 100 : null;
+          const finalAmount =
+            taxableAmount != null && gstAmount != null
+              ? Math.round((taxableAmount + gstAmount) * 100) / 100
+              : null;
           async function submitApplyRate(options?: { applyExistingRate?: boolean }) {
             if (!selectedParent || !rateEditor || !config) return;
             setRateEditor((prev) =>
@@ -1438,7 +1452,7 @@ function LeadItemFields({
 
           return (
             <>
-              <LeadField label="Unit price">
+              <LeadField label="Unit price" detail="excl. GST">
                 {ratePending ? (
                   <div className="space-y-2">
                     <input
@@ -1449,10 +1463,8 @@ function LeadItemFields({
                       aria-label="Price pending"
                     />
                     {pricedResolution.status === "none" ? (
-                      <div className="rounded-lg border border-amber-300/70 bg-amber-50/90 px-3 py-2 dark:border-amber-700/50 dark:bg-amber-950/30">
-                        <p className="text-xs text-amber-900 dark:text-amber-200">
-                          Ye specification aapke software / product catalog me available nahi hai.
-                        </p>
+                      <AlertCallout size="sm">
+                        <p>This specification is not available in the product catalog.</p>
                         {canManageProducts && selectedParent ? (
                           <button
                             type="button"
@@ -1481,13 +1493,13 @@ function LeadItemFields({
                             Create
                           </button>
                         ) : (
-                          <p className="mt-1 text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                            Product Master access chahiye to ye specification catalog me create karne ke liye.
+                          <p className="mt-1 text-[11px] font-normal opacity-90">
+                            Product Master access is required to create this specification in the catalog.
                           </p>
                         )}
-                      </div>
+                      </AlertCallout>
                     ) : (
-                      <p className="text-xs text-amber-700 dark:text-amber-400">
+                      <AlertCallout size="sm">
                         {pricedResolution.status === "ambiguous"
                           ? RATE_AMBIGUOUS_MESSAGE
                           : "Price Pending"}
@@ -1528,18 +1540,18 @@ function LeadItemFields({
                             </Link>
                           </>
                         ) : null}
-                      </p>
+                      </AlertCallout>
                     )}
                     {rateEditor ? (
-                      <div className="rounded-lg border border-amber-300/60 bg-amber-50/80 p-3 dark:border-amber-700/50 dark:bg-amber-950/30">
-                        <p className="text-sm font-medium text-foreground">
+                      <AlertCallout>
+                        <p className="text-sm font-semibold">
                           {rateEditor.mode === "create"
                             ? "Create in product catalog"
                             : "Save & Apply Rate"}
                         </p>
                         {rateEditor.mode === "create" ? (
-                          <p className="mt-1 text-[11px] text-muted">
-                            Unit rate set karke ye specification product variant ke roop me save hogi.
+                          <p className="mt-1 text-[11px] font-normal opacity-90">
+                            Set a unit rate to save this specification as a product variant.
                           </p>
                         ) : null}
                         <div className="mt-2 relative">
@@ -1560,7 +1572,7 @@ function LeadItemFields({
                           />
                         </div>
                         {rateEditor.conflictExistingRate ? (
-                          <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">
+                          <p className="mt-2 text-xs">
                             Master rate is{" "}
                             <span className="font-semibold">
                               {formatInr(Number(rateEditor.conflictExistingRate))}/{priceUom}
@@ -1610,7 +1622,7 @@ function LeadItemFields({
                             Cancel
                           </button>
                         </div>
-                      </div>
+                      </AlertCallout>
                     ) : null}
                   </div>
                 ) : (
@@ -1629,7 +1641,7 @@ function LeadItemFields({
                   </div>
                 )}
               </LeadField>
-              <LeadField label="Line amount">
+              <LeadField label="Line amount" detail="excl. GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
                   readOnly
@@ -1642,6 +1654,30 @@ function LeadItemFields({
                         : "—"
                   }
                 />
+                {lineTotal?.missing ? (
+                  <p className="mt-1 text-[11px] font-medium text-warning">{lineTotal.missing}</p>
+                ) : null}
+              </LeadField>
+              <LeadField label="GST" detail="from product catalog">
+                <input
+                  className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
+                  readOnly
+                  disabled
+                  value={selectedParent ? `${gstPercent}%` : "—"}
+                />
+              </LeadField>
+              <LeadField label="Final amount" detail="incl. GST">
+                <input
+                  className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90 font-semibold`}
+                  readOnly
+                  disabled
+                  value={finalAmount != null ? formatInr(finalAmount) : "—"}
+                />
+                {taxableAmount != null && gstAmount != null ? (
+                  <p className="mt-1 text-[11px] text-muted">
+                    Taxable {formatInr(taxableAmount)} + GST {formatInr(gstAmount)} ({gstPercent}%)
+                  </p>
+                ) : null}
               </LeadField>
             </>
           );

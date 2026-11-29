@@ -666,7 +666,7 @@ export function flattenVariantSpecs(input: {
   };
 }
 
-export const RATE_PENDING_MESSAGE = "Is specification ka rate set karna baaki hai";
+export const RATE_PENDING_MESSAGE = "A rate still needs to be set for this specification";
 export const RATE_AMBIGUOUS_MESSAGE =
   "Multiple priced variants match these specifications. Fix duplicates in Product Master.";
 

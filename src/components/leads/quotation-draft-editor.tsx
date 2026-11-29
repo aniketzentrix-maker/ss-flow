@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { toast } from "@/components/toast";
@@ -405,9 +406,9 @@ export function QuotationDraftEditor({
                 </Field>
               </div>
               {market > 0 && offer > 0 && disc > maxDiscount ? (
-                <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
+                <AlertCallout className="mt-2" size="sm">
                   Discount {disc.toFixed(1)}% vs list price — manager approval needed before send.
-                </p>
+                </AlertCallout>
               ) : null}
             </div>
           );
@@ -451,12 +452,12 @@ export function QuotationDraftEditor({
           Quotation total{" "}
           <span className="font-semibold text-foreground">₹{previewTotals.total}</span>
           {needsPricingApproval ? (
-            <span className="ml-2 text-xs text-amber-800 dark:text-amber-200">
+            <span className="ml-2 text-xs font-medium text-warning">
               · admin approval required after save
             </span>
           ) : null}
           {deepDiscount ? (
-            <span className="ml-2 text-xs text-amber-800 dark:text-amber-200">
+            <span className="ml-2 text-xs font-medium text-warning">
               · discount over {quotationMaxDiscountPct()}%
             </span>
           ) : null}

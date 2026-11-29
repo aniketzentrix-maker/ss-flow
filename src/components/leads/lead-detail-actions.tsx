@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AlertCallout } from "@/components/alert-callout";
 import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { useConfirmModal } from "@/components/confirmation-modal";
-import { isCustomLeadOrder, leadOrderTypeLabel } from "@/modules/leads/order-type";
+import { leadOrderTypeLabel } from "@/modules/leads/order-type";
 import {
   leadStatusDescription,
   leadStatusLabel,
@@ -105,22 +106,11 @@ export function LeadDetailActions({
   );
   const initialRequired = requiredDeliveryDate ?? (promisedDate || "");
   const initialPromised = promisedDeliveryDate ?? "";
-  const [confirmPromisedDate, setConfirmPromisedDate] = useState(initialPromised);
-  const [expectedDispatchDate, setExpectedDispatchDate] = useState("");
-  const [poNumber, setPoNumber] = useState("");
-  const [poAttachmentUrl, setPoAttachmentUrl] = useState("");
-  const [advanceAmount, setAdvanceAmount] = useState("");
-  const [lineFulfillment, setLineFulfillment] = useState<
-    Record<string, { inStock?: boolean; estimatedLeadTimeDays?: string }>
-  >({});
   const [quotationOptions, setQuotationOptions] = useState<
     { id: string; quotationNumber: string; version: number; status: string }[]
   >([]);
   const [acceptedQuotationId, setAcceptedQuotationId] = useState("");
   const stockByProduct = productStock ?? {};
-  const isPromisedLateInReview = Boolean(
-    initialRequired && confirmPromisedDate && confirmPromisedDate > initialRequired,
-  );
   const quantityConfirmed = checks.quantityConfirmed;
   const showConvert = canConvert || qualifiedLocally;
   const selectedStatus = ((availableStatuses as readonly string[]).includes(newStatus)
@@ -133,9 +123,13 @@ export function LeadDetailActions({
     (Boolean(lostReasonCode) && (lostReasonCode !== "OTHER" || statusReason.trim().length > 0));
   const legacyVerificationStage = status === "VERIFICATION_PENDING";
   const preQualified = ["NEW", "CONTACTED", "FOLLOW_UP", "ON_HOLD", "VERIFICATION_PENDING"].includes(status);
-  const customOrder = isCustomLeadOrder(orderType);
-  const customPoWarning =
-    customOrder && reviewOpen && !poNumber.trim() && !advanceAmount.trim();
+  const selectedQuotation = quotationOptions.find((row) => row.id === acceptedQuotationId) ?? null;
+  const missingProductLines = items.filter((item) => !productSelections[item.id]);
+  const canConfirmConvert =
+    Boolean(acceptedQuotationId) && missingProductLines.length === 0 && items.length > 0;
+  const isPromisedLatePreview = Boolean(
+    initialRequired && initialPromised && initialPromised > initialRequired,
+  );
 
   function datetimeLocalValue(date: Date) {
     const pad = (value: number) => String(value).padStart(2, "0");
@@ -263,10 +257,10 @@ export function LeadDetailActions({
 
           <FormFeedback error={statusPost.error} success={statusPost.success} />
           {preQualified && canVerify && !isLostStage ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-100">
+            <AlertCallout size="sm">
               Confirm <strong>Quantity &amp; UOM</strong> in <strong>Step 2 — Verify requirement</strong>, then
               create the sales order.
-            </p>
+            </AlertCallout>
           ) : null}
         </section>
       ) : null}
@@ -433,7 +427,7 @@ export function LeadDetailActions({
           <div>
             <h2 className="font-semibold">Stock & MOQ (quotation)</h2>
             <p className="text-sm text-muted">
-              Indicative availability before conversion. Map each line to a stock SKU when creating the sales order.
+              Indicative availability before conversion. Sales order will use products already linked on the lead / quotation.
             </p>
           </div>
           <ul className="space-y-2 text-sm">
@@ -463,12 +457,12 @@ export function LeadDetailActions({
                     <p className="mt-1 text-xs">
                       Available {available} {product?.uom ?? item.uom} ·{" "}
                       {inStockHint === true ? (
-                        <span className="text-emerald-700 dark:text-emerald-400">Likely in stock</span>
+                        <span className="font-medium text-success">Likely in stock</span>
                       ) : inStockHint === false ? (
-                        <span className="text-amber-700 dark:text-amber-300">Likely must produce / backorder</span>
+                        <span className="font-medium text-warning">Likely must produce / backorder</span>
                       ) : null}
                       {belowMoq ? (
-                        <span className="ml-2 text-amber-700 dark:text-amber-300">
+                        <span className="ml-2 font-medium text-warning">
                           Below MOQ ({moq} {product?.uom})
                         </span>
                       ) : null}
@@ -487,15 +481,21 @@ export function LeadDetailActions({
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Step 3</p>
             <h2 className="font-semibold">Create Sales Order</h2>
             <p className="text-sm text-muted">
-              Review stock vs production, PO details, and every line before confirming ({leadOrderTypeLabel(orderType)}).
+              Preview lead data only — sales order fields are mapped automatically from this lead and its
+              sent quotation ({leadOrderTypeLabel(orderType)}).
             </p>
           </div>
           {!reviewOpen ? (
             <Button onClick={() => setReviewOpen(true)}>Create Sales Order</Button>
           ) : null}
           {reviewOpen ? (
-            <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4" aria-label="Review sales order">
-              <h3 className="font-semibold">Review Sales Order</h3>
+            <div className="space-y-4 rounded-lg border border-border bg-muted/20 p-4" aria-label="Preview sales order from lead">
+              <div>
+                <h3 className="font-semibold">Sales order preview (from lead)</h3>
+                <p className="mt-0.5 text-sm text-muted">
+                  No extra fields to fill. Confirm to create the sales order with this mapped data.
+                </p>
+              </div>
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
                 <div>
                   <dt className="text-muted">Customer</dt>
@@ -520,84 +520,42 @@ export function LeadDetailActions({
                   <dd>{customer.linked || "Will reuse a matching customer or create one"}</dd>
                 </div>
                 <div>
-                  <dt className="text-muted">Required delivery (customer)</dt>
+                  <dt className="text-muted">Order type</dt>
+                  <dd>{leadOrderTypeLabel(orderType)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Required delivery (from lead)</dt>
                   <dd>{initialRequired || "Not specified"}</dd>
                 </div>
+                <div>
+                  <dt className="text-muted">Promised delivery (from lead)</dt>
+                  <dd>{initialPromised || "Not specified"}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-muted">Quotation (auto)</dt>
+                  <dd>
+                    {selectedQuotation
+                      ? `${selectedQuotation.quotationNumber} v${selectedQuotation.version} (${selectedQuotation.status})`
+                      : "No sent / accepted quotation found on this lead"}
+                  </dd>
+                </div>
               </dl>
-              <div className="rounded-md border border-border bg-card p-3 space-y-2">
-                <Field
-                  label="Confirmed promised delivery date (SS-Metals commitment)"
-                  detail="Leave empty if not yet confirmed; will not overwrite required date"
-                >
-                  <input
-                    type="date"
-                    className={controlClass}
-                    value={confirmPromisedDate}
-                    onChange={(e) => setConfirmPromisedDate(e.target.value)}
-                  />
-                </Field>
-                {isPromisedLateInReview ? (
-                  <p className="rounded-lg border border-red-700 bg-red-600 p-3 text-sm text-white">
-                    Notice: Confirmed promised date ({confirmPromisedDate}) is later than
-                    customer&apos;s required date ({initialRequired}).
-                  </p>
-                ) : null}
-              </div>
-              <Field
-                label="Approved quotation (required)"
-                detail="Sales order uses sent quotation pricing only"
-              >
-                {quotationOptions.length ? (
-                  <select
-                    className={controlClass}
-                    value={acceptedQuotationId}
-                    onChange={(e) => setAcceptedQuotationId(e.target.value)}
-                  >
-                    {quotationOptions.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.quotationNumber} v{row.version} ({row.status})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <p className="text-sm text-amber-800 dark:text-amber-200">
-                    Create a quotation, get admin approval, mark it sent — then convert.
-                  </p>
-                )}
-              </Field>
-              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
-                <Field label="Customer PO number">
-                  <input className={controlClass} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} />
-                </Field>
-                <Field label="PO attachment URL">
-                  <input
-                    className={controlClass}
-                    value={poAttachmentUrl}
-                    onChange={(e) => setPoAttachmentUrl(e.target.value)}
-                    placeholder="Link to uploaded PO file"
-                  />
-                </Field>
-                <Field label="Advance amount (₹)">
-                  <input
-                    className={controlClass}
-                    inputMode="decimal"
-                    value={advanceAmount}
-                    onChange={(e) => setAdvanceAmount(e.target.value)}
-                  />
-                </Field>
-                <Field label="Expected dispatch date">
-                  <input
-                    type="date"
-                    className={controlClass}
-                    value={expectedDispatchDate}
-                    onChange={(e) => setExpectedDispatchDate(e.target.value)}
-                  />
-                </Field>
-              </div>
-              {customPoWarning ? (
-                <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
-                  Custom order: PO number or advance amount is not recorded yet (you can still convert).
+              {isPromisedLatePreview ? (
+                <p className="rounded-lg border border-red-700 bg-red-600 p-3 text-sm text-white">
+                  Notice: Promised date ({initialPromised}) is later than customer&apos;s required date (
+                  {initialRequired}).
                 </p>
+              ) : null}
+              {!quotationOptions.length ? (
+                <AlertCallout>
+                  Create a quotation, get admin approval, and mark it sent on this lead — then convert.
+                </AlertCallout>
+              ) : null}
+              {missingProductLines.length ? (
+                <AlertCallout>
+                  {missingProductLines.length} line(s) still need a linked sales product on the lead /
+                  quotation before the sales order can be created.
+                </AlertCallout>
               ) : null}
               <div className="space-y-3">
                 {items.map((item) => {
@@ -606,107 +564,51 @@ export function LeadDetailActions({
                   const qty = Number(item.quantity);
                   const product = products.find((row) => row.id === selectedProductId);
                   const moq = product?.minOrderQty ? Number(product.minOrderQty) : null;
-                  const suggestedInStock = selectedProductId && available >= qty;
-                  const fulfillment = lineFulfillment[item.id] ?? {};
-                  const inStock =
-                    fulfillment.inStock ?? (suggestedInStock ? true : available > 0 ? false : undefined);
+                  const inStockHint =
+                    selectedProductId && qty > 0 ? available >= qty : null;
+                  const unitPrice = prices[item.id] || item.targetPrice || item.configuredPrice || "";
                   return (
-                    <div key={item.id} className="grid gap-2 rounded-md border border-border p-3">
+                    <div key={item.id} className="rounded-md border border-border bg-card p-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <p className="font-medium">{item.productName}</p>
                           <p className="text-xs text-muted">
                             {item.quantity} {item.uom}
+                            {product ? ` · ${product.name}` : " · No sales product linked"}
                             {selectedProductId
-                              ? ` · Stock ${available.toLocaleString("en-IN")} ${item.uom}`
+                              ? ` · Stock ${available.toLocaleString("en-IN")} ${product?.uom ?? item.uom}`
                               : ""}
                           </p>
                         </div>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            inStock === true
+                            inStockHint === true
                               ? "bg-success-soft text-success"
-                              : inStock === false
+                              : inStockHint === false
                                 ? "bg-warning-soft text-warning"
                                 : "bg-neutral-soft text-neutral"
                           }`}
                         >
-                          {inStock === true ? "In stock" : inStock === false ? "Must produce" : "Select product"}
+                          {inStockHint === true
+                            ? "Likely in stock"
+                            : inStockHint === false
+                              ? "Likely must produce"
+                              : "Product pending"}
                         </span>
                       </div>
+                      <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+                        <div>
+                          <dt className="text-muted">Unit price (from quotation / lead)</dt>
+                          <dd className="font-medium">{unitPrice ? `₹${unitPrice}` : "—"}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted">Sales product</dt>
+                          <dd className="font-medium">{product?.name || "—"}</dd>
+                        </div>
+                      </dl>
                       {moq != null && qty < moq ? (
-                        <p className="text-xs text-amber-700">Below MOQ ({moq})</p>
+                        <p className="mt-1 text-xs font-medium text-warning">Below MOQ ({moq})</p>
                       ) : null}
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
-                        <Field label="Sales product">
-                          <select
-                            className={controlClass}
-                            value={selectedProductId}
-                            onChange={(event) => {
-                              const value = event.target.value;
-                              setProductSelections((current) => ({ ...current, [item.id]: value }));
-                              const avail = value ? stockByProduct[value] ?? 0 : 0;
-                              setLineFulfillment((current) => ({
-                                ...current,
-                                [item.id]: {
-                                  ...current[item.id],
-                                  inStock: value ? avail >= qty : undefined,
-                                },
-                              }));
-                            }}
-                          >
-                            <option value="">Select product</option>
-                            {products.map((product) => (
-                              <option key={product.id} value={product.id}>
-                                {product.name}
-                              </option>
-                            ))}
-                          </select>
-                        </Field>
-                        <Field label="Unit price (from quote)" detail="Locked to approved quotation">
-                          <input
-                            className={`${controlClass} bg-muted/30 cursor-not-allowed`}
-                            readOnly
-                            value={prices[item.id] || ""}
-                            placeholder="Select sent quotation"
-                          />
-                        </Field>
-                        <Field label="Fulfillment">
-                          <select
-                            className={controlClass}
-                            value={inStock === true ? "stock" : inStock === false ? "produce" : ""}
-                            onChange={(event) =>
-                              setLineFulfillment((current) => ({
-                                ...current,
-                                [item.id]: {
-                                  ...current[item.id],
-                                  inStock: event.target.value === "stock",
-                                },
-                              }))
-                            }
-                          >
-                            <option value="">Auto</option>
-                            <option value="stock">In stock</option>
-                            <option value="produce">Must produce</option>
-                          </select>
-                        </Field>
-                        <Field label="Est. lead time (days)" detail="If must produce">
-                          <input
-                            className={controlClass}
-                            inputMode="numeric"
-                            value={fulfillment.estimatedLeadTimeDays ?? ""}
-                            onChange={(event) =>
-                              setLineFulfillment((current) => ({
-                                ...current,
-                                [item.id]: {
-                                  ...current[item.id],
-                                  estimatedLeadTimeDays: event.target.value,
-                                },
-                              }))
-                            }
-                          />
-                        </Field>
-                      </div>
                     </div>
                   );
                 })}
@@ -715,30 +617,20 @@ export function LeadDetailActions({
               <div className="flex flex-wrap gap-2">
                 <Button
                   pending={convertPost.pending}
-                  disabled={
-                    !acceptedQuotationId || items.some((item) => !productSelections[item.id])
-                  }
+                  disabled={!canConfirmConvert}
                   onClick={() =>
                     void convertPost.post(
                       `/api/v1/leads/${leadId}/convert`,
                       {
-                        promisedDate: confirmPromisedDate || undefined,
-                        expectedDispatchDate: expectedDispatchDate || undefined,
-                        poNumber: poNumber || undefined,
-                        poAttachmentUrl: poAttachmentUrl || undefined,
-                        advanceAmount: advanceAmount || undefined,
-                        quotationId: acceptedQuotationId || undefined,
+                        promisedDate: initialPromised || undefined,
+                        quotationId: acceptedQuotationId,
                         lines: items.map((item) => ({
                           leadItemId: item.id,
                           productId: productSelections[item.id],
                           unitPrice: prices[item.id] || undefined,
-                          inStock: lineFulfillment[item.id]?.inStock,
-                          estimatedLeadTimeDays: lineFulfillment[item.id]?.estimatedLeadTimeDays
-                            ? Number(lineFulfillment[item.id]?.estimatedLeadTimeDays)
-                            : undefined,
                         })),
                       },
-                      { successMessage: "Sales Order created." },
+                      { successMessage: "Sales Order created from lead data." },
                     )
                   }
                 >
