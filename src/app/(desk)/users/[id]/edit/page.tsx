@@ -31,7 +31,6 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
   else if (user.supplierId || roleCodes.includes("supplier")) accountType = "supplier";
   else if (user.employee || staffRole) accountType = "employee";
 
-  const plantIds = user.plantAccess.map((row) => row.plantId);
   const emp = user.employee;
 
   return (
@@ -39,15 +38,15 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
       <UserEditForm
         userId={id}
         email={user.email}
-        initialPlantIds={plantIds.length ? plantIds : session.plantIds.slice(0, 1)}
+        employeeCodeLocked={Boolean(emp?.code)}
         defaultValues={{
           name: user.name,
           phone: user.phone ?? "",
           roleCode: accountType,
           staffRoleCode: staffRole,
           employeeCode: emp?.code ?? "",
-          designationId: emp?.designationId ?? "",
-          newDesignation: "",
+          designationId: "",
+          newDesignation: emp?.designation ?? "",
           departmentId: emp?.departmentId ?? "",
           shiftId: emp?.shiftId ?? "",
           password: "",

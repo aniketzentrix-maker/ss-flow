@@ -33,12 +33,26 @@ export default async function EmployeesPage() {
             cell: (row) => (row.active ? row.name : `${row.name} · inactive`),
           },
           {
-            id: "role",
-            header: "Role",
-            cell: (row) => row.user?.userRoles.map((link) => link.role.name).join(", ") || "No login",
+            id: "email",
+            header: "Email",
+            cell: (row) => row.email || row.user?.email || "—",
           },
-          { id: "skill", header: "Skill", cell: (row) => row.skill ?? "—" },
-          { id: "shift", header: "Shift", cell: (row) => row.shift?.name ?? "—" },
+          {
+            id: "designation",
+            header: "Designation",
+            cell: (row) => row.designationRecord?.name ?? row.designation ?? "—",
+          },
+          {
+            id: "manager",
+            header: "Reporting manager",
+            cell: (row) =>
+              row.supervisor ? `${row.supervisor.name} (${row.supervisor.code})` : "—",
+          },
+          {
+            id: "reports",
+            header: "Direct reports",
+            cell: (row) => String(row._count.reports),
+          },
           {
             id: "actions",
             header: "Action",

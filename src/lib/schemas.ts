@@ -608,6 +608,9 @@ const userAccountEmployeeFields = {
   newDesignation: z.string().max(120).optional().or(z.literal("")),
   departmentId: z.string().uuid().optional().or(z.literal("")),
   shiftId: z.string().uuid().optional().or(z.literal("")),
+  /** Reporting manager (Employee.id) for new/updated staff. */
+  supervisorId: z.string().uuid().optional().or(z.literal("")),
+  /** Deprecated for employees — ignored; employees receive all-plant access server-side. */
   plantIds: z.array(z.string().uuid()).optional(),
 };
 
@@ -686,9 +689,14 @@ export const employeeSchema = refineEmployeeLogin(employeeBaseSchema);
 export const updateEmployeeSchema = employeeBaseSchema
   .extend({
     code: z.string().min(2, "Employee ID is required").regex(/^[A-Za-z0-9-]+$/, "Use letters, numbers, or hyphens"),
+    name: z.string().min(2, "Name is required"),
+    email: z.union([z.string().email("Enter a valid email"), z.literal("")]).optional(),
+    phone: z.string().max(40).optional().or(z.literal("")),
     roleCode: userRoleCodeSchema.optional(),
     roleIds: z.array(z.string().uuid()).optional(),
     permissionCodes: z.array(z.string()).optional(),
+    /** Employees selected to report under this employee (sets their supervisorId). */
+    reportIds: z.array(z.string().uuid()).optional(),
     password: z.union([z.literal(""), z.string().min(8, "Password must be at least 8 characters")]).optional(),
   })
   .superRefine((value, context) => {

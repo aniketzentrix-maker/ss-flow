@@ -569,9 +569,27 @@ export async function listEmployees(plantIds: string[]) {
       shift: true,
       department: true,
       designationRecord: true,
+      supervisor: { select: { id: true, name: true, code: true } },
+      _count: { select: { reports: true } },
       user: { include: { userRoles: { include: { role: true } }, plantAccess: true } },
     },
     orderBy: { createdAt: "desc" },
+  });
+}
+
+/** All non-deleted employees (any plant) — for Reporting to / hierarchy pickers. */
+export async function listAllEmployeesForReporting() {
+  return prisma.employee.findMany({
+    where: { ...notDeleted },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      active: true,
+      designation: true,
+      designationRecord: { select: { name: true } },
+    },
+    orderBy: { name: "asc" },
   });
 }
 
@@ -631,7 +649,18 @@ export async function getEmployee(id: string, plantIds: string[]) {
     include: {
       shift: true,
       department: true,
-      supervisor: { select: { id: true, name: true, code: true } },
+      supervisor: { select: { id: true, name: true, code: true, designation: true } },
+      reports: {
+        where: { deletedAt: null, active: true },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          designation: true,
+          designationRecord: { select: { name: true } },
+        },
+        orderBy: { name: "asc" },
+      },
       assignedMachine: { select: { id: true, name: true, code: true } },
       designationRecord: true,
       user: {

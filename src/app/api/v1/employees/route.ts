@@ -19,6 +19,7 @@ export const POST = action("employee.manage", employeeSchema, (session, body, ke
       roleIds: body.roleIds,
       plantIds: body.plantIds,
       designationId: body.designationId || undefined,
+      designation: body.designation || body.newDesignation || undefined,
     },
     key,
   ),

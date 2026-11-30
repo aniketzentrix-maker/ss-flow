@@ -22,12 +22,12 @@ type FormValues = {
   newDesignation: string;
   departmentId: string;
   shiftId: string;
+  supervisorId: string;
   addressLine: string;
 };
 
 export function UserCreateForm({ options }: { options: UserFormOptions }) {
   const { post, error, success, pending } = usePost();
-  const [plantIds, setPlantIds] = useState<string[]>(options.defaultPlantIds);
   const [visible, setVisible] = useState(false);
   const form = useForm<FormValues>({
     defaultValues: {
@@ -42,6 +42,7 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
       newDesignation: "",
       departmentId: "",
       shiftId: "",
+      supervisorId: "",
       addressLine: "",
     },
   });
@@ -55,11 +56,14 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
           "/api/v1/users",
           {
             ...values,
-            plantIds: values.roleCode === "employee" ? plantIds : undefined,
-            designationId: values.designationId || undefined,
+            designationId: undefined,
             departmentId: values.departmentId || undefined,
             shiftId: values.shiftId || undefined,
-            newDesignation: values.newDesignation || undefined,
+            supervisorId:
+              values.roleCode === "employee" && values.supervisorId
+                ? values.supervisorId
+                : undefined,
+            newDesignation: values.newDesignation?.trim() || undefined,
             employeeCode: values.employeeCode || undefined,
             addressLine: values.roleCode === "supplier" ? values.addressLine || undefined : undefined,
           },
@@ -104,13 +108,7 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
           </div>
         </Field>
       )}
-      <UserAccountTypeFields
-        control={form.control}
-        register={form.register}
-        options={options}
-        plantIds={plantIds}
-        onPlantIdsChange={setPlantIds}
-      />
+      <UserAccountTypeFields control={form.control} register={form.register} options={options} />
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button type="submit" pending={pending}>

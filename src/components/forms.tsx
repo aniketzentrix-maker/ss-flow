@@ -17,7 +17,6 @@ import { toast } from "@/components/toast";
 import { useConfirmModal } from "@/components/confirmation-modal";
 import {
   DesignationPicker,
-  PlantAccessPicker,
   RoleCheckboxList,
   type DesignationOption,
 } from "@/components/employee-rbac-fields";
@@ -1382,31 +1381,29 @@ export function EmployeeForm({
   shifts,
   departments,
   designations,
-  plants,
   roles,
-  defaultPlantIds,
   canAssignAdmin = false,
   redirectTo = "/employees",
 }: {
   shifts: { id: string; name: string }[];
   departments: { id: string; name: string }[];
   designations: DesignationOption[];
-  plants: { id: string; name: string; code: string }[];
+  plants?: { id: string; name: string; code: string }[];
   roles: { id: string; code: string; name: string }[];
-  defaultPlantIds: string[];
+  defaultPlantIds?: string[];
   canAssignAdmin?: boolean;
   redirectTo?: string;
 }) {
   const { post, error, success, pending } = usePost();
   const defaultRoleIds = roles.filter((r) => r.code === "operator").map((r) => r.id);
   const [roleIds, setRoleIds] = useState<string[]>(defaultRoleIds);
-  const [plantIds, setPlantIds] = useState<string[]>(defaultPlantIds);
   const form = useForm({
     defaultValues: {
       name: "",
       code: "",
       phone: "",
       designationId: "",
+      newDesignation: "",
       skill: "",
       shiftId: "",
       departmentId: "",
@@ -1424,7 +1421,12 @@ export function EmployeeForm({
       onSubmit={form.handleSubmit((values) =>
         post(
           "/api/v1/employees",
-          { ...values, roleIds: loginEnabled ? roleIds : undefined, plantIds: loginEnabled ? plantIds : undefined },
+          {
+            ...values,
+            designation: values.newDesignation || undefined,
+            designationId: undefined,
+            roleIds: loginEnabled ? roleIds : undefined,
+          },
           {
             redirectTo,
             successMessage: "Employee created successfully.",
@@ -1462,7 +1464,7 @@ export function EmployeeForm({
           ))}
         </select>
       </Field>
-      <DesignationPicker control={form.control} designations={designations} register={form.register} />
+      <DesignationPicker register={form.register} />
       <Field label="Machine skill">
         <input
           className={controlClass}
@@ -1508,7 +1510,6 @@ export function EmployeeForm({
             autoComplete="new-password"
             required
           />
-          <PlantAccessPicker plants={plants} value={plantIds} onChange={setPlantIds} />
           <RoleCheckboxList roles={roles} value={roleIds} onChange={setRoleIds} canAssignAdmin={canAssignAdmin} />
         </>
       ) : null}

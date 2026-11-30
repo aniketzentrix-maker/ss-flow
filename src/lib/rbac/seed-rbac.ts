@@ -56,6 +56,12 @@ export async function seedRbacCatalog() {
 
 export async function seedDefaultDesignations(plantId: string) {
   const samples: { code: string; name: string; description: string }[] = [
+    { code: "director", name: "Director", description: "Board / company director" },
+    { code: "general-manager", name: "General Manager", description: "Overall business operations" },
+    { code: "senior-manager", name: "Senior Manager", description: "Senior leadership for a function" },
+    { code: "manager", name: "Manager", description: "Functional manager" },
+    { code: "assistant-manager", name: "Assistant Manager", description: "Supports functional manager" },
+    { code: "supervisor", name: "Supervisor", description: "Team and shop-floor supervision" },
     { code: "production-manager", name: "Production Manager", description: "Overall production planning and execution" },
     { code: "factory-manager", name: "Factory Manager", description: "Factory operations and workforce" },
     { code: "production-supervisor", name: "Production Supervisor", description: "Shop-floor supervision" },
@@ -64,8 +70,10 @@ export async function seedDefaultDesignations(plantId: string) {
     { code: "purchase-executive", name: "Purchase Executive", description: "PO processing and supplier coordination" },
     { code: "sales-executive", name: "Sales Executive", description: "Customer orders and follow-up" },
     { code: "accountant", name: "Accountant", description: "Finance and costing support" },
+    { code: "store-in-charge", name: "Store In-charge", description: "Stores and inventory ownership" },
     { code: "storekeeper", name: "Storekeeper", description: "Stores and inventory handling" },
     { code: "quality-inspector", name: "Quality Inspector", description: "Incoming and in-process QC" },
+    { code: "employee", name: "Employee", description: "General staff designation" },
   ];
   for (const item of samples) {
     await prisma.designation.upsert({

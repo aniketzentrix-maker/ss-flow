@@ -40,6 +40,11 @@ async function main() {
     update: {},
     create: { id: uuidv7(), plantId: plant.id, name: "Morning", startTime: "09:00", endTime: "17:00" },
   });
+  await prisma.shift.upsert({
+    where: { plantId_name: { plantId: plant.id, name: "Night" } },
+    update: { startTime: "21:00", endTime: "05:00" },
+    create: { id: uuidv7(), plantId: plant.id, name: "Night", startTime: "21:00", endTime: "05:00" },
+  });
   const warehouse = await prisma.warehouse.upsert({
     where: { plantId_code: { plantId: plant.id, code: "WH-01" } },
     update: {},

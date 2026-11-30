@@ -2227,7 +2227,7 @@ export async function createEmployee(
       let userId: string | null = null;
       let loginEmail: string | null = null;
       let roleCodes: string[] = [];
-      const designationFields = await resolveDesignationFields(
+      const designationFields = await resolveDesignationForUser(
         tx,
         plantId,
         input.designationId,
@@ -2253,7 +2253,6 @@ export async function createEmployee(
         roleCodes = roles.map((r) => r.code);
         userId = uuidv7();
         loginEmail = email;
-        const accessPlants = input.plantIds?.length ? input.plantIds : [plantId];
         await tx.user.create({
           data: {
             id: userId,
@@ -2263,7 +2262,7 @@ export async function createEmployee(
             passwordHash: await hashPassword(input.password!),
           },
         });
-        await syncUserPlants(tx, session, userId, accessPlants);
+        await syncEmployeeAllPlantAccess(tx, userId);
         for (const role of roles) {
           await tx.userRole.create({ data: { userId, roleId: role.id } });
         }
@@ -2366,6 +2365,87 @@ async function syncUserPlants(tx: CommandTx, session: SessionUser, userId: strin
   }
 }
 
+/** Employees are not factory-restricted — grant access to every plant in the system. */
+async function syncEmployeeAllPlantAccess(tx: CommandTx, userId: string) {
+  const plants = await tx.plant.findMany({ select: { id: true } });
+  if (!plants.length) {
+    throw new AppError(400, "VALIDATION", "No factories are configured yet.");
+  }
+  await tx.userPlantAccess.deleteMany({ where: { userId } });
+  for (const plant of plants) {
+    await tx.userPlantAccess.create({ data: { userId, plantId: plant.id } });
+  }
+}
+
+/**
+ * Prevent self-reporting and cycles when assigning `reportId` under `managerId`
+ * (sets report.supervisorId = managerId).
+ */
+async function assertValidReportingAssignment(
+  tx: CommandTx,
+  plantId: string,
+  managerId: string,
+  reportId: string,
+) {
+  if (managerId === reportId) {
+    throw new AppError(400, "VALIDATION", "An employee cannot report to themselves.");
+  }
+  const report = await tx.employee.findFirst({
+    where: { id: reportId, plantId, deletedAt: null },
+    select: { id: true, name: true },
+  });
+  if (!report) {
+    throw new AppError(400, "VALIDATION", "One or more selected direct reports were not found.");
+  }
+  // Walk up from the manager. If we meet the report, the manager already reports
+  // (directly or indirectly) to that person — assigning the reverse would cycle.
+  let current: string | null = managerId;
+  const seen = new Set<string>();
+  while (current) {
+    if (current === reportId) {
+      throw new AppError(
+        409,
+        "INVALID_STATE",
+        `Cannot assign ${report.name} under this employee — that would create a circular reporting relationship.`,
+      );
+    }
+    if (seen.has(current)) break;
+    seen.add(current);
+    const row: { supervisorId: string | null } | null = await tx.employee.findUnique({
+      where: { id: current },
+      select: { supervisorId: true },
+    });
+    current = row?.supervisorId ?? null;
+  }
+}
+
+async function syncDirectReports(
+  tx: CommandTx,
+  plantId: string,
+  managerId: string,
+  reportIds: string[],
+) {
+  const uniqueIds = [...new Set(reportIds)];
+  for (const reportId of uniqueIds) {
+    await assertValidReportingAssignment(tx, plantId, managerId, reportId);
+  }
+  await tx.employee.updateMany({
+    where: {
+      plantId,
+      supervisorId: managerId,
+      id: { notIn: uniqueIds.length ? uniqueIds : ["00000000-0000-0000-0000-000000000000"] },
+      deletedAt: null,
+    },
+    data: { supervisorId: null },
+  });
+  if (uniqueIds.length) {
+    await tx.employee.updateMany({
+      where: { plantId, id: { in: uniqueIds }, deletedAt: null },
+      data: { supervisorId: managerId },
+    });
+  }
+}
+
 function slugDesignationCode(input: string) {
   return input
     .trim()
@@ -2430,11 +2510,13 @@ export async function updateEmployee(
     shiftId?: string;
     departmentId?: string;
     email?: string;
+    phone?: string;
     password?: string;
     roleCode?: EmployeeRole;
     roleIds?: string[];
     permissionCodes?: string[];
     plantIds?: string[];
+    reportIds?: string[];
   },
   key: string | null,
 ) {
@@ -2450,12 +2532,17 @@ export async function updateEmployee(
         include: { user: { include: { userRoles: { include: { role: true } } } } },
       });
       if (!employee) throw new AppError(404, "NOT_FOUND", "Employee was not found.");
-      const code = input.code.trim();
-      const duplicateCode = await tx.employee.findFirst({
-        where: { plantId, id: { not: employee.id }, code: { equals: code, mode: "insensitive" } },
-      });
-      if (duplicateCode) throw new AppError(409, "DUPLICATE", "That employee ID is already used.");
-      const designationFields = await resolveDesignationFields(
+      if (!input.name?.trim() || input.name.trim().length < 2) {
+        throw new AppError(400, "VALIDATION", "Name is required.");
+      }
+      const nextEmail = (input.email?.trim() || employee.email || employee.user?.email || "").toLowerCase();
+      if (!nextEmail || !nextEmail.includes("@")) {
+        throw new AppError(400, "VALIDATION", "Email is required.");
+      }
+      const nextPhone = input.phone?.trim() || null;
+      // Employee ID is permanent — never overwrite from the client.
+      const code = employee.code;
+      const designationFields = await resolveDesignationForUser(
         tx,
         plantId,
         input.designationId,
@@ -2463,11 +2550,9 @@ export async function updateEmployee(
       );
       let roleSummary = "no_login_change";
       if (employee.user) {
-        const email = (input.email?.trim() || employee.user.email).toLowerCase();
-        if (input.email?.trim() && !email.includes("@")) {
-          throw new AppError(400, "VALIDATION", "Enter a valid login email, or leave it blank.");
-        }
-        const duplicateUser = await tx.user.findFirst({ where: { email, id: { not: employee.user.id } } });
+        const duplicateUser = await tx.user.findFirst({
+          where: { email: nextEmail, id: { not: employee.user.id } },
+        });
         if (duplicateUser) throw new AppError(409, "DUPLICATE", "That login email is already used.");
         const roleChangeRequested = Boolean(input.roleIds?.length || input.roleCode);
         if (roleChangeRequested) {
@@ -2491,9 +2576,8 @@ export async function updateEmployee(
         } else {
           roleSummary = employee.user.userRoles.map((link) => link.role.code).join(",") || "login";
         }
-        if (input.plantIds?.length) {
-          await syncUserPlants(tx, session, employee.user.id, input.plantIds);
-        }
+        // Ignore client plantIds — employees always get all factories.
+        await syncEmployeeAllPlantAccess(tx, employee.user.id);
         if (input.permissionCodes) {
           const perms = await tx.permission.findMany({ where: { code: { in: input.permissionCodes } } });
           assertCanAssignRoles(session, [perms.map((row) => row.code)]);
@@ -2505,8 +2589,9 @@ export async function updateEmployee(
         await tx.user.update({
           where: { id: employee.user.id },
           data: {
-            name: input.name,
-            email,
+            name: input.name.trim(),
+            email: nextEmail,
+            phone: nextPhone,
             disabledAt: null,
             ...(input.password ? { passwordHash: await hashPassword(input.password) } : {}),
           },
@@ -2516,7 +2601,9 @@ export async function updateEmployee(
         where: { id: employee.id },
         data: {
           code,
-          name: input.name,
+          name: input.name.trim(),
+          phone: nextPhone,
+          email: nextEmail,
           designationId: designationFields.designationId,
           designation: designationFields.designation,
           skill: input.skill || null,
@@ -2525,13 +2612,19 @@ export async function updateEmployee(
           active: true,
         },
       });
+      if (input.reportIds) {
+        await syncDirectReports(tx, plantId, employee.id, input.reportIds);
+      }
       await audit(tx, {
         userId: session.userId,
         action: "employee.update",
         resource: "employee",
         resourceId: employee.id,
         reason: roleSummary,
-        payload: designationFields.designationId ? { designationId: designationFields.designationId } : undefined,
+        payload: {
+          designationId: designationFields.designationId,
+          reportCount: input.reportIds?.length ?? undefined,
+        },
       });
       return { id: employee.id };
     },
@@ -2584,6 +2677,7 @@ export async function createUser(
     newDesignation?: string;
     departmentId?: string;
     shiftId?: string;
+    supervisorId?: string;
     plantIds?: string[];
     customerId?: string;
     supplierId?: string;
@@ -2682,7 +2776,11 @@ export async function createUser(
           supplierId,
         },
       });
-      await syncUserPlants(tx, session, userId, accessPlants);
+      if (input.roleCode === "employee") {
+        await syncEmployeeAllPlantAccess(tx, userId);
+      } else {
+        await syncUserPlants(tx, session, userId, accessPlants);
+      }
       await tx.userRole.create({ data: { userId, roleId: role.id } });
 
       if (input.roleCode === "employee") {
@@ -2697,6 +2795,20 @@ export async function createUser(
           where: { plantId, code: { equals: code, mode: "insensitive" } },
         });
         if (duplicateCode) throw new AppError(409, "DUPLICATE", "That employee ID is already used.");
+        let supervisorId: string | null = null;
+        if (input.supervisorId?.trim()) {
+          const manager = await tx.employee.findFirst({
+            where: {
+              id: input.supervisorId.trim(),
+              deletedAt: null,
+            },
+            select: { id: true },
+          });
+          if (!manager) {
+            throw new AppError(400, "VALIDATION", "Selected reporting manager was not found.");
+          }
+          supervisorId = manager.id;
+        }
         const employee = await tx.employee.create({
           data: {
             id: uuidv7(),
@@ -2710,6 +2822,7 @@ export async function createUser(
             designationId: designationFields.designationId,
             designation: designationFields.designation,
             shiftId: input.shiftId || null,
+            supervisorId,
             loginEnabled: true,
             employmentStatus: "active",
             active: true,
@@ -2721,6 +2834,7 @@ export async function createUser(
           resource: "employee",
           resourceId: employee.id,
           reason: role.code,
+          payload: supervisorId ? { supervisorId } : undefined,
         });
       }
 
@@ -2850,7 +2964,11 @@ export async function updateUser(
         }
       }
 
-      if (input.plantIds?.length) await syncUserPlants(tx, session, userId, input.plantIds);
+      if (input.roleCode === "employee") {
+        await syncEmployeeAllPlantAccess(tx, userId);
+      } else if (input.plantIds?.length) {
+        await syncUserPlants(tx, session, userId, input.plantIds);
+      }
 
       await tx.user.update({
         where: { id: userId },
@@ -2873,13 +2991,14 @@ export async function updateUser(
           input.newDesignation,
         );
         if (user.employee) {
-          const code = input.employeeCode?.trim() || user.employee.code;
+          // Preserve permanent Employee ID — never overwrite from the client.
           await tx.employee.update({
             where: { id: user.employee.id },
             data: {
-              code,
+              code: user.employee.code,
               name: input.name.trim(),
               phone: input.phone?.trim() || null,
+              email: user.email,
               departmentId: input.departmentId || null,
               designationId: designationFields.designationId,
               designation: designationFields.designation,
