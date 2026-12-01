@@ -75,7 +75,7 @@ function partyLine(party: QuotationParty | null | undefined) {
   if (!party?.name) return "—";
   const phone = party.phone?.trim();
   if (!phone) return escapeHtml(party.name);
-  return `${escapeHtml(party.name)} <span class="party-phone">☎ ${escapeHtml(phone)}</span>`;
+  return `<div class="party-name">${escapeHtml(party.name)}</div><div class="party-phone">${escapeHtml(phone)}</div>`;
 }
 
 /** Resolve CRM + Plant Head, then render the shared quotation HTML document. */
@@ -151,17 +151,8 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
   const tax = quote.taxBreakup as {
     gstAmount?: string;
     taxableAmount?: string;
-    bySlab?: Record<string, string>;
   } | null;
   const gstAmount = tax?.gstAmount ?? null;
-  const gstBySlab = tax?.bySlab
-    ? Object.entries(tax.bySlab)
-        .map(([pct, amount]) => `GST ${escapeHtml(pct)}%: ₹ ${formatInr(amount)}`)
-        .join(" · ")
-    : "";
-  const gstLabel = gstBySlab
-    ? `GST<div class="gst-slabs">${gstBySlab}</div>`
-    : `GST (${escapeHtml(quote.gstPercent.toString())}%)`;
   const gstValue =
     gstAmount != null && gstAmount !== ""
       ? `₹ ${formatInr(gstAmount)}`
@@ -324,9 +315,17 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       font-weight: 800;
       color: ${NAVY};
     }
+    .party-name {
+      display: block;
+      line-height: 1.35;
+    }
     .party-phone {
+      display: block;
+      margin-top: 2px;
       color: #4b5c70;
       font-weight: 500;
+      font-size: 10.5px;
+      line-height: 1.3;
       white-space: nowrap;
     }
     .lines {
@@ -437,12 +436,6 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       color: #fff;
       font-weight: 800;
       font-size: 12.5px;
-    }
-    .gst-slabs {
-      font-size: 10px;
-      font-weight: 500;
-      color: #5b6b7c;
-      margin-top: 2px;
     }
     .signatures {
       display: grid;
@@ -563,7 +556,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <tr><td class="label">Subtotal</td><td class="num">₹ ${formatInr(quote.subtotal)}</td></tr>
           <tr><td class="label">Freight</td><td class="num">₹ ${formatInr(quote.freightAmount)}</td></tr>
           <tr><td class="label">Loading</td><td class="num">₹ ${formatInr(quote.loadingCharges)}</td></tr>
-          <tr><td class="label">${gstLabel}</td><td class="num">${gstValue}</td></tr>
+          <tr><td class="label">GST</td><td class="num">${gstValue}</td></tr>
           <tr><td class="label">Advance Amount</td><td class="num">₹ 0.00</td></tr>
           <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(quote.total)}</td></tr>
         </table>
