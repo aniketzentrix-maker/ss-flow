@@ -31,11 +31,12 @@ function optionsFromSeed(symbols: string[], defaultSymbol: string): UomOption[] 
   }));
 }
 
-test("seed masters include KG, PCS, FT, IN with expected types", () => {
+test("seed masters include KG, MT, PCS, FT, IN with expected types", () => {
   assert.deepEqual(
     CATEGORY_UOM_SEED.masters.map((row) => [row.symbol, row.unitType]),
     [
       ["KG", "weight"],
+      ["MT", "weight"],
       ["PCS", "count"],
       ["FT", "length"],
       ["IN", "length"],
@@ -47,17 +48,17 @@ test("seed category mappings match product-wise UOM requirements", () => {
   const byCode = Object.fromEntries(
     CATEGORY_UOM_SEED.types.map((row) => [row.code, row]),
   );
-  assert.deepEqual(byCode.COIL.allowed.sort(), ["FT", "IN", "KG"].sort());
+  assert.deepEqual(byCode.COIL.allowed.sort(), ["FT", "IN", "KG", "MT"].sort());
   assert.equal(byCode.COIL.defaultSymbol, "KG");
-  assert.deepEqual(byCode.WIRE.allowed.sort(), ["KG", "PCS"].sort());
+  assert.deepEqual(byCode.WIRE.allowed.sort(), ["KG", "MT", "PCS"].sort());
   assert.equal(byCode.WIRE.defaultSymbol, "KG");
-  assert.deepEqual(byCode.ROD.allowed.sort(), ["KG", "PCS"].sort());
+  assert.deepEqual(byCode.ROD.allowed.sort(), ["KG", "MT", "PCS"].sort());
   assert.equal(byCode.ROD.defaultSymbol, "KG");
-  assert.deepEqual(byCode.CIRCLE.allowed.sort(), ["IN", "KG"].sort());
+  assert.deepEqual(byCode.CIRCLE.allowed.sort(), ["IN", "KG", "MT"].sort());
   assert.equal(byCode.CIRCLE.defaultSymbol, "KG");
-  assert.deepEqual(byCode.LASER.allowed.sort(), ["KG", "PCS"].sort());
+  assert.deepEqual(byCode.LASER.allowed.sort(), ["KG", "MT", "PCS"].sort());
   assert.equal(byCode.LASER.defaultSymbol, "KG");
-  assert.deepEqual(CATEGORY_UOM_SEED.manufacturedRoot.allowed.sort(), ["KG", "PCS"].sort());
+  assert.deepEqual(CATEGORY_UOM_SEED.manufacturedRoot.allowed.sort(), ["KG", "MT", "PCS"].sort());
   assert.equal(CATEGORY_UOM_SEED.manufacturedRoot.defaultSymbol, "KG");
 });
 

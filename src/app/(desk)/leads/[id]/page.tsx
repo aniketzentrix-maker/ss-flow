@@ -142,7 +142,7 @@ function collectLeadItemSpecEntries(row: LeadItemSpecRow) {
   if (row.mfgLogoRequired) add("Logo required", "Yes");
   add("Artwork URL", row.mfgArtworkUrl);
   if (row.mfgPricingBasis)
-    add("Pricing basis", row.mfgPricingBasis === "PER_KG" ? "Per kg" : "Per piece");
+    add("Pricing basis", row.mfgPricingBasis === "PER_KG" ? "Per kg" : "Per pcs");
   if (row.mfgInStock != null)
     add("Fulfillment", row.mfgInStock ? "In stock" : "Must produce");
   if (row.mfgLeadDays != null) add("Est. lead time (days)", row.mfgLeadDays);

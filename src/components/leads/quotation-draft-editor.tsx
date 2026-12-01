@@ -14,8 +14,18 @@ import {
 } from "@/modules/leads/quotations/pricing";
 import { quotationMaxDiscountPct } from "@/modules/leads/quotations/config";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
+import { formatRateLabel, formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 
 type FreightOption = "EXTRA" | "NO_FREIGHT";
+
+const QUOTATION_UOM_OPTIONS = [
+  { symbol: "KG", name: "kg" },
+  { symbol: "MT", name: "MT" },
+  { symbol: "PCS", name: "pcs" },
+  { symbol: "FT", name: "ft" },
+  { symbol: "IN", name: "in" },
+  { symbol: "M", name: "m" },
+] as const;
 
 type QuotationDetail = {
   id: string;
@@ -325,11 +335,7 @@ export function QuotationDraftEditor({
   return (
     <div className="space-y-4 border-t border-border pt-4">
       <div>
-        <h3 className="text-sm font-semibold">Customer pricing (per product)</h3>
-        <p className="text-xs text-muted">
-          Lines come from this lead&apos;s requested items. List price is your reference; offer rate is what
-          the customer sees on the quotation. Saving updates this lead&apos;s CRM record.
-        </p>
+        <h3 className="text-sm font-semibold">Customer pricing</h3>
       </div>
 
       <div className="space-y-3">
@@ -338,36 +344,74 @@ export function QuotationDraftEditor({
           const offer = Number(line.offerRate || 0);
           const disc = market > 0 && offer > 0 ? lineDiscountPct(market, offer) : 0;
           const lineTotal = computeLineAmount(line.qty, line.offerRate || "0");
+          // Rate unit follows pricing basis (₹/kg vs ₹/pcs), not demand qty UOM.
+          const rateUnit = formatRateLabel({
+            pricingBasis: line.pricingBasis,
+            quantityUom: line.uom,
+          });
+          const demandUom = normalizeUom(line.uom || "PCS");
+          const rateUomHint =
+            line.pricingBasis === "PER_KG"
+              ? "KG"
+              : line.pricingBasis === "PER_PIECE"
+                ? "PCS"
+                : "";
+          const qtyVsRateMismatch = Boolean(rateUomHint && demandUom !== rateUomHint);
           return (
             <div key={line.key} className="rounded-lg border border-border bg-card p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-medium text-sm">{line.title}</p>
                   {line.subtitle ? <p className="text-xs text-muted">{line.subtitle}</p> : null}
-                  <p className="mt-1 text-xs text-muted">
-                    Qty {line.qty} {line.uom}
-                  </p>
                 </div>
                 <p className="text-sm tabular-nums">
                   Line total <span className="font-semibold">₹{lineTotal}</span>
                 </p>
               </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Field label={`List price (₹ / ${line.uom})`} detail="Reference">
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                <Field label="Quantity">
                   <input
                     className={controlClass}
                     inputMode="decimal"
-                    placeholder="From product master"
+                    value={line.qty}
+                    disabled={!canEdit}
+                    onChange={(e) => updateLine(index, { qty: e.target.value })}
+                  />
+                </Field>
+                <Field label="Unit">
+                  <select
+                    className={controlClass}
+                    value={line.uom}
+                    disabled={!canEdit}
+                    onChange={(e) => updateLine(index, { uom: e.target.value })}
+                  >
+                    {!QUOTATION_UOM_OPTIONS.some(
+                      (opt) => opt.symbol.toUpperCase() === line.uom.trim().toUpperCase(),
+                    ) && line.uom.trim() ? (
+                      <option value={line.uom}>{formatUomLabel(line.uom)}</option>
+                    ) : null}
+                    {QUOTATION_UOM_OPTIONS.map((opt) => (
+                      <option key={opt.symbol} value={opt.symbol}>
+                        {opt.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={`List price (${rateUnit})`}>
+                  <input
+                    className={controlClass}
+                    inputMode="decimal"
+                    placeholder="0"
                     value={line.marketRate}
                     disabled={!canEdit}
                     onChange={(e) => updateLine(index, { marketRate: e.target.value })}
                   />
                 </Field>
-                <Field label={`Offer to customer (₹ / ${line.uom})`} detail="Required">
+                <Field label={`Offer to customer (${rateUnit})`} required>
                   <input
                     className={controlClass}
                     inputMode="decimal"
-                    placeholder="Your quote"
+                    placeholder="0"
                     value={line.offerRate}
                     disabled={!canEdit}
                     onChange={(e) => updateLine(index, { offerRate: e.target.value })}
@@ -386,10 +430,10 @@ export function QuotationDraftEditor({
                   >
                     <option value="">—</option>
                     <option value="PER_KG">Per kg</option>
-                    <option value="PER_PIECE">Per piece</option>
+                    <option value="PER_PIECE">Per pcs</option>
                   </select>
                 </Field>
-                <Field label="GST" detail="From product">
+                <Field label="GST">
                   <select
                     className={controlClass}
                     value={line.gstPercent}
@@ -405,6 +449,11 @@ export function QuotationDraftEditor({
                   </select>
                 </Field>
               </div>
+              {qtyVsRateMismatch ? (
+                <p className="mt-2 text-xs text-muted">
+                  Quantity is in {formatUomLabel(demandUom)}; list/offer rates are {rateUnit}.
+                </p>
+              ) : null}
               {market > 0 && offer > 0 && disc > maxDiscount ? (
                 <AlertCallout className="mt-2" size="sm">
                   Discount {disc.toFixed(1)}% vs list price — manager approval needed before send.
@@ -416,7 +465,7 @@ export function QuotationDraftEditor({
       </div>
 
       <details className="rounded-lg border border-border/80 bg-muted/10 px-3 py-2">
-        <summary className="cursor-pointer text-sm font-medium">Terms & validity (optional)</summary>
+        <summary className="cursor-pointer text-sm font-medium">Terms & validity</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field label="Valid until">
             <input
@@ -427,7 +476,7 @@ export function QuotationDraftEditor({
               onChange={(e) => setValidUntil(e.target.value)}
             />
           </Field>
-          <Field label="GST (header)" detail="Auto from products">
+          <Field label="GST (header)">
             <input className={controlClass} value={`${gstPercent}%`} disabled readOnly />
           </Field>
           <Field label="Freight">

@@ -17,15 +17,14 @@ import { listAllProductCategories } from "@/modules/masters/categories";
 import {
   listDistinctCatalogProducts,
   listDistinctUnits,
-  listCatalogPlants,
   dedupeProductsBySku,
-  listAllCatalogProducts,
 } from "@/modules/masters/product-catalog";
 import { listAllGrades, listAllFinishes } from "@/modules/masters/grades-finishes";
 import { listAllSpecOptions } from "@/modules/masters/spec-options";
 import { GradeMasterTable } from "@/components/masters/grade-master-table";
 import { FinishMasterTable } from "@/components/masters/finish-master-table";
 import { SpecOptionsMasterTable } from "@/components/masters/spec-options-master-table";
+import { UnitMasterTable } from "@/components/masters/unit-master-table";
 
 function matchesQuery(haystack: string, q: string) {
   return haystack.toLowerCase().includes(q.toLowerCase());
@@ -37,7 +36,7 @@ export default async function ProductsHubPage({
   searchParams: Promise<{ tab?: string; q?: string; business?: string; plant?: string }>;
 }) {
   const session = await requirePage("plant.manage");
-  const { tab: tabRaw, q = "", business: businessRaw, plant: plantId = "" } = await searchParams;
+  const { tab: tabRaw, q = "", business: businessRaw } = await searchParams;
   const tab = (["products", "categories", "grades", "finishes", "specs", "units"].includes(tabRaw ?? "")
     ? tabRaw
     : "products") as ProductCatalogTab;
@@ -45,23 +44,21 @@ export default async function ProductsHubPage({
     | BusinessKind
     | "";
   const query = q.trim();
+  const activePlantId = session.plantIds[0] ?? "";
 
-  const [catalogProducts, categories, units, grades, finishes, specOptions, catalogPlants] = await Promise.all([
-    plantId
-      ? listAllCatalogProducts({ q: query || undefined })
-      : listDistinctCatalogProducts({ q: query || undefined, preferPlantIds: session.plantIds }),
+  const [catalogProducts, categories, units, grades, finishes, specOptions] = await Promise.all([
+    listDistinctCatalogProducts({ q: query || undefined, preferPlantIds: session.plantIds }),
     listAllProductCategories({ activeOnly: false }),
     listDistinctUnits(),
     tab === "grades" ? listAllGrades({ plantIds: session.plantIds, q: query || undefined }) : Promise.resolve([]),
     tab === "finishes" ? listAllFinishes({ plantIds: session.plantIds, q: query || undefined }) : Promise.resolve([]),
     tab === "specs" ? listAllSpecOptions({ plantIds: session.plantIds, q: query || undefined }) : Promise.resolve([]),
-    listCatalogPlants(),
   ]);
   const decoratedCategories = decorateCategories(categories);
 
   const filteredCatalog = dedupeProductsBySku(
     catalogProducts.filter((row) => {
-      if (plantId && row.plant.id !== plantId) return false;
+      if (activePlantId && row.plant.id !== activePlantId) return false;
       const kind = inferBusinessKindForProduct({
         sku: row.sku,
         name: row.name,
@@ -100,7 +97,9 @@ export default async function ProductsHubPage({
         ? "Reusable surface finishes with product-specific compatibility mappings. Add or associate finishes with products."
         : tab === "specs"
           ? "Reusable product specification options (thicknesses, diameters, widths, lengths, etc.). Add and manage options across products."
-          : "Every product sits under Trading Products or Manufactured Products. Subcategories (coil, sheet, utensils, and so on) stay under those two lines.";
+          : tab === "units"
+            ? "Shared unit catalog across plants. Add or edit symbols (e.g. kg, MT, pcs)."
+            : "Every product sits under Trading Products or Manufactured Products. Subcategories (coil, sheet, utensils, and so on) stay under those two lines.";
 
   return (
     <DeskListShell
@@ -121,7 +120,7 @@ export default async function ProductsHubPage({
       <ProductCatalogTabs active={tab} q={query || undefined} business={business || undefined} />
       {tab === "products" || tab === "categories" ? (
         <Suspense>
-          <ProductCatalogFilters tab={tab} plants={catalogPlants} />
+          <ProductCatalogFilters tab={tab} />
         </Suspense>
       ) : null}
 
@@ -235,16 +234,14 @@ export default async function ProductsHubPage({
       ) : null}
 
       {tab === "units" ? (
-        <DataTable
-          columns={[
-            { id: "symbol", header: "Symbol", cell: (row) => row.symbol },
-            { id: "name", header: "Name", cell: (row) => row.name },
-            { id: "type", header: "Type", cell: (row) => row.unitType },
-          ]}
-          rows={units}
-          getRowKey={(row) => row.symbol.toUpperCase()}
-          emptyTitle="No units"
-          emptyDetail="Shared UOM catalog (KG, T, PCS, M, FT, IN). Same symbols apply across plants."
+        <UnitMasterTable
+          units={units.map((row) => ({
+            id: row.id,
+            symbol: row.symbol,
+            name: row.name,
+            unitType: row.unitType,
+            isActive: row.isActive,
+          }))}
         />
       ) : null}
     </DeskListShell>

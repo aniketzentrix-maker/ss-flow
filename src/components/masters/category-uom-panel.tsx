@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui";
 import { toast } from "@/components/toast";
+import { formatUomLabel } from "@/lib/domain/uom";
 
 type UnitRow = { id: string; name: string; symbol: string; unitType: string };
 type MappingRow = {
@@ -138,10 +139,8 @@ export function CategoryUomPanel({ categoryId }: { categoryId: string }) {
                   checked={active}
                   onChange={() => toggleUnit(unit.id)}
                 />
-                <span className="font-medium">{unit.symbol}</span>
-                <span className="text-muted">
-                  {unit.name} · {unit.unitType}
-                </span>
+                <span className="font-medium">{formatUomLabel(unit.symbol)}</span>
+                <span className="text-muted capitalize">{unit.unitType}</span>
               </label>
               <button
                 type="button"

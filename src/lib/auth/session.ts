@@ -1,12 +1,12 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/db";
 import { withDbRetry } from "@/lib/db/retry";
+import { ACTIVE_ENTITY_PLANT_CODE } from "@/lib/active-entity";
 import { permissionsForSession } from "@/lib/rbac/authz";
 import { hashSecret } from "../ids";
 
 const COOKIE = "ss_session";
 const IDLE_MS = 1000 * 60 * 60 * 2;
-const ACTIVE_ENTITY_PLANT_CODE = process.env.ACTIVE_ENTITY_PLANT_CODE?.trim() || "PLANT-01";
 
 export type SessionUser = {
   userId: string;

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Pencil, X } from "lucide-react";
 import { toast } from "@/components/toast";
 import { DataTable } from "@/components/detail";
+import { Field } from "@/components/ui";
+import { formatUomLabel } from "@/lib/domain/uom";
 
 export type LeadRequestedItemDraft = {
   id: string;
@@ -68,23 +70,6 @@ function formatDimensions(width: string, length: string) {
   if (w) return `W ${w}`;
   if (l) return `L ${l}`;
   return "—";
-}
-
-function Field({
-  label,
-  children,
-  className = "",
-}: {
-  label: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <label className={`block ${className}`}>
-      <span className="mb-1.5 block text-[13px] font-medium text-muted">{label}</span>
-      {children}
-    </label>
-  );
 }
 
 export function LeadRequestedItemsPanel({
@@ -335,11 +320,13 @@ export function LeadRequestedItemsPanel({
                   onChange={(event) => patchDraft({ quantity: event.target.value })}
                 />
               </Field>
-              <Field label="UOM">
+              <Field label="Unit">
                 <input
                   className={fieldClass}
                   value={draft.uom}
                   onChange={(event) => patchDraft({ uom: event.target.value })}
+                  placeholder="kg, pcs, MT…"
+                  title={draft.uom ? formatUomLabel(draft.uom) : undefined}
                 />
               </Field>
               <Field label="Required delivery">

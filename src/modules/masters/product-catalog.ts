@@ -512,9 +512,12 @@ export async function listDistinctCatalogProducts(options?: { q?: string; prefer
   return dedupeProductsBySku(await listAllCatalogProducts(options), options?.preferPlantIds);
 }
 
-export async function listCatalogPlants() {
+export async function listCatalogPlants(plantIds?: string[]) {
   return prisma.plant.findMany({
-    where: { catalogProducts: { some: { isActive: true } } },
+    where: {
+      catalogProducts: { some: { isActive: true } },
+      ...(plantIds?.length ? { id: { in: plantIds } } : {}),
+    },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });

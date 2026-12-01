@@ -1696,7 +1696,9 @@ model Quotation {
   approvedBy            User?            @relation("QuotationApprovedBy", fields: [approvedById], references: [id])
   items                 QuotationItem[]
   salesOrders           SalesOrder[]
-  @@unique([plantId, quotationNumber])
+  // Versions of the same quote share quotationNumber; uniqueness is per version.
+  @@unique([plantId, quotationNumber, version])
+  @@unique([groupId, version])
   @@index([leadId, groupId, version])
   @@index([leadId, status])
   @@index([plantId, status, validUntil])

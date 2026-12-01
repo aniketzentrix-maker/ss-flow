@@ -2355,26 +2355,31 @@ async function resolveLoginRoles(
 }
 
 async function syncUserPlants(tx: CommandTx, session: SessionUser, userId: string, plantIds: string[]) {
-  const allowed = plantIds.filter((id) => session.plantIds.includes(id));
-  if (allowed.length === 0) {
-    throw new AppError(400, "VALIDATION", "Select at least one factory the user may access.");
+  // Single-entity mode: only the active session plant can be granted.
+  const activePlantId = session.plantIds[0];
+  if (!activePlantId) {
+    throw new AppError(400, "VALIDATION", "No active plant is available to assign.");
   }
+  const requested = plantIds.filter((id) => id === activePlantId);
+  const allowed = requested.length ? requested : [activePlantId];
   await tx.userPlantAccess.deleteMany({ where: { userId } });
   for (const plantId of allowed) {
     await tx.userPlantAccess.create({ data: { userId, plantId } });
   }
 }
 
-/** Employees are not factory-restricted — grant access to every plant in the system. */
+/** Employees get access only to the single active entity plant (not every plant in DB). */
 async function syncEmployeeAllPlantAccess(tx: CommandTx, userId: string) {
-  const plants = await tx.plant.findMany({ select: { id: true } });
-  if (!plants.length) {
+  const { ACTIVE_ENTITY_PLANT_CODE } = await import("@/lib/active-entity");
+  const plant = await tx.plant.findFirst({
+    where: { code: ACTIVE_ENTITY_PLANT_CODE },
+    select: { id: true },
+  });
+  if (!plant) {
     throw new AppError(400, "VALIDATION", "No factories are configured yet.");
   }
   await tx.userPlantAccess.deleteMany({ where: { userId } });
-  for (const plant of plants) {
-    await tx.userPlantAccess.create({ data: { userId, plantId: plant.id } });
-  }
+  await tx.userPlantAccess.create({ data: { userId, plantId: plant.id } });
 }
 
 /**

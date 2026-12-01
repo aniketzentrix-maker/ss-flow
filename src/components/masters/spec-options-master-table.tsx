@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
+import { RequiredAsterisk } from "@/components/required-asterisk";
 import { usePost } from "@/components/use-post";
 import type { SpecOptionItem } from "@/modules/masters/spec-options";
 
@@ -194,7 +195,10 @@ export function SpecOptionsMasterTable({
             </p>
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Field *</label>
+                <label className="text-xs font-medium text-[var(--ink)]">
+                  Field
+                  <RequiredAsterisk />
+                </label>
                 <select
                   className={`${inputClass} mt-1`}
                   value={newField}
@@ -218,7 +222,10 @@ export function SpecOptionsMasterTable({
               </div>
 
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Value *</label>
+                <label className="text-xs font-medium text-[var(--ink)]">
+                  Value
+                  <RequiredAsterisk />
+                </label>
                 <input
                   className={`${inputClass} mt-1`}
                   placeholder="e.g. 1.25, 300, Gold"
@@ -229,7 +236,7 @@ export function SpecOptionsMasterTable({
               </div>
 
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Unit (optional)</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Unit</label>
                 <input
                   className={`${inputClass} mt-1`}
                   placeholder="e.g. mm"
@@ -239,7 +246,7 @@ export function SpecOptionsMasterTable({
               </div>
 
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Description (optional)</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Description</label>
                 <textarea
                   className="mt-1 min-h-20 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
                   placeholder="Optional standard or application notes…"

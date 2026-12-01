@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { AlertCallout } from "@/components/alert-callout";
 import { FormFeedback } from "@/components/form-feedback";
+import { RequiredAsterisk } from "@/components/required-asterisk";
 import { Button, Field, controlClass } from "@/components/ui";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
 import { usePost } from "@/components/use-post";
+import { formatUomLabel } from "@/lib/domain/uom";
 import {
   BUSINESS_KIND,
   BUSINESS_ROOTS,
@@ -505,7 +507,7 @@ export function ProductCreateForm({
           </fieldset>
         ) : null}
         <div className="md:col-span-2">
-          <Field label="Allowed UOMs (lead dropdown)" required>
+          <Field label="Allowed UOMs" required>
             <div className="flex flex-wrap gap-2">
               {units.map((unit) => {
                 const checked = allowedUomSymbols.some((s) => s.toUpperCase() === unit.symbol.toUpperCase());
@@ -521,14 +523,13 @@ export function ProductCreateForm({
                       checked={checked}
                       onChange={() => toggleAllowedUom(unit.symbol)}
                     />
-                    <span className="font-medium">{unit.symbol}</span>
-                    <span className="text-muted">{unit.name}</span>
+                    <span className="font-medium">{formatUomLabel(unit.symbol)}</span>
                   </label>
                 );
               })}
             </div>
             <p className="mt-1 text-xs text-muted">
-              Select every unit that should appear on lead creation (e.g. KG, FT, IN for coil).
+              Units available when creating leads for this product (e.g. kg, ft, in).
             </p>
           </Field>
         </div>
@@ -541,7 +542,7 @@ export function ProductCreateForm({
               )
               .map((unit) => (
                 <option key={unit.symbol} value={unit.symbol}>
-                  {unit.symbol} — {unit.name}
+                  {formatUomLabel(unit.symbol)}
                 </option>
               ))}
           </select>
@@ -577,7 +578,8 @@ export function ProductCreateForm({
             <div className="mt-4 space-y-3">
               <div>
                 <label className="text-xs font-medium text-foreground">
-                  {modalType === "grade" ? "Grade Name" : "Finish Name"} <span className="text-destructive">*</span>
+                  {modalType === "grade" ? "Grade Name" : "Finish Name"}
+                  <RequiredAsterisk />
                 </label>
                 <input
                   type="text"
@@ -589,7 +591,7 @@ export function ProductCreateForm({
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-foreground">Description (Optional)</label>
+                <label className="text-xs font-medium text-foreground">Description</label>
                 <input
                   type="text"
                   placeholder="Optional notes or standard"
@@ -836,7 +838,7 @@ function LegacyProductCreateForm({
         <select className={controlClass} required {...form.register("baseUnitSymbol")}>
           {units.map((unit) => (
             <option key={unit.symbol} value={unit.symbol}>
-              {unit.symbol} — {unit.name}
+              {formatUomLabel(unit.symbol)}
             </option>
           ))}
           <option value={PRODUCT_NEW_UNIT}>+ Add new unit…</option>
@@ -984,11 +986,11 @@ export function MaterialForm({
           <option value="">Select unit</option>
           {units.map((unit) => (
             <option key={unit.symbol} value={unit.symbol}>
-              {unit.symbol} — {unit.name}
+              {formatUomLabel(unit.symbol)}
             </option>
           ))}
           {selectedUom && !units.some((unit) => unit.symbol === selectedUom) ? (
-            <option value={selectedUom}>{selectedUom} (current)</option>
+            <option value={selectedUom}>{formatUomLabel(selectedUom)}</option>
           ) : null}
         </select>
       </Field>
@@ -1007,7 +1009,7 @@ export function MaterialForm({
           />
         </Field>
       ))}
-      <Field label="Min order qty (MOQ)" detail="Optional; warns on lead quote/convert">
+      <Field label="Min order qty (MOQ)">
         <input
           className={controlClass}
           type="number"

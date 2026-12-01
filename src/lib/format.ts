@@ -1,14 +1,12 @@
+import { formatUomLabel } from "@/lib/domain/uom";
+
 export function qtyNumber(value: { toString(): string } | string | number | null | undefined) {
   return Number(value?.toString() ?? 0);
 }
 
-/** Human-readable unit suffix (KG → kg, PCS → pcs). */
+/** Human-readable unit suffix — delegates to shared short UOM labels. */
 export function uomLabel(uom: string | null | undefined) {
-  const key = (uom ?? "KG").trim().toUpperCase();
-  if (key === "KG") return "kg";
-  if (key === "PCS") return "pcs";
-  if (key === "MTR" || key === "M") return "m";
-  return key.toLowerCase();
+  return formatUomLabel(uom || "KG");
 }
 
 export function formatQty(

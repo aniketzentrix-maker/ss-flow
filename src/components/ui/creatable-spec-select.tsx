@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useId } from "react";
 import { ChevronDown, Plus, Search, Check, Loader2, X, AlertCircle } from "lucide-react";
+import { RequiredAsterisk } from "@/components/required-asterisk";
 import { toast } from "@/components/toast";
 
 export type SpecOption = {
@@ -501,7 +502,8 @@ export function CreatableSpecSelect({
 
               <div>
                 <label className="text-[11px] font-medium text-muted block mb-1">
-                  {label} {unit ? `(${unit})` : ""} <span className="text-danger">*</span>
+                  {label}{unit ? ` (${unit})` : ""}
+                  <RequiredAsterisk />
                 </label>
                 <input
                   ref={addInputRef}
@@ -526,7 +528,7 @@ export function CreatableSpecSelect({
               {!isNumeric ? (
                 <div>
                   <label className="text-[11px] font-medium text-muted block mb-1">
-                    Description (optional)
+                    Description
                   </label>
                   <input
                     type="text"

@@ -916,6 +916,25 @@ export async function listSalesOrders(plantIds: string[]) {
   });
 }
 
+/** Recent sales orders for one customer — used on lead create past-orders card. */
+export async function listSalesOrdersForCustomer(
+  plantIds: string[],
+  customerId: string,
+  take = 8,
+) {
+  return prisma.salesOrder.findMany({
+    where: { plantId: { in: plantIds }, customerId },
+    include: {
+      items: {
+        include: { product: { select: { id: true, name: true } } },
+        orderBy: { id: "asc" },
+      },
+    },
+    orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+    take,
+  });
+}
+
 export async function salesOrderDetail(id: string, plantIds: string[]) {
   return prisma.salesOrder.findFirst({
     where: { id, plantId: { in: plantIds } },

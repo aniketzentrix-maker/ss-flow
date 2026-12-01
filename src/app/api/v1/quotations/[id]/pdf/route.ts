@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { requirePermission, plantIdsForSession } from "@/lib/access";
 import { jsonError } from "@/lib/api";
 import { quotationDetail } from "@/modules/leads/quotations/queries";
-import { quotationDocumentFilename, renderQuotationHtml } from "@/modules/leads/quotations/pdf-html";
+import {
+  buildQuotationDocumentHtml,
+  quotationDocumentFilename,
+} from "@/modules/leads/quotations/pdf-html";
 import { AppError } from "@/lib/errors";
 
 const ARCHIVED_STATUSES = new Set(["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"]);
@@ -19,7 +22,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     const download = searchParams.get("download") === "1";
 
     const archived = ARCHIVED_STATUSES.has(quote.status.toUpperCase());
-    const html = renderQuotationHtml(quote, {
+    const html = await buildQuotationDocumentHtml(quote, {
       archived,
       sentAt: quote.sentAt ?? undefined,
       sentVia: quote.sentVia,

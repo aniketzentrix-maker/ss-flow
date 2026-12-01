@@ -18,7 +18,14 @@ export const quotationDetailInclude = {
     },
   },
   plant: { select: { id: true, name: true, code: true } },
-  createdBy: { select: { id: true, name: true } },
+  createdBy: {
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      employee: { select: { name: true, phone: true } },
+    },
+  },
   approvedBy: { select: { id: true, name: true } },
   parentQuotation: { select: { id: true, version: true, quotationNumber: true } },
   items: {
@@ -158,7 +165,13 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
     approvalRequired: row.approvalRequired,
     approvedAt: row.approvedAt?.toISOString() ?? null,
     approvedBy: row.approvedBy,
-    createdBy: row.createdBy,
+    createdBy: row.createdBy
+      ? {
+          id: row.createdBy.id,
+          name: row.createdBy.employee?.name?.trim() || row.createdBy.name,
+          phone: row.createdBy.employee?.phone?.trim() || row.createdBy.phone || null,
+        }
+      : row.createdBy,
     sentAt: row.sentAt?.toISOString() ?? null,
     sentVia: row.sentVia,
     hasSentCopy: "sentDocumentHtml" in row && Boolean((row as { sentDocumentHtml?: string | null }).sentDocumentHtml),

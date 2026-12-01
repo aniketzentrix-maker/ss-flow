@@ -34,15 +34,15 @@ export function SalesOrderDatesEditor({
     <div className="mt-3 rounded-xl border border-border bg-card p-4 space-y-3">
       <h3 className="font-semibold text-sm">Update Delivery Dates</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Required delivery date" detail="Customer requested date">
-          <input
-            className={controlClass}
-            type="date"
-            value={requiredDate}
-            onChange={(e) => setRequiredDate(e.target.value)}
-          />
+        <Field label="Required delivery date">
+            <input
+              className={controlClass}
+              type="date"
+              value={requiredDate}
+              onChange={(e) => setRequiredDate(e.target.value)}
+            />
         </Field>
-        <Field label="Promised delivery date" detail="SS-Metals commitment">
+        <Field label="Promised delivery date">
           <input
             className={controlClass}
             type="date"

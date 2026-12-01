@@ -21,7 +21,7 @@ export default async function SubmitPage({ params }: { params: Promise<{ id: str
       </Link>
       <h1 className="text-2xl font-semibold">Complete this step</h1>
       <p className="rounded-xl bg-info-soft p-3 text-sm text-info">
-        Enter <strong>kilograms</strong> for material in/out on this step. Sales order target for the product is{" "}
+        Enter quantities in <strong>kg</strong> for material in/out on this step. Sales order target for the product is{" "}
         {formatQty(job.targetQty, job.uom)} — that is separate from the kg balance below. A supervisor approves on
         the desk to release the next step (e.g. Forming).
       </p>

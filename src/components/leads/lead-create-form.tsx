@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Upload, X, FileText, Loader2 } from "lucide-react";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
+import { CustomerPastOrders } from "@/components/leads/customer-past-orders";
 import { CustomerSearchSelect } from "@/components/leads/customer-search-select";
+import { RequiredAsterisk } from "@/components/required-asterisk";
+import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
 import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
 import { LeadDimensionMmField } from "@/components/leads/lead-dimension-mm-field";
@@ -27,6 +30,7 @@ import {
   STALE_SPECIFICATION_CODE,
   activePricingMatchKeys,
   buildNormalizedPricingFingerprint,
+  specFieldLabel,
 } from "@/lib/domain/product-spec-fields";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import {
@@ -265,8 +269,8 @@ function LeadField({
     <label className={`block ${className}`}>
       <span className="mb-1.5 block text-[13px] font-medium text-muted">
         {label}
+        {required ? <RequiredAsterisk /> : null}
         {detail ? <span className="ml-1 text-xs font-normal text-muted/80">({detail})</span> : null}
-        {required ? <span className="text-danger"> *</span> : null}
       </span>
       {children}
     </label>
@@ -712,20 +716,25 @@ function LeadItemFields({
   const syncVariantAndUom = (newSpecs: Record<string, string>) => {
     if (!config) return;
     const resolved = resolveExactPricedVariant(variants, newSpecs, config);
+    const currentPrice = (unitPrice || "").trim();
 
     if (resolved.status === "incomplete") {
       setValue(`items.${index}.productVariantId`, "");
       setValue(`items.${index}.productId`, "");
-      setValue(`items.${index}.unitPrice`, "");
+      // Keep any manually entered lead price while specs are still incomplete.
       return;
     }
 
     if (resolved.status === "exact" && resolved.variant) {
       const best = resolved.variant;
+      const catalogPrice = best.sellingPrice?.trim() || "";
+      const variantChanged = selectedVariantId !== best.id;
       setValue(`items.${index}.productVariantId`, best.id);
       setValue(`items.${index}.productId`, best.materialMasterId);
-      // Blank catalog price stays blank (rate pending) — never coerce to 0.
-      setValue(`items.${index}.unitPrice`, best.sellingPrice?.trim() || "");
+      // Prefill from catalog only when empty or the matched variant changed — never wipe a lead edit.
+      if (!currentPrice || variantChanged) {
+        setValue(`items.${index}.unitPrice`, catalogPrice);
+      }
       if (!uom && allowedUoms.length) {
         const defaultUom =
           allowedUoms.find((row) => row.isDefault)?.symbol || allowedUoms[0]?.symbol || "";
@@ -734,10 +743,9 @@ function LeadItemFields({
       return;
     }
 
-    // none | ambiguous — keep entered specs, clear stale IDs / price
+    // none | ambiguous — keep entered specs and lead price; clear stale catalog IDs only
     setValue(`items.${index}.productVariantId`, "");
     setValue(`items.${index}.productId`, "");
-    setValue(`items.${index}.unitPrice`, "");
   };
 
   const handleSpecChange = (key: string, value: string) => {
@@ -784,10 +792,14 @@ function LeadItemFields({
     else delete values[key];
     const resolved = resolveExactPricedVariant(variants, values, null);
     const exact = resolved.status === "exact" ? resolved.variant : undefined;
+    const currentPrice = (unitPrice || "").trim();
+    const variantChanged = Boolean(exact && selectedVariantId !== exact.id);
     setValue(`items.${index}.specifications`, values);
     setValue(`items.${index}.productVariantId`, exact?.id ?? "");
     setValue(`items.${index}.productId`, exact?.materialMasterId ?? "");
-    setValue(`items.${index}.unitPrice`, exact?.sellingPrice?.trim() || "");
+    if (!currentPrice || variantChanged) {
+      setValue(`items.${index}.unitPrice`, exact?.sellingPrice?.trim() || "");
+    }
     if (exact && allowedUoms.length) {
       const current = (uom || "").trim().toUpperCase();
       if (!allowedUoms.some((row) => row.symbol.toUpperCase() === current)) {
@@ -802,9 +814,13 @@ function LeadItemFields({
   function applyMatchedVariant(
     exact: { id: string; materialMasterId: string; sellingPrice?: string } | undefined,
   ) {
+    const currentPrice = (unitPrice || "").trim();
+    const variantChanged = Boolean(exact && selectedVariantId !== exact.id);
     setValue(`items.${index}.productVariantId`, exact?.id ?? "");
     setValue(`items.${index}.productId`, exact?.materialMasterId ?? "");
-    setValue(`items.${index}.unitPrice`, exact?.sellingPrice?.trim() || "");
+    if (!currentPrice || variantChanged) {
+      setValue(`items.${index}.unitPrice`, exact?.sellingPrice?.trim() || "");
+    }
   }
 
   const pricedResolution = config
@@ -917,19 +933,10 @@ function LeadItemFields({
           </select>
           {selectedParent && !variants.length ? (
             <p className="mt-1 text-xs text-muted">
-              No specifications available for this product. Please add
-              specifications in Product Master.
-              {canManageProducts ? (
-                <>
-                  {" "}
-                  <Link
-                    className="font-medium text-accent underline"
-                    href={`/products/catalog/${selectedParent.id}`}
-                  >
-                    Manage specifications
-                  </Link>
-                </>
-              ) : null}
+              No catalog variants yet for this product. Enter the full specification below
+              {canManageProducts
+                ? " — then use + Create Specification to save it as a variant without leaving this page."
+                : ", or ask Product Master to add variants."}
             </p>
           ) : null}
         </LeadField>
@@ -1231,8 +1238,7 @@ function LeadItemFields({
 
         {selectedParent && !isSpecComplete ? (
           <p className="text-xs text-muted md:col-span-4">
-            Choose a complete specification combination that exists for{" "}
-            {selectedParent.name}.
+            Choose a complete specification combination for {selectedParent.name}.
             {missingRequired.length > 0 ? (
               <span className="text-warning ml-1">
                 (Missing: {missingRequired.join(", ")})
@@ -1247,26 +1253,26 @@ function LeadItemFields({
             {...register(`items.${index}.quantity`)}
           />
         </LeadField>
-        <LeadField label="UOM">
+        <LeadField label="Unit">
           <select
-            className={`${fieldClass} ${!isSpecComplete || !allowedUoms.length ? "bg-muted/50 cursor-not-allowed opacity-75" : ""}`}
-            disabled={!isSpecComplete || !allowedUoms.length || uomsLoading}
+            className={`${fieldClass} ${!parentProductId || !allowedUoms.length ? "bg-muted/50 cursor-not-allowed opacity-75" : ""}`}
+            disabled={!parentProductId || !allowedUoms.length || uomsLoading}
             value={uom || ""}
-            onChange={(event) => setValue(`items.${index}.uom`, event.target.value)}
+            onChange={(event) => setValue(`items.${index}.uom`, event.target.value, { shouldDirty: true })}
           >
             <option value="">
               {!parentProductId
                 ? "Select product first"
-                : !isSpecComplete
-                  ? "Complete specification first"
-                  : uomsLoading
-                    ? "Loading…"
-                    : "Select UOM"}
+                : uomsLoading
+                  ? "Loading…"
+                  : !allowedUoms.length
+                    ? "No units configured"
+                    : "Select unit"}
             </option>
             {allowedUoms.map((row) => (
               <option key={row.id} value={row.symbol}>
-                {row.symbol}
-                {row.isDefault ? " (default)" : ""} — {row.name}
+                {formatUomLabel(row.symbol || row.name)}
+                {row.isDefault ? " · default" : ""}
               </option>
             ))}
           </select>
@@ -1280,6 +1286,65 @@ function LeadItemFields({
             value={autoEstimatedWeight}
           />
         </LeadField>
+
+        {selectedParent &&
+        isSpecComplete &&
+        pricedResolution.status === "none" &&
+        !rateEditor ? (
+          <div className="md:col-span-4">
+            <AlertCallout>
+              <p className="font-semibold">Specification not found in catalog</p>
+              <p className="mt-1 text-xs font-normal opacity-90">
+                This combination is not available for{" "}
+                <span className="font-medium">{selectedParent.name}</span>. Create it as a
+                product variant here — you will not leave this page.
+              </p>
+              <dl className="mt-2 grid gap-1 text-xs font-normal sm:grid-cols-2">
+                {Object.entries(selectedSpecs)
+                  .filter(([, value]) => String(value ?? "").trim())
+                  .map(([key, value]) => (
+                    <div key={key} className="flex gap-1">
+                      <dt className="text-muted">{specFieldLabel(key)}:</dt>
+                      <dd className="font-medium">{String(value)}</dd>
+                    </div>
+                  ))}
+              </dl>
+              {canManageProducts ? (
+                <button
+                  type="button"
+                  className="mt-3 inline-flex h-9 items-center rounded-lg bg-info px-3 text-sm font-semibold text-white disabled:opacity-60"
+                  onClick={() => {
+                    if (!config) return;
+                    if (!(uom || "").trim()) {
+                      toast.error("Select UOM before creating this specification.");
+                      return;
+                    }
+                    const keys = activePricingMatchKeys(config, selectedSpecs);
+                    const fingerprint = buildNormalizedPricingFingerprint(
+                      selectedSpecs,
+                      keys,
+                      config,
+                    );
+                    setRateEditor({
+                      mode: "create",
+                      fingerprint,
+                      specs: { ...selectedSpecs },
+                      unitRate: "",
+                      saving: false,
+                    });
+                  }}
+                >
+                  + Create Specification
+                </button>
+              ) : (
+                <p className="mt-2 text-xs font-normal opacity-90">
+                  Product Master access is required to create this specification.
+                </p>
+              )}
+            </AlertCallout>
+          </div>
+        ) : null}
+
         {(() => {
           const matchedVariant = variants.find((variant) => variant.id === selectedVariantId);
           const priceUom = matchedVariant?.uom || uom || "UOM";
@@ -1433,7 +1498,7 @@ function LeadItemFields({
                 data.appliedExistingRate
                   ? "Existing Product Master rate applied."
                   : rateEditor.mode === "create"
-                    ? "Specification created in product catalog and rate applied."
+                    ? "Specification created and selected on this lead line."
                     : "Rate saved to Product Master and applied.",
               );
               setRateEditor(null);
@@ -1452,180 +1517,12 @@ function LeadItemFields({
 
           return (
             <>
-              <LeadField label="Unit price" detail="excl. GST">
-                {ratePending ? (
-                  <div className="space-y-2">
-                    <input
-                      className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
-                      readOnly
-                      disabled
-                      value="—"
-                      aria-label="Price pending"
-                    />
-                    {pricedResolution.status === "none" ? (
-                      <AlertCallout size="sm">
-                        <p>This specification is not available in the product catalog.</p>
-                        {canManageProducts && selectedParent ? (
-                          <button
-                            type="button"
-                            className="mt-2 inline-flex h-8 items-center rounded-lg bg-info px-3 text-xs font-semibold text-white disabled:opacity-60"
-                            onClick={() => {
-                              if (!config) return;
-                              if (!(uom || "").trim()) {
-                                toast.error("Select UOM before creating this specification in the catalog.");
-                                return;
-                              }
-                              const keys = activePricingMatchKeys(config, selectedSpecs);
-                              const fingerprint = buildNormalizedPricingFingerprint(
-                                selectedSpecs,
-                                keys,
-                                config,
-                              );
-                              setRateEditor({
-                                mode: "create",
-                                fingerprint,
-                                specs: { ...selectedSpecs },
-                                unitRate: "",
-                                saving: false,
-                              });
-                            }}
-                          >
-                            Create
-                          </button>
-                        ) : (
-                          <p className="mt-1 text-[11px] font-normal opacity-90">
-                            Product Master access is required to create this specification in the catalog.
-                          </p>
-                        )}
-                      </AlertCallout>
-                    ) : (
-                      <AlertCallout size="sm">
-                        {pricedResolution.status === "ambiguous"
-                          ? RATE_AMBIGUOUS_MESSAGE
-                          : "Price Pending"}
-                        {canManageProducts && selectedParent && pricedResolution.status !== "ambiguous" ? (
-                          <>
-                            {" "}
-                            <button
-                              type="button"
-                              className="font-medium underline"
-                              onClick={() => {
-                                if (!config) return;
-                                const keys = activePricingMatchKeys(config, selectedSpecs);
-                                const fingerprint = buildNormalizedPricingFingerprint(
-                                  selectedSpecs,
-                                  keys,
-                                  config,
-                                );
-                                setRateEditor({
-                                  mode: "set_price",
-                                  fingerprint,
-                                  specs: { ...selectedSpecs },
-                                  unitRate: "",
-                                  saving: false,
-                                });
-                              }}
-                            >
-                              Set Price
-                            </button>
-                          </>
-                        ) : canManageProducts && selectedParent ? (
-                          <>
-                            {" "}
-                            <Link
-                              href={`/products/catalog/${selectedParent.id}`}
-                              className="font-medium underline"
-                            >
-                              Open Product Master
-                            </Link>
-                          </>
-                        ) : null}
-                      </AlertCallout>
-                    )}
-                    {rateEditor ? (
-                      <AlertCallout>
-                        <p className="text-sm font-semibold">
-                          {rateEditor.mode === "create"
-                            ? "Create in product catalog"
-                            : "Save & Apply Rate"}
-                        </p>
-                        {rateEditor.mode === "create" ? (
-                          <p className="mt-1 text-[11px] font-normal opacity-90">
-                            Set a unit rate to save this specification as a product variant.
-                          </p>
-                        ) : null}
-                        <div className="mt-2 relative">
-                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
-                            ₹
-                          </span>
-                          <input
-                            className={`${fieldClass} pl-7`}
-                            inputMode="decimal"
-                            placeholder={`Unit rate · ₹/${priceUom}`}
-                            value={rateEditor.unitRate}
-                            disabled={rateEditor.saving || Boolean(rateEditor.conflictExistingRate)}
-                            onChange={(event) =>
-                              setRateEditor((prev) =>
-                                prev ? { ...prev, unitRate: event.target.value } : prev,
-                              )
-                            }
-                          />
-                        </div>
-                        {rateEditor.conflictExistingRate ? (
-                          <p className="mt-2 text-xs">
-                            Master rate is{" "}
-                            <span className="font-semibold">
-                              {formatInr(Number(rateEditor.conflictExistingRate))}/{priceUom}
-                            </span>
-                            . Submitted rate was not saved.
-                          </p>
-                        ) : null}
-                        {rateEditor.error ? (
-                          <p className="mt-2 text-xs text-danger">{rateEditor.error}</p>
-                        ) : null}
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {rateEditor.conflictExistingRate ? (
-                            <button
-                              type="button"
-                              className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
-                              disabled={rateEditor.saving}
-                              onClick={() =>
-                                void submitApplyRate({ applyExistingRate: true })
-                              }
-                            >
-                              {rateEditor.saving ? "Applying…" : "Apply Existing Rate"}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
-                              disabled={
-                                rateEditor.saving ||
-                                !rateEditor.unitRate.trim() ||
-                                !(Number(rateEditor.unitRate) > 0)
-                              }
-                              onClick={() => void submitApplyRate()}
-                            >
-                              {rateEditor.saving
-                                ? "Saving…"
-                                : rateEditor.mode === "create"
-                                  ? "Create & Apply Rate"
-                                  : "Save & Apply Rate"}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="h-9 rounded-lg border border-border px-3 text-sm font-medium"
-                            disabled={rateEditor.saving}
-                            onClick={() => setRateEditor(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </AlertCallout>
-                    ) : null}
-                  </div>
-                ) : (
+              <LeadField
+                label="Unit price"
+                detail="excl. GST"
+                className={rateEditor ? "md:col-span-4" : undefined}
+              >
+                <div className="space-y-2">
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
                       ₹
@@ -1633,13 +1530,165 @@ function LeadItemFields({
                     <input
                       className={`${fieldClass} pl-7`}
                       inputMode="decimal"
-                      placeholder={isSpecComplete ? "Rate pending" : "—"}
+                      placeholder={
+                        isSpecComplete
+                          ? `Enter rate (${formatRatePerUom(priceUom)})`
+                          : "Complete specification first"
+                      }
                       disabled={!isSpecComplete}
                       value={unitPrice}
-                      onChange={(event) => setValue(`items.${index}.unitPrice`, event.target.value)}
+                      onChange={(event) =>
+                        setValue(`items.${index}.unitPrice`, event.target.value)
+                      }
                     />
                   </div>
-                )}
+                  <p className="text-[11px] text-muted">
+                    This lead price is used on the quotation. Catalog list rate may differ.
+                  </p>
+                  {ratePending && pricedResolution.status === "none" ? (
+                    <AlertCallout size="sm">
+                      <p>Use + Create Specification above to add this variant to the catalog.</p>
+                    </AlertCallout>
+                  ) : null}
+                  {ratePending && pricedResolution.status !== "none" ? (
+                    <AlertCallout size="sm">
+                      {pricedResolution.status === "ambiguous"
+                        ? RATE_AMBIGUOUS_MESSAGE
+                        : "Catalog rate pending — you can still enter a lead price for the quotation."}
+                      {canManageProducts && selectedParent && pricedResolution.status !== "ambiguous" ? (
+                        <>
+                          {" "}
+                          <button
+                            type="button"
+                            className="font-medium underline"
+                            onClick={() => {
+                              if (!config) return;
+                              const keys = activePricingMatchKeys(config, selectedSpecs);
+                              const fingerprint = buildNormalizedPricingFingerprint(
+                                selectedSpecs,
+                                keys,
+                                config,
+                              );
+                              setRateEditor({
+                                mode: "set_price",
+                                fingerprint,
+                                specs: { ...selectedSpecs },
+                                unitRate: unitPrice || "",
+                                saving: false,
+                              });
+                            }}
+                          >
+                            Set catalog price
+                          </button>
+                        </>
+                      ) : canManageProducts && selectedParent ? (
+                        <>
+                          {" "}
+                          <Link
+                            href={`/products/catalog/${selectedParent.id}`}
+                            className="font-medium underline"
+                          >
+                            Open Product Master
+                          </Link>
+                        </>
+                      ) : null}
+                    </AlertCallout>
+                  ) : null}
+                  {rateEditor ? (
+                    <AlertCallout>
+                      <p className="text-sm font-semibold">
+                        {rateEditor.mode === "create"
+                          ? "Create specification as product variant"
+                          : "Save & apply catalog rate"}
+                      </p>
+                      <p className="mt-1 text-[11px] font-normal opacity-90">
+                        Product: <span className="font-medium">{selectedParent?.name}</span>
+                        {rateEditor.mode === "create"
+                          ? " · Review the prefilled details, set the unit rate, then save."
+                          : " · Enter the unit rate to save on Product Master."}
+                      </p>
+                      <dl className="mt-2 grid gap-1 rounded-lg border border-border/60 bg-card/60 p-2 text-xs font-normal sm:grid-cols-2">
+                        {Object.entries(rateEditor.specs)
+                          .filter(([, value]) => String(value ?? "").trim())
+                          .map(([key, value]) => (
+                            <div key={key} className="flex gap-1">
+                              <dt className="text-muted">{specFieldLabel(key)}:</dt>
+                              <dd className="font-medium">{String(value)}</dd>
+                            </div>
+                          ))}
+                      </dl>
+                      <div className="mt-2 relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
+                          ₹
+                        </span>
+                        <input
+                          className={`${fieldClass} pl-7`}
+                          inputMode="decimal"
+                          placeholder={`Catalog rate (${formatRatePerUom(priceUom)})`}
+                          value={rateEditor.unitRate}
+                          disabled={rateEditor.saving || Boolean(rateEditor.conflictExistingRate)}
+                          onChange={(event) =>
+                            setRateEditor((prev) =>
+                              prev ? { ...prev, unitRate: event.target.value } : prev,
+                            )
+                          }
+                        />
+                      </div>
+                      {rateEditor.conflictExistingRate ? (
+                        <p className="mt-2 text-xs">
+                          Master rate is{" "}
+                          <span className="font-semibold">
+                            {formatInr(Number(rateEditor.conflictExistingRate))}/
+                            {formatUomLabel(priceUom)}
+                          </span>
+                          . Submitted rate was not saved.
+                        </p>
+                      ) : null}
+                      {rateEditor.error ? (
+                        <p className="mt-2 text-xs text-danger">{rateEditor.error}</p>
+                      ) : null}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {rateEditor.conflictExistingRate ? (
+                          <button
+                            type="button"
+                            className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
+                            disabled={rateEditor.saving}
+                            onClick={() =>
+                              void submitApplyRate({ applyExistingRate: true })
+                            }
+                          >
+                            {rateEditor.saving ? "Applying…" : "Apply Existing Rate"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
+                            disabled={
+                              rateEditor.saving ||
+                              !rateEditor.unitRate.trim() ||
+                              !(Number(rateEditor.unitRate) > 0)
+                            }
+                            onClick={() => void submitApplyRate()}
+                          >
+                            {rateEditor.saving
+                              ? "Saving…"
+                              : rateEditor.mode === "create"
+                                ? "Create & Select"
+                                : "Save & Apply Rate"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="h-9 rounded-lg border border-border px-3 text-sm font-medium"
+                          disabled={rateEditor.saving}
+                          onClick={() => setRateEditor(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </AlertCallout>
+                  ) : null}
+                </div>
               </LeadField>
               <LeadField label="Line amount" detail="excl. GST">
                 <input
@@ -1658,7 +1707,7 @@ function LeadItemFields({
                   <p className="mt-1 text-[11px] font-medium text-warning">{lineTotal.missing}</p>
                 ) : null}
               </LeadField>
-              <LeadField label="GST" detail="from product catalog">
+              <LeadField label="GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
                   readOnly
@@ -1713,17 +1762,17 @@ function LeadItemFields({
         <LeadField label="Remarks" className="md:col-span-2">
           <input
             className={fieldClass}
-            placeholder="Optional"
+            placeholder="Remarks"
             {...register(`items.${index}.remarks`)}
           />
         </LeadField>
         {SHOW_LEAD_ITEM_MFG_COMMERCIAL ? (
           <details className="md:col-span-4 rounded-lg border border-border/80 bg-muted/10 px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium text-muted">
-              Manufacturing & commercial details (optional)
+              Manufacturing & commercial details
             </summary>
             <div className="mt-3 grid gap-3 md:grid-cols-4">
-              <LeadField label="Grade (mfg)">
+              <LeadField label="Grade">
                 <CreatableSpecSelect
                   fieldName="mfgGrade"
                   fieldLabel="Grade"
@@ -1766,7 +1815,7 @@ function LeadItemFields({
                 <select className={fieldClass} {...register(`items.${index}.pricingBasis`)}>
                   <option value="">—</option>
                   <option value="PER_KG">Per kg</option>
-                  <option value="PER_PIECE">Per piece</option>
+                  <option value="PER_PIECE">Per pcs</option>
                 </select>
               </LeadField>
               <LeadField label="Artwork / logo file URL">
@@ -1980,7 +2029,11 @@ export function LeadCreateForm({
           const ratePendingLine =
             Boolean(line.parentProductId) &&
             (!line.productVariantId || !line.productId);
-          const unitRate = line.unitPrice?.trim() || undefined;
+          // Lead-entered unit price always flows to quotation (target / market / offered).
+          const unitRate =
+            line.unitPrice?.trim() && Number(line.unitPrice) > 0
+              ? line.unitPrice.trim()
+              : undefined;
           return {
             categoryId: line.categoryId || undefined,
             productId: ratePendingLine ? undefined : line.productId || undefined,
@@ -2010,9 +2063,9 @@ export function LeadCreateForm({
             logoRequired: line.logoRequired || undefined,
             artworkUrl: line.artworkUrl || undefined,
             pricingBasis: line.pricingBasis || undefined,
-            targetPrice: ratePendingLine ? undefined : unitRate,
-            marketPrice: ratePendingLine ? undefined : unitRate,
-            priceOffered: ratePendingLine ? undefined : unitRate,
+            targetPrice: unitRate,
+            marketPrice: unitRate,
+            priceOffered: unitRate,
             requiredDeliveryDate: line.requiredDeliveryDate?.trim() || undefined,
             promisedDeliveryDate: line.promisedDeliveryDate?.trim() || undefined,
           };
@@ -2168,6 +2221,17 @@ export function LeadCreateForm({
             />
           </LeadField>
         </div>
+        {selectedCustomerId ? (
+          <CustomerPastOrders
+            customerId={selectedCustomerId}
+            customerLabel={
+              selectedCustomer?.companyName?.trim() ||
+              selectedCustomer?.name?.trim() ||
+              selectedCustomer?.contactPerson?.trim() ||
+              undefined
+            }
+          />
+        ) : null}
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           <LeadField label="Contact person" required>
             <input
@@ -2191,7 +2255,7 @@ export function LeadCreateForm({
               {...form.register("companyName")}
             />
           </LeadField>
-          <LeadField label="GSTIN" detail="optional, 15 characters">
+          <LeadField label="GSTIN">
             <input
               className={fieldClass}
               placeholder="22AAAAA0000A1Z5"
@@ -2365,7 +2429,7 @@ export function LeadCreateForm({
       <FormFeedback error={error} success={success} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted">
-          <span className="text-danger">*</span> Required field
+          <RequiredAsterisk /> Required field
           {result === "SUCCESS" ? (
             <span className="mt-1 block text-xs text-info">
               Result = Success: Create lead will also raise quotation + sales order. Use Send

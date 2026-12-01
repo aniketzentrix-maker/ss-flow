@@ -1,5 +1,14 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { quotationDetail } from "@/modules/leads/quotations/queries";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
+import { formatUomLabel } from "@/lib/domain/uom";
+import { SS_METALS_LETTERHEAD } from "@/modules/leads/quotations/company-letterhead";
+import {
+  resolveCrmParty,
+  resolvePlantHeadParty,
+  type QuotationParty,
+} from "@/modules/leads/quotations/document-parties";
 
 type Quote = NonNullable<Awaited<ReturnType<typeof quotationDetail>>>;
 
@@ -7,7 +16,22 @@ export type QuotationRenderOptions = {
   archived?: boolean;
   sentAt?: Date;
   sentVia?: string | null;
+  crm?: QuotationParty | null;
+  plantHead?: QuotationParty | null;
 };
+
+/** Standard T&Cs shown on every SS METALS quotation / estimate PDF. */
+export const STANDARD_QUOTATION_TERMS = [
+  "Actual delivery may be delayed by 2–3 working days.",
+  "The delivered quantity may vary by 5–10 pieces (less or more) from the ordered quantity.",
+  "Please carefully verify the size, rate, and other details before confirming the order. The firm shall not be responsible for any discrepancies or claims raised thereafter.",
+  "Presenting the original order/quotation copy at the time of delivery is mandatory. Otherwise, the advance amount will not be adjusted.",
+] as const;
+
+const NAVY = "#0b2a4a";
+const NAVY_SOFT = "#1e3a5f";
+const BORDER = "#9eb6d1";
+const MIN_LINE_ROWS = 5;
 
 export function quotationDocumentFilename(quotationNumber: string, version: number) {
   const safe = quotationNumber.replace(/[^\w-]+/g, "-");
@@ -34,31 +58,56 @@ function formatInr(value: string | { toString(): string }) {
   );
 }
 
+function brandDataUri(filename: string) {
+  try {
+    const filePath = path.join(process.cwd(), "public", "brand", filename);
+    const buf = readFileSync(filePath);
+    return `data:image/png;base64,${buf.toString("base64")}`;
+  } catch {
+    return "";
+  }
+}
+
+function partyLine(party: QuotationParty | null | undefined) {
+  if (!party?.name) return "—";
+  const phone = party.phone?.trim();
+  if (!phone) return escapeHtml(party.name);
+  return `${escapeHtml(party.name)} <span class="party-phone">☎ ${escapeHtml(phone)}</span>`;
+}
+
+/** Resolve CRM + Plant Head, then render the shared quotation HTML document. */
+export async function buildQuotationDocumentHtml(quote: Quote, options?: QuotationRenderOptions) {
+  const crm = options?.crm ?? resolveCrmParty(quote.createdBy);
+  const plantHead =
+    options?.plantHead !== undefined
+      ? options.plantHead
+      : await resolvePlantHeadParty(quote.plantId);
+  return renderQuotationHtml(quote, { ...options, crm, plantHead });
+}
+
 export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptions) {
   const customerName = quote.lead.companyName || quote.lead.customerName || "Customer";
-  const contact = quote.lead.contactPerson || quote.lead.customerName || "—";
-  const plantName = quote.plant?.name ?? "SS Metals";
-  const plantCode = quote.plant?.code ?? "";
   const quoteDate = formatDate(quote.createdAt);
   const validUntil = formatDateTime(quote.validUntil);
-  const leadRef = quote.lead.leadNumber ? escapeHtml(quote.lead.leadNumber) : "—";
+  const logoUri = brandDataUri(SS_METALS_LETTERHEAD.logoFile);
+  const crm = options?.crm ?? resolveCrmParty(quote.createdBy);
+  const plantHead = options?.plantHead ?? null;
 
-  const rows = quote.items
-    .map((item, index) => {
-      const line = quotationLinePresentation({
-        description: item.description,
-        grade: item.grade,
-        size: item.size,
-        product: item.product,
-        leadItem: item.leadItem,
-      });
-      const specHtml = line.spec
-        ? `<div class="line-spec">${escapeHtml(line.spec)}</div>`
-        : "";
-      const deliveryBy =
-        item.expectedDeliveryDate ?? item.leadItem?.expectedDeliveryDate ?? null;
-      const deliveryLabel = deliveryBy ? formatDate(deliveryBy) : "—";
-      return `
+  const itemRows = quote.items.map((item, index) => {
+    const line = quotationLinePresentation({
+      description: item.description,
+      grade: item.grade,
+      size: item.size,
+      product: item.product,
+      leadItem: item.leadItem,
+    });
+    const specHtml = line.spec
+      ? `<div class="line-spec">${escapeHtml(line.spec)}</div>`
+      : "";
+    const deliveryBy =
+      item.expectedDeliveryDate ?? item.leadItem?.expectedDeliveryDate ?? null;
+    const deliveryLabel = deliveryBy ? formatDate(deliveryBy) : "—";
+    return `
     <tr>
       <td class="col-sno">${index + 1}</td>
       <td class="col-desc">
@@ -68,37 +117,52 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       <td class="col-grade">${escapeHtml(line.grade)}</td>
       <td class="col-size">${escapeHtml(line.size)}</td>
       <td class="col-delivery">${escapeHtml(deliveryLabel)}</td>
-      <td class="col-qty num">${escapeHtml(item.qty.toString())} ${escapeHtml(item.uom)}</td>
+      <td class="col-qty num">${escapeHtml(item.qty.toString())} ${escapeHtml(formatUomLabel(item.uom))}</td>
       <td class="col-rate num">${item.listRate != null ? formatInr(item.listRate) : "—"}</td>
       <td class="col-rate num">${formatInr(item.rate)}</td>
       <td class="col-amt num">${formatInr(item.amount)}</td>
     </tr>`;
-    })
-    .join("");
+  });
+
+  while (itemRows.length < MIN_LINE_ROWS) {
+    const n = itemRows.length + 1;
+    itemRows.push(`
+    <tr class="empty-row">
+      <td class="col-sno">${n}</td>
+      <td class="col-desc">&nbsp;</td>
+      <td class="col-grade">&nbsp;</td>
+      <td class="col-size">&nbsp;</td>
+      <td class="col-delivery">&nbsp;</td>
+      <td class="col-qty">&nbsp;</td>
+      <td class="col-rate">&nbsp;</td>
+      <td class="col-rate">&nbsp;</td>
+      <td class="col-amt">&nbsp;</td>
+    </tr>`);
+  }
 
   const tax = quote.taxBreakup as {
     gstAmount?: string;
     taxableAmount?: string;
     bySlab?: Record<string, string>;
   } | null;
-  const gstAmount = tax?.gstAmount ?? "—";
+  const gstAmount = tax?.gstAmount ?? null;
   const gstBySlab = tax?.bySlab
     ? Object.entries(tax.bySlab)
         .map(([pct, amount]) => `GST ${escapeHtml(pct)}%: ₹ ${formatInr(amount)}`)
         .join(" · ")
     : "";
+  const gstLabel = gstBySlab
+    ? `GST<div class="gst-slabs">${gstBySlab}</div>`
+    : `GST (${escapeHtml(quote.gstPercent.toString())}%)`;
+  const gstValue =
+    gstAmount != null && gstAmount !== ""
+      ? `₹ ${formatInr(gstAmount)}`
+      : "—";
 
-  const termsBlock = [
-    quote.deliveryTimeDays != null
-      ? `<li><strong>Delivery timeline:</strong> ${quote.deliveryTimeDays} days from order confirmation</li>`
-      : "",
-  ].filter(Boolean);
-
-  const defaultTerms = `
-    <li>Prices are in INR and exclusive of GST unless stated otherwise.</li>
-    <li>Quotation validity as mentioned above; rates subject to revision after expiry.</li>
-    <li>Dispatch subject to stock availability and confirmed payment terms.</li>
-  `;
+  const termsBlock = STANDARD_QUOTATION_TERMS.map((term) => `<li>${escapeHtml(term)}</li>`).join(
+    "",
+  );
+  const phones = SS_METALS_LETTERHEAD.phones.join(", ");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -108,178 +172,341 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
   <style>
     * { box-sizing: border-box; }
     body {
-      font-family: "Segoe UI", system-ui, sans-serif;
-      color: #1a1a1a;
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      color: #152033;
       margin: 0;
-      padding: 28px 32px 40px;
-      font-size: 12px;
+      padding: 18px 22px 28px;
+      font-size: 11.5px;
       line-height: 1.45;
       background: #fff;
     }
-    .doc { max-width: 900px; margin: 0 auto; }
-    .brand-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 24px;
-      padding-bottom: 16px;
-      border-bottom: 3px solid #1e3a5f;
-      margin-bottom: 20px;
+    .doc { max-width: 920px; margin: 0 auto; }
+    .letterhead {
+      display: grid;
+      grid-template-columns: 84px 1fr auto;
+      gap: 14px;
+      align-items: start;
+      padding-bottom: 12px;
+      border-bottom: 3px solid ${NAVY};
+      margin-bottom: 14px;
     }
-    .brand-name { font-size: 22px; font-weight: 700; color: #1e3a5f; margin: 0; letter-spacing: -0.02em; }
-    .brand-meta { color: #555; margin: 4px 0 0; font-size: 11px; }
-    .doc-title {
-      text-align: right;
-      font-size: 26px;
+    .logo {
+      width: 72px;
+      height: 72px;
+      object-fit: contain;
+      border-radius: 16px;
+    }
+    .logo-fallback {
+      width: 72px;
+      height: 72px;
+      border-radius: 16px;
+      background: ${NAVY};
+      color: #d4a017;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       font-weight: 800;
-      letter-spacing: 0.12em;
-      color: #1e3a5f;
+      font-size: 22px;
+      letter-spacing: -0.04em;
+    }
+    .brand-center { text-align: center; padding-top: 2px; }
+    .doc-kicker {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: ${NAVY};
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .brand-name {
+      margin: 4px 0 2px;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: ${NAVY};
+      line-height: 1.1;
+    }
+    .brand-address {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 600;
+      color: #243447;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    .brand-contact {
+      margin: 4px 0 0;
+      font-size: 10.5px;
+      color: #3b4b5f;
+    }
+    .quote-meta-right {
+      text-align: right;
+      min-width: 150px;
+    }
+    .msme-badge {
+      display: inline-block;
+      border: 1.5px solid ${NAVY};
+      border-radius: 6px;
+      padding: 6px 8px;
+      color: ${NAVY};
+      margin-bottom: 8px;
+    }
+    .msme-badge .msme-title {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
       margin: 0;
     }
-    .doc-sub { text-align: right; font-size: 11px; color: #666; margin-top: 6px; }
-    .meta-grid {
+    .msme-badge .msme-sub {
+      margin: 2px 0 0;
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      max-width: 120px;
+      line-height: 1.25;
+    }
+    .doc-number {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 700;
+      color: ${NAVY_SOFT};
+    }
+    .doc-version {
+      margin: 2px 0 0;
+      font-size: 10px;
+      color: #5b6b7c;
+    }
+    .cards {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      margin-bottom: 20px;
+      gap: 12px;
+      margin-bottom: 14px;
     }
-    .box {
-      border: 1px solid #d0d5dd;
-      border-radius: 6px;
-      padding: 12px 14px;
-      background: #fafbfc;
-    }
-    .box h2 {
-      margin: 0 0 8px;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #667085;
-      font-weight: 700;
-    }
-    .box p { margin: 2px 0; }
-    .meta-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-    .meta-table td { padding: 3px 0; vertical-align: top; }
-    .meta-table td:first-child { color: #667085; width: 38%; padding-right: 8px; }
-    .lines { width: 100%; border-collapse: collapse; margin-top: 4px; }
-    .lines th {
-      background: #1e3a5f;
-      color: #fff;
-      font-weight: 600;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 10px 8px;
-      border: 1px solid #1e3a5f;
-    }
-    .lines td {
-      border: 1px solid #d0d5dd;
-      padding: 8px;
-      vertical-align: top;
-    }
-    .lines tbody tr:nth-child(even) td { background: #f9fafb; }
-    .col-sno { width: 32px; text-align: center; }
-    .col-desc { min-width: 180px; }
-    .col-grade, .col-size { width: 72px; }
-    .col-delivery { width: 88px; white-space: nowrap; }
-    .col-qty { width: 88px; }
-    .col-rate { width: 72px; }
-    .col-amt { width: 88px; }
-    .line-title { font-weight: 600; color: #111; }
-    .line-spec { font-size: 10px; color: #555; margin-top: 3px; }
-    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .footer-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 24px;
-      margin-top: 20px;
-    }
-    .terms {
-      flex: 1;
-      border: 1px solid #e4e7ec;
-      border-radius: 6px;
-      padding: 12px 14px;
+    .card {
+      border: 1.5px solid ${BORDER};
+      border-radius: 10px;
+      overflow: hidden;
       background: #fff;
     }
-    .terms h3 {
-      margin: 0 0 8px;
+    .card-head {
+      background: ${NAVY};
+      color: #fff;
       font-size: 11px;
-      text-transform: uppercase;
+      font-weight: 700;
       letter-spacing: 0.06em;
-      color: #344054;
+      text-transform: uppercase;
+      padding: 8px 12px;
     }
-    .terms ul { margin: 0; padding-left: 18px; color: #444; }
-    .terms li { margin-bottom: 4px; }
-    .totals-wrap { width: 280px; flex-shrink: 0; }
-    .totals {
+    .card-body { padding: 10px 12px 12px; }
+    .kv { width: 100%; border-collapse: collapse; }
+    .kv td { padding: 3px 0; vertical-align: top; font-size: 11.5px; }
+    .kv td:first-child {
+      width: 118px;
+      color: #4b5c70;
+      font-weight: 600;
+      padding-right: 8px;
+      white-space: nowrap;
+    }
+    .kv .valid-label {
+      font-weight: 800;
+      color: ${NAVY};
+      text-transform: uppercase;
+    }
+    .kv .valid-value {
+      font-weight: 800;
+      color: ${NAVY};
+    }
+    .party-phone {
+      color: #4b5c70;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .lines {
       width: 100%;
       border-collapse: collapse;
-      border: 1px solid #d0d5dd;
-      border-radius: 6px;
+      table-layout: fixed;
+      margin-bottom: 14px;
+    }
+    .lines th {
+      background: ${NAVY};
+      color: #fff;
+      font-weight: 700;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 8px 6px;
+      border: 1px solid ${NAVY};
+    }
+    .lines td {
+      border: 1px solid ${BORDER};
+      padding: 7px 6px;
+      vertical-align: top;
+      font-size: 11px;
+    }
+    .lines tr.empty-row td { height: 28px; }
+    .col-sno { width: 28px; text-align: center; }
+    .col-desc { width: auto; }
+    .col-grade, .col-size { width: 58px; }
+    .col-delivery { width: 84px; white-space: nowrap; }
+    .col-qty { width: 78px; }
+    .col-rate { width: 68px; }
+    .col-amt { width: 78px; }
+    .line-title { font-weight: 700; color: #122033; }
+    .line-spec {
+      font-size: 10px;
+      color: #526376;
+      margin-top: 3px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .bottom {
+      display: grid;
+      grid-template-columns: 1.35fr 0.9fr;
+      gap: 12px;
+      align-items: start;
+      margin-bottom: 18px;
+    }
+    .terms {
+      border: 1.5px solid ${BORDER};
+      border-radius: 10px;
       overflow: hidden;
     }
-    .totals td { padding: 8px 12px; border-bottom: 1px solid #eaecf0; }
-    .totals tr:last-child td { border-bottom: none; background: #f2f4f7; }
-    .totals .label { color: #475467; }
-    .signatures {
-      display: flex;
-      justify-content: space-between;
-      gap: 40px;
-      margin-top: 36px;
-      padding-top: 12px;
+    .terms-head {
+      background: ${NAVY};
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 8px 12px;
     }
-    .sig-block { flex: 1; text-align: center; }
+    .terms-body { padding: 10px 12px 12px; }
+    .terms ol {
+      margin: 0;
+      padding-left: 18px;
+      color: #2a3a4d;
+      font-size: 10.5px;
+      line-height: 1.45;
+    }
+    .terms li {
+      margin-bottom: 7px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .terms li:last-child { margin-bottom: 0; }
+    .notes {
+      margin: 10px 0 0;
+      font-size: 10.5px;
+      color: #3b4b5f;
+    }
+    .totals {
+      border: 1.5px solid ${BORDER};
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .totals table { width: 100%; border-collapse: collapse; }
+    .totals td {
+      padding: 8px 12px;
+      border-bottom: 1px solid #d7e2ef;
+      font-size: 11.5px;
+    }
+    .totals tr:last-child td { border-bottom: none; }
+    .totals .label { color: #3b4b5f; }
+    .totals .grand td {
+      background: ${NAVY};
+      color: #fff;
+      font-weight: 800;
+      font-size: 12.5px;
+    }
+    .gst-slabs {
+      font-size: 10px;
+      font-weight: 500;
+      color: #5b6b7c;
+      margin-top: 2px;
+    }
+    .signatures {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 28px;
+      margin-top: 34px;
+      padding-top: 8px;
+    }
+    .sig-block { text-align: center; }
     .sig-line {
-      border-top: 1px solid #98a2b3;
-      margin-top: 48px;
+      border-top: 1.5px solid #7f90a3;
+      margin-top: 52px;
       padding-top: 8px;
       font-size: 11px;
-      color: #475467;
+      font-weight: 700;
+      color: ${NAVY_SOFT};
     }
     .footnote {
-      margin-top: 24px;
-      font-size: 10px;
+      margin-top: 18px;
+      font-size: 9.5px;
       color: #667085;
       text-align: center;
     }
     @media print {
-      body { padding: 12px 16px; }
-      .box, .terms { background: #fff; }
+      body { padding: 8px 10px; }
+      .card, .terms, .totals { break-inside: avoid; }
+      .signatures { break-inside: avoid; }
     }
   </style>
 </head>
 <body>
   <div class="doc">
-    <header class="brand-bar">
+    <header class="letterhead">
       <div>
-        <h1 class="brand-name">${escapeHtml(plantName)}</h1>
-        ${plantCode ? `<p class="brand-meta">${escapeHtml(plantCode)}</p>` : ""}
+        ${
+          logoUri
+            ? `<img class="logo" src="${logoUri}" alt="SS METALS" />`
+            : `<div class="logo-fallback">SS</div>`
+        }
       </div>
-      <div>
-        <p class="doc-title">QUOTATION</p>
-        <p class="doc-sub">${escapeHtml(quote.quotationNumber)} · Version ${quote.version}</p>
+      <div class="brand-center">
+        <p class="doc-kicker">${escapeHtml(SS_METALS_LETTERHEAD.documentTitle)}</p>
+        <h1 class="brand-name">${escapeHtml(SS_METALS_LETTERHEAD.companyName)}</h1>
+        <p class="brand-address">${escapeHtml(SS_METALS_LETTERHEAD.addressLine)}</p>
+        <p class="brand-contact">Tel. ${escapeHtml(phones)}</p>
+        <p class="brand-contact">${escapeHtml(SS_METALS_LETTERHEAD.email)}</p>
+      </div>
+      <div class="quote-meta-right">
+        <div class="msme-badge">
+          <p class="msme-title">${escapeHtml(SS_METALS_LETTERHEAD.msmeLabel)}</p>
+          <p class="msme-sub">${escapeHtml(SS_METALS_LETTERHEAD.msmeSubtitle)}</p>
+        </div>
+        <p class="doc-number">${escapeHtml(quote.quotationNumber)}</p>
+        <p class="doc-version">Version ${quote.version}</p>
       </div>
     </header>
 
-    <section class="meta-grid">
-      <div class="box">
-        <h2>Bill to</h2>
-        <p><strong>${escapeHtml(customerName)}</strong></p>
-        <p>${escapeHtml(contact)}</p>
-        ${quote.lead.phone ? `<p>Phone: ${escapeHtml(quote.lead.phone)}</p>` : ""}
-        ${quote.lead.email ? `<p>Email: ${escapeHtml(quote.lead.email)}</p>` : ""}
-        ${quote.lead.gstin ? `<p>GSTIN: ${escapeHtml(quote.lead.gstin)}</p>` : ""}
-        ${quote.lead.address ? `<p style="margin-top:6px;color:#555;">${escapeHtml(quote.lead.address)}</p>` : ""}
+    <section class="cards">
+      <div class="card">
+        <div class="card-head">Ship To</div>
+        <div class="card-body">
+          <table class="kv">
+            <tr><td>Customer Name</td><td><strong>${escapeHtml(customerName)}</strong></td></tr>
+            <tr><td>Phone</td><td>${quote.lead.phone ? escapeHtml(quote.lead.phone) : "—"}</td></tr>
+            <tr><td>Email</td><td>${quote.lead.email ? escapeHtml(quote.lead.email) : "—"}</td></tr>
+            <tr><td>GST No</td><td>${quote.lead.gstin ? escapeHtml(quote.lead.gstin) : "N/A"}</td></tr>
+            <tr><td>Address</td><td>${quote.lead.address ? escapeHtml(quote.lead.address) : "—"}</td></tr>
+          </table>
+        </div>
       </div>
-      <div class="box">
-        <h2>Quotation details</h2>
-        <table class="meta-table">
-          <tr><td>Quote date</td><td>${quoteDate}</td></tr>
-          <tr><td>Valid until</td><td>${validUntil}</td></tr>
-          <tr><td>Lead reference</td><td>${leadRef}</td></tr>
-          ${quote.createdBy?.name ? `<tr><td>Prepared by</td><td>${escapeHtml(quote.createdBy.name)}</td></tr>` : ""}
-        </table>
+      <div class="card">
+        <div class="card-head">Quotation Details</div>
+        <div class="card-body">
+          <table class="kv">
+            <tr><td>CRM</td><td>${partyLine(crm)}</td></tr>
+            <tr><td>Plant Head</td><td>${partyLine(plantHead)}</td></tr>
+            <tr><td>Date</td><td>${quoteDate}</td></tr>
+            <tr>
+              <td class="valid-label">Valid Until</td>
+              <td class="valid-value">${validUntil}</td>
+            </tr>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -287,46 +514,47 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       <thead>
         <tr>
           <th class="col-sno">#</th>
-          <th class="col-desc">Material / description</th>
+          <th class="col-desc">Material / Description</th>
           <th class="col-grade">Grade</th>
           <th class="col-size">Size</th>
-          <th class="col-delivery">Exp. delivery</th>
+          <th class="col-delivery">Expected Delivery</th>
           <th class="col-qty">Qty</th>
           <th class="col-rate">Market (₹)</th>
           <th class="col-rate">Offer (₹)</th>
           <th class="col-amt">Amount (₹)</th>
         </tr>
       </thead>
-      <tbody>${rows}</tbody>
+      <tbody>${itemRows.join("")}</tbody>
     </table>
 
-    <div class="footer-row">
+    <div class="bottom">
       <div class="terms">
-        <h3>Terms &amp; conditions</h3>
-        <ul>
-          ${termsBlock.join("")}
-          ${defaultTerms}
-        </ul>
-        ${quote.notes ? `<p style="margin:10px 0 0;"><strong>Notes:</strong> ${escapeHtml(quote.notes)}</p>` : ""}
+        <div class="terms-head">Terms &amp; Conditions</div>
+        <div class="terms-body">
+          <ol>${termsBlock}</ol>
+          ${
+            quote.notes
+              ? `<p class="notes"><strong>Notes:</strong> ${escapeHtml(quote.notes)}</p>`
+              : ""
+          }
+        </div>
       </div>
-      <div class="totals-wrap">
-        <table class="totals">
+      <div class="totals">
+        <table>
           <tr><td class="label">Subtotal</td><td class="num">₹ ${formatInr(quote.subtotal)}</td></tr>
           <tr><td class="label">Freight</td><td class="num">₹ ${formatInr(quote.freightAmount)}</td></tr>
           <tr><td class="label">Loading</td><td class="num">₹ ${formatInr(quote.loadingCharges)}</td></tr>
-          <tr><td class="label">GST${gstBySlab ? "" : ` (${escapeHtml(quote.gstPercent.toString())}%)`}${gstBySlab ? `<div style="font-size:11px;font-weight:normal;color:#555;margin-top:2px;">${gstBySlab}</div>` : ""}</td><td class="num">₹ ${typeof gstAmount === "string" && gstAmount !== "—" ? formatInr(gstAmount) : escapeHtml(String(gstAmount))}</td></tr>
-          <tr><td class="label"><strong>Grand total</strong></td><td class="num"><strong>₹ ${formatInr(quote.total)}</strong></td></tr>
+          <tr><td class="label">${gstLabel}</td><td class="num">${gstValue}</td></tr>
+          <tr><td class="label">Advance Amount</td><td class="num">₹ 0.00</td></tr>
+          <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(quote.total)}</td></tr>
         </table>
       </div>
     </div>
 
     <div class="signatures">
-      <div class="sig-block">
-        <div class="sig-line">Customer acceptance</div>
-      </div>
-      <div class="sig-block">
-        <div class="sig-line">For ${escapeHtml(plantName)}<br />Authorised signatory</div>
-      </div>
+      <div class="sig-block"><div class="sig-line">Buyer&apos;s Representative</div></div>
+      <div class="sig-block"><div class="sig-line">Signature</div></div>
+      <div class="sig-block"><div class="sig-line">Booking Representative</div></div>
     </div>
 
     ${
@@ -334,7 +562,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
         ? `<p class="footnote">Sent to customer on ${options.sentAt.toLocaleString("en-IN")}${
             options.sentVia ? ` via ${escapeHtml(options.sentVia.replaceAll("_", " "))}` : ""
           }. This copy is stored on the lead for your records.</p>`
-        : `<p class="footnote">This is a computer-generated quotation. Open in your browser and use Print → Save as PDF to share with the customer.</p>`
+        : `<p class="footnote">Computer-generated SS METALS quotation. Use Print → Save as PDF to download.</p>`
     }
   </div>
 </body>

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession, type SessionUser } from "@/lib/auth/session";
+import { ACTIVE_ENTITY_PLANT_CODE } from "@/lib/active-entity";
 import { AppError } from "@/lib/errors";
 import { hasPermission } from "@/lib/rbac/authz";
 import { isShopEmployee } from "@/lib/permissions";
@@ -44,18 +45,28 @@ export async function requireAnyPage(...permissions: string[]) {
 
 export function assertPlant(session: SessionUser, plantId: string) {
   if (!session.plantIds.includes(plantId)) {
-    throw new AppError(403, "FORBIDDEN", "This plant is outside your access.");
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      `This plant is outside your access. Only ${ACTIVE_ENTITY_PLANT_CODE} is active.`,
+    );
   }
 }
 
-/** Plant scope for list/detail queries in the configured single entity. */
+/** Plant scope for list/detail queries — always the single active entity. */
 export async function plantIdsForSession(session: SessionUser) {
-  return session.plantIds;
+  return session.plantIds.slice(0, 1);
 }
 
 export function primaryPlant(session: SessionUser) {
   const plantId = session.plantIds[0];
-  if (!plantId) throw new AppError(403, "FORBIDDEN", "No plant is assigned to this user.");
+  if (!plantId) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      `No active plant assigned. Ensure user access includes ${ACTIVE_ENTITY_PLANT_CODE}.`,
+    );
+  }
   return plantId;
 }
 

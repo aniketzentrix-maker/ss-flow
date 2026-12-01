@@ -44,6 +44,10 @@ export function assertCanAssignRoles(session: SessionUser, targetRolePermissionC
 
 export function assertPlantAccess(session: SessionUser, plantId: string) {
   if (!session.plantIds.includes(plantId)) {
-    throw new AppError(403, "FORBIDDEN", "This plant is outside your access.");
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "This plant is outside your access. Only the active plant can be used.",
+    );
   }
 }

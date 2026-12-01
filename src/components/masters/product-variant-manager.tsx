@@ -15,6 +15,8 @@ import {
   resolveProductFieldConfig,
   type ProductSpecField,
 } from "@/lib/domain/product-spec-fields";
+import { RequiredAsterisk } from "@/components/required-asterisk";
+import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
 
 function normalizePriceText(value: string | null | undefined) {
   const trimmed = value?.trim() ?? "";
@@ -391,7 +393,7 @@ export function ProductVariantManager({
     setEditing(null);
     toast.success(
       nextPrice
-        ? `Rate saved: ₹${nextPrice}/${draft.uom || "UOM"}`
+        ? `Rate saved: ₹${nextPrice}/${formatUomLabel(draft.uom || "UOM")}`
         : "Variant saved (rate pending).",
     );
     // usePost already calls router.refresh() — avoid a second full RSC refetch.
@@ -557,7 +559,7 @@ export function ProductVariantManager({
         <div className="overflow-y-auto px-5 py-4 sm:px-6">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-xs font-medium text-muted sm:col-span-2 lg:col-span-3">
-              Display name (optional)
+              Display name
               <input
                 className={`${inputClass} mt-1`}
                 value={draft.displayName ?? ""}
@@ -581,17 +583,14 @@ export function ProductVariantManager({
               </select>
             </label>
             <label className="text-xs font-medium text-muted sm:col-span-2">
-              Selling rate (₹ / {draft.uom || "UOM"})
+              Selling rate ({formatRatePerUom(draft.uom || "UOM")})
               <input
                 className={`${inputClass} mt-1`}
                 inputMode="decimal"
                 value={draft.sellingPrice ?? ""}
                 onChange={(event) => setDraftField("sellingPrice", event.target.value)}
-                placeholder="Leave blank if rate pending"
+                placeholder="0"
               />
-              <span className="mt-1 block font-normal">
-                Catalog list rate for this exact pricing combination. Blank = rate pending (not inherited).
-              </span>
             </label>
             <label className="text-xs font-medium text-muted sm:col-span-2 lg:col-span-3">
               Additional non-pricing attributes
@@ -736,11 +735,13 @@ export function ProductVariantManager({
                           {renderCell(variant, field.key)}
                         </td>
                       ))}
-                      <td className="px-3 py-3 text-[var(--ink)]">{variant.unit?.symbol || "—"}</td>
+                      <td className="px-3 py-3 text-[var(--ink)]">
+                        {variant.unit?.symbol ? formatUomLabel(variant.unit.symbol) : "—"}
+                      </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         {hasPrice ? (
                           <span className="font-semibold tabular-nums text-[var(--ink)]">
-                            ₹{variant.sellingPrice}/{variant.unit?.symbol || "UOM"}
+                            ₹{variant.sellingPrice}/{formatUomLabel(variant.unit?.symbol || "UOM")}
                           </span>
                         ) : (
                           <span className="inline-flex rounded-md border border-warning-border bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
@@ -816,7 +817,8 @@ export function ProductVariantManager({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-medium text-[var(--ink)]">
-                  {modalType === "grade" ? "Grade Name *" : "Finish Name *"}
+                  {modalType === "grade" ? "Grade Name" : "Finish Name"}
+                  <RequiredAsterisk />
                 </label>
                 <input
                   className={`${inputClass} mt-1`}
@@ -827,7 +829,7 @@ export function ProductVariantManager({
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Description (optional)</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Description</label>
                 <textarea
                   className="mt-1 min-h-20 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
                   placeholder="Specification details, standards…"

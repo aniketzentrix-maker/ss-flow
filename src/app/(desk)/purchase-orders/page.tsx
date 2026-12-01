@@ -75,14 +75,6 @@ export default async function OrdersPage({
         }
       />
       <form method="get" action="/purchase-orders" className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3 lg:grid-cols-6">
-        <select name="plant" defaultValue={filters.plant ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
-          <option value="">All factories</option>
-          {plants.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
         <select name="supplier" defaultValue={filters.supplier ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
           <option value="">All suppliers</option>
           {suppliers.map((s) => (
@@ -123,15 +115,14 @@ export default async function OrdersPage({
       </form>
       <SimpleTable
         emptyTitle="No purchase orders"
-        emptyDetail="Create an order for incoming steel. Receipts update factory inventory when posted."
-        columns={["Number", "Factory", "Supplier", "Status", "Expected", "Value"]}
+        emptyDetail="Create an order for incoming steel. Receipts update inventory when posted."
+        columns={["Number", "Supplier", "Status", "Expected", "Value"]}
         rowKeys={orders.map((order) => order.id)}
         rowHrefs={orders.map((order) => `/purchase-orders/${order.id}`)}
         rows={orders.map((order) => {
           const value = order.items.reduce((sum, item) => sum + Number(item.qty) * Number(item.rate), 0);
           return [
             order.number,
-            order.plant.name,
             order.supplier.name,
             <StatusBadge key={`${order.id}-s`} label={labelFor(order.status)} tone={toneFor(order.status)} />,
             when(order.expectedDate),

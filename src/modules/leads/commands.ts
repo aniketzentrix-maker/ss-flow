@@ -322,9 +322,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       }
       line.productId = undefined;
       line.productVariantId = undefined;
-      line.targetPrice = undefined;
-      line.marketPrice = undefined;
-      line.priceOffered = undefined;
+      // Keep lead-entered rates so quotation can use them even without a catalog variant yet.
     }
     const specs = {
       ...(line.specifications ?? {}),

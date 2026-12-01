@@ -25,7 +25,7 @@ import {
   type QuotationSentVia,
 } from "@/modules/leads/quotations/status";
 import { quotationDetail, quotationDetailInclude, serializeQuotation } from "@/modules/leads/quotations/queries";
-import { renderQuotationHtml } from "@/modules/leads/quotations/pdf-html";
+import { buildQuotationDocumentHtml } from "@/modules/leads/quotations/pdf-html";
 import { saveSentDocumentHtml } from "@/modules/leads/quotations/sent-document-html";
 import {
   buildLeadItemGradeColumn,
@@ -110,13 +110,17 @@ async function syncLeadItemPricesFromLines(tx: Tx, lines: QuotationLineWrite[] |
     if (!line.leadItemId) return [];
     const market = line.listRate?.trim();
     const offer = line.rate?.trim();
-    if (!market && !offer) return [];
+    const uom = line.uom?.trim();
+    const qty = line.qty?.trim();
+    if (!market && !offer && !uom && !qty) return [];
     return [
       tx.leadItem.update({
         where: { id: line.leadItemId },
         data: {
           ...(market ? { marketPrice: new Decimal(market) } : {}),
           ...(offer ? { priceOffered: new Decimal(offer) } : {}),
+          ...(uom ? { uom } : {}),
+          ...(qty ? { quantity: new Decimal(qty) } : {}),
         },
       }),
     ];
@@ -657,7 +661,7 @@ export async function sendQuotation(
 
       const fromRevision = Boolean(quote.parentQuotationId);
       const sentAt = new Date();
-      const sentDocumentHtml = renderQuotationHtml(quote, {
+      const sentDocumentHtml = await buildQuotationDocumentHtml(quote, {
         archived: true,
         sentAt,
         sentVia: input.sentVia,

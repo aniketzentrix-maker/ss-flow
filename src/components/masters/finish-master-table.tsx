@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, X } from "lucide-react";
+import { RequiredAsterisk } from "@/components/required-asterisk";
 import { usePost } from "@/components/use-post";
 import type { FinishMasterItem } from "@/modules/masters/grades-finishes";
 
@@ -262,7 +263,7 @@ export function FinishMasterTable({
             </p>
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Finish name *</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Finish name<RequiredAsterisk /></label>
                 <input
                   className={`${inputClass} mt-1`}
                   placeholder="e.g. 2B, BA, No. 4, Mirror, Matt, PVD"
@@ -272,7 +273,7 @@ export function FinishMasterTable({
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Description (optional)</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Description</label>
                 <textarea
                   className="mt-1 min-h-20 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
                   placeholder="Surface texture, roughness Ra, appearance specifications…"
@@ -281,7 +282,7 @@ export function FinishMasterTable({
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Associate with product (optional)</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Associate with product</label>
                 <select
                   className={`${inputClass} mt-1`}
                   value={selectedProductId}
@@ -325,7 +326,7 @@ export function FinishMasterTable({
             <h3 className="text-lg font-semibold text-[var(--ink)]">Edit Finish</h3>
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Finish name *</label>
+                <label className="text-xs font-medium text-[var(--ink)]">Finish name<RequiredAsterisk /></label>
                 <input
                   className={`${inputClass} mt-1`}
                   value={editName}

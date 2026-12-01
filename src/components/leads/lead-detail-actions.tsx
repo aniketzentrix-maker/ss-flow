@@ -6,6 +6,7 @@ import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { useConfirmModal } from "@/components/confirmation-modal";
+import { formatUomLabel } from "@/lib/domain/uom";
 import { leadOrderTypeLabel } from "@/modules/leads/order-type";
 import {
   leadStatusDescription,
@@ -233,10 +234,7 @@ export function LeadDetailActions({
 
           {isFollowUpStage ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field
-                label="Next follow-up (required)"
-                detail="Date & time for the next follow-up"
-              >
+              <Field label="Next follow-up" required>
                 <input
                   type="datetime-local"
                   className={controlClass}
@@ -244,12 +242,12 @@ export function LeadDetailActions({
                   onChange={(event) => setNextFollowUpAt(event.target.value)}
                 />
               </Field>
-              <Field label="Note" detail="Optional note for activity history">
+              <Field label="Note">
                 <input
                   className={controlClass}
                   value={statusReason}
                   onChange={(event) => setStatusReason(event.target.value)}
-                  placeholder="Optional note"
+                  placeholder="Note"
                 />
               </Field>
             </div>
@@ -302,7 +300,7 @@ export function LeadDetailActions({
               </label>
             ))}
           </div>
-          <Field label="Verification notes (optional)">
+          <Field label="Verification notes">
             <textarea
               className={`${controlClass} min-h-20`}
               value={verifyNotes}
@@ -344,7 +342,7 @@ export function LeadDetailActions({
           <p className="text-sm text-muted">
             Mark this enquiry as lost when the customer will not proceed.
           </p>
-          <Field label="Structured reason (required)">
+          <Field label="Structured reason" required>
             <select
               className={controlClass}
               value={lostReasonCode}
@@ -358,7 +356,10 @@ export function LeadDetailActions({
               ))}
             </select>
           </Field>
-          <Field label={lostReasonCode === "OTHER" ? "Details (required)" : "Additional note"}>
+          <Field
+            label={lostReasonCode === "OTHER" ? "Details" : "Additional note"}
+            required={lostReasonCode === "OTHER"}
+          >
             <textarea
               className={`${controlClass} min-h-20`}
               value={statusReason}
@@ -366,14 +367,14 @@ export function LeadDetailActions({
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Competitor name" detail="optional">
+            <Field label="Competitor name">
               <input
                 className={controlClass}
                 value={competitorName}
                 onChange={(event) => setCompetitorName(event.target.value)}
               />
             </Field>
-            <Field label="Competitor rate" detail="optional">
+            <Field label="Competitor rate">
               <input
                 className={controlClass}
                 inputMode="decimal"
@@ -450,12 +451,12 @@ export function LeadDetailActions({
                 >
                   <p className="font-medium">{item.productName}</p>
                   <p className="text-xs text-muted">
-                    {item.quantity} {item.uom}
+                    {item.quantity} {formatUomLabel(item.uom)}
                     {product ? ` · ${product.name}` : " · No stock SKU linked yet"}
                   </p>
                   {productId ? (
                     <p className="mt-1 text-xs">
-                      Available {available} {product?.uom ?? item.uom} ·{" "}
+                      Available {available} {formatUomLabel(product?.uom ?? item.uom)} ·{" "}
                       {inStockHint === true ? (
                         <span className="font-medium text-success">Likely in stock</span>
                       ) : inStockHint === false ? (
@@ -463,7 +464,7 @@ export function LeadDetailActions({
                       ) : null}
                       {belowMoq ? (
                         <span className="ml-2 font-medium text-warning">
-                          Below MOQ ({moq} {product?.uom})
+                          Below MOQ ({moq} {formatUomLabel(product?.uom)})
                         </span>
                       ) : null}
                     </p>
@@ -573,10 +574,10 @@ export function LeadDetailActions({
                         <div>
                           <p className="font-medium">{item.productName}</p>
                           <p className="text-xs text-muted">
-                            {item.quantity} {item.uom}
+                            {item.quantity} {formatUomLabel(item.uom)}
                             {product ? ` · ${product.name}` : " · No sales product linked"}
                             {selectedProductId
-                              ? ` · Stock ${available.toLocaleString("en-IN")} ${product?.uom ?? item.uom}`
+                              ? ` · Stock ${available.toLocaleString("en-IN")} ${formatUomLabel(product?.uom ?? item.uom)}`
                               : ""}
                           </p>
                         </div>
@@ -598,7 +599,7 @@ export function LeadDetailActions({
                       </div>
                       <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
                         <div>
-                          <dt className="text-muted">Unit price (from quotation / lead)</dt>
+                          <dt className="text-muted">Unit price</dt>
                           <dd className="font-medium">{unitPrice ? `₹${unitPrice}` : "—"}</dd>
                         </div>
                         <div>

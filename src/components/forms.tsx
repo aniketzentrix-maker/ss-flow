@@ -20,6 +20,7 @@ import {
   RoleCheckboxList,
   type DesignationOption,
 } from "@/components/employee-rbac-fields";
+import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
 
 function PasswordField({
   label,
@@ -278,23 +279,8 @@ export function PurchaseForm({
       )}
     >
       <div className="grid gap-3 md:grid-cols-2">
-        {plants && plants.length > 1 ? (
-          <Field label="Receiving factory" required>
-            <select className={controlClass} {...form.register("plantId")}>
-              {plants.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : plants?.length === 1 ? (
-          <>
-            <input type="hidden" {...form.register("plantId")} value={plants[0].id} />
-            <Field label="Receiving factory">
-              <input className={controlClass} readOnly value={plants[0].name} tabIndex={-1} aria-readonly />
-            </Field>
-          </>
+        {plants?.[0] ? (
+          <input type="hidden" {...form.register("plantId")} value={plants[0].id} />
         ) : (
           <input type="hidden" {...form.register("plantId")} />
         )}
@@ -368,12 +354,17 @@ export function PurchaseForm({
                 units,
               ).map((symbol) => (
                 <option key={symbol} value={symbol}>
-                  {symbol}
+                  {formatUomLabel(symbol)}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Rate" required>
+          <Field
+            label={`Purchase rate (${formatRatePerUom(
+              watchedLines?.[index]?.uom ?? field.uom ?? "KG",
+            )})`}
+            required
+          >
             <input
               className={controlClass}
               {...form.register(`lines.${index}.rate`)}
@@ -534,7 +525,7 @@ export function ReceiptForm({
               {...form.register(`lines.${index}.rejectedQty`)}
             />
           </Field>
-          <Field label="Supplier batch no (optional)">
+          <Field label="Supplier batch no">
             <input
               className={controlClass}
               {...form.register(`lines.${index}.batchNo`)}
@@ -564,7 +555,7 @@ export function ReceiptForm({
           <Field label="Finish">
             <input className={controlClass} {...form.register(`lines.${index}.finish`)} />
           </Field>
-          <Field label="Actual weight (kg, optional)">
+          <Field label="Actual weight (kg)">
             <input className={controlClass} {...form.register(`lines.${index}.actualWeight`)} />
           </Field>
         </div>
@@ -935,9 +926,10 @@ export function StartForm({
       <Field
         label={
           readingRequired
-            ? "Opening counter — machine not running yet (required)"
+            ? "Opening counter — machine not running yet"
             : "Opening counter — enter 0 if not used"
         }
+        required={readingRequired}
       >
         <input className={controlClass} {...form.register("openingReading")} required={readingRequired} />
       </Field>
@@ -983,15 +975,23 @@ export function SubmitForm({
       )}
     >
       <p className="text-sm text-muted">
-        Record this operation in <strong>kilograms</strong> (material issued vs good, reject, and scrap). Order
-        quantity in pieces is shown on the job card, not here.
+        Record this operation in <strong>kg</strong> (material issued vs good, reject, and scrap). Order
+        quantity in pcs is shown on the job card, not here.
       </p>
       {(["goodQty", "rejectQty", "scrapQty", "consumedQty"] as const).map(
-        (name) => (
-          <Field key={name} label={name.replace("Qty", " (kg)")} required>
-            <input className={controlClass} inputMode="decimal" {...form.register(name)} />
-          </Field>
-        ),
+        (name) => {
+          const labels: Record<typeof name, string> = {
+            goodQty: "Good (kg)",
+            rejectQty: "Reject (kg)",
+            scrapQty: "Scrap (kg)",
+            consumedQty: "Consumed (kg)",
+          };
+          return (
+            <Field key={name} label={labels[name]} required>
+              <input className={controlClass} inputMode="decimal" {...form.register(name)} />
+            </Field>
+          );
+        },
       )}
       <AlertCallout tone={reconciled ? "success" : "warning"}>
         Output {output.toFixed(3)} kg · Consumed {consumed.toFixed(3)} kg {reconciled ? "· balanced" : "· check quantities"}
@@ -1303,7 +1303,7 @@ export function DispatchForm({
           ))}
         </select>
       </Field>
-      <Field label="Sales line (optional)">
+      <Field label="Sales line">
         <select className={controlClass} {...form.register("salesOrderItemId")}>
           <option value="">Ad-hoc dispatch</option>
           {linesForCustomer.map((line) => (
@@ -1320,8 +1320,8 @@ export function DispatchForm({
           ))}
         </select>
       </Field>
-      <Field label="Qty kg" required>
-        <input className={controlClass} inputMode="decimal" placeholder="0.000" {...form.register("qty")} />
+      <Field label="Quantity (kg)" required>
+        <input className={controlClass} inputMode="decimal" placeholder="0" {...form.register("qty")} />
       </Field>
       {salesOrderItemId ? (
         <div className="md:col-span-2">
@@ -1500,7 +1500,7 @@ export function EmployeeForm({
           <Field label="Login email">
             <input
               className={controlClass}
-              placeholder="Optional. Blank uses the employee ID"
+              placeholder="Blank uses the employee ID"
               {...form.register("email")}
             />
           </Field>
@@ -1634,12 +1634,10 @@ export function SalesOrderForm({
           </Field>
         </>
       ) : null}
-      <Field label={`Quantity (${lineUom === "KG" ? "kg" : lineUom === "PCS" ? "pieces" : lineUom.toLowerCase()})`} required>
+      <Field label={`Quantity (${formatUomLabel(lineUom)})`} required>
         <input className={controlClass} inputMode="decimal" {...form.register("qtyOrdered")} />
       </Field>
-      <Field
-        label={`Unit price (₹ per ${lineUom === "KG" ? "kg" : lineUom === "PCS" ? "piece" : lineUom.toLowerCase()})`}
-      >
+      <Field label={`Unit price (${formatRatePerUom(lineUom)})`}>
         <input className={controlClass} inputMode="decimal" {...form.register("unitPrice")} />
       </Field>
       <div className="md:col-span-2 rounded-xl border border-border bg-card p-4 space-y-3">
@@ -1676,7 +1674,7 @@ export function SalesOrderForm({
           <option value="high">High</option>
         </select>
       </Field>
-      <Field label="Customer remarks (Notes)">
+      <Field label="Customer remarks">
         <input className={controlClass} placeholder="Special instructions or terms" {...form.register("notes")} />
       </Field>
       <div className="md:col-span-2 space-y-3">
@@ -1728,7 +1726,7 @@ export function BomForm({
           ))}
         </select>
       </Field>
-      <Field label="Qty per unit (KG)" required>
+      <Field label="Qty per unit (kg)" required>
         <input className={controlClass} {...form.register("qtyPer")} />
       </Field>
       <div className="md:col-span-2 space-y-3">

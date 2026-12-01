@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatUomLabel } from "@/lib/domain/uom";
 
 type QuotationRecord = {
   quotationNumber: string;
@@ -82,7 +83,7 @@ export function QuotationSentRecord({ quotationId }: { quotationId: string }) {
                   <p className="font-medium">{line.description ?? "—"}</p>
                   <p className="text-xs text-muted">
                     {[line.grade, line.size].filter(Boolean).join(" · ") || null}
-                    {line.qty ? ` · ${line.qty} ${line.uom}` : null}
+                    {line.qty ? ` · ${line.qty} ${formatUomLabel(line.uom)}` : null}
                   </p>
                 </td>
                 <td className="py-2 pr-2 text-right tabular-nums">

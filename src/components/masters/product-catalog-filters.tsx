@@ -7,10 +7,10 @@ import { BUSINESS_KIND, BUSINESS_ROOTS } from "@/lib/domain/business-categories"
 
 export function ProductCatalogFilters({
   tab,
-  plants,
 }: {
   tab: string;
-  plants: { id: string; name: string }[];
+  /** @deprecated Multi-plant filter removed; kept optional for call-site compatibility. */
+  plants?: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -62,21 +62,6 @@ export function ProductCatalogFilters({
           <option value={BUSINESS_KIND.manufactured}>{BUSINESS_ROOTS.manufactured.name}</option>
         </select>
       </label>
-      {tab === "products" ? (
-        <label className="grid gap-1 text-sm">
-          <span className="font-medium">Plant</span>
-          <select
-            className={controlClass}
-            value={params.get("plant") ?? ""}
-            onChange={(event) => update("plant", event.target.value)}
-          >
-            <option value="">All plants</option>
-            {plants.map((plant) => (
-              <option key={plant.id} value={plant.id}>{plant.name}</option>
-            ))}
-          </select>
-        </label>
-      ) : null}
       <div className="flex items-end md:col-span-4">
         <Link href={hrefFor({ q: null, business: null, plant: null })} className="text-sm font-medium text-accent hover:underline">
           Clear filters
