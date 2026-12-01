@@ -69,6 +69,10 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   "/quality": ShieldCheck,
   "/maintenance": Wrench,
   "/reports": FileBarChart,
+  "/reports/purchase-orders": ShoppingCart,
+  "/reports/sales-orders": FileText,
+  "/reports/inventory": Package,
+  "/reports/audit-trail": ScrollText,
   "/notifications": Bell,
   "/settings": SlidersHorizontal,
   "/shop": LayoutDashboard,
@@ -122,6 +126,7 @@ export const SIDEBAR_GROUP_ICONS: Record<string, LucideIcon> = {
   production: LineChart,
   inventory: Package,
   quality: ShieldCheck,
+  reports: FileBarChart,
 };
 
 /** Flat sidebar order (no section headings). */
@@ -161,7 +166,7 @@ export const SIDEBAR_BLOCKS: SidebarBlock[] = [
     ],
   },
   { type: "group", id: "quality", label: "Quality", hrefs: ["/quality", "/maintenance"] },
-  { type: "link", href: "/reports" },
+  { type: "group", id: "reports", label: "Reports", hrefs: ["/reports", "/reports/purchase-orders", "/reports/sales-orders", "/reports/inventory", "/reports/audit-trail"] },
   { type: "link", href: "/notifications" },
 ];
 

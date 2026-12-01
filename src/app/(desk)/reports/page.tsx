@@ -21,6 +21,14 @@ export default async function ReportsPage() {
   return (
     <div className="mx-auto max-w-[1280px] space-y-8">
       <PageHeader title="Reports" detail="Server-side aggregates; export via /api/v1/reports/{name}." />
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {[
+          ["Purchase order report", "/reports/purchase-orders", "Supplier, material, ordered, received, and pending quantities."],
+          ["Sales order report", "/reports/sales-orders", "Customer, product, ordered, produced, dispatched, and pending quantities."],
+          ["Inventory report", "/reports/inventory", "Material-wise stock by factory, location, and quantity bucket."],
+          ["Audit trail", "/reports/audit-trail", "Employee actions with date, time, module, and reference."],
+        ].map(([title, href, detail]) => <a key={href} href={href} className="rounded-xl border border-border bg-card p-4 transition hover:border-accent"><p className="font-semibold">{title}</p><p className="mt-1 text-sm text-muted">{detail}</p><span className="mt-4 inline-block text-sm font-semibold text-accent">Open report →</span></a>)}
+      </div>
       <SimpleTable columns={["Bucket", "Quantity"]} rows={Object.entries(stock).map(([k, v]) => [k, kg(v)])} />
       <SimpleTable columns={["Sales status", "Count"]} rows={sales.map((row) => [row.status, String(row.count)])} />
       <SimpleTable columns={["Job status", "Count"]} rows={jobsByStatus.map((row) => [row.status, String(row._count)])} />

@@ -38,6 +38,9 @@ function groupOpenByPath(pathname: string, groupId: string, hrefs: string[]) {
   if (groupId === "quality") {
     return pathname.startsWith("/quality") || pathname.startsWith("/maintenance");
   }
+  if (groupId === "reports") {
+    return pathname.startsWith("/reports");
+  }
   return hrefs.some((href) => pathname === href || pathname.startsWith(`${href}/`));
 }
 
