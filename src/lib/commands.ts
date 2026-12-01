@@ -2975,11 +2975,12 @@ export async function updateUser(
         await syncUserPlants(tx, session, userId, input.plantIds);
       }
 
+      const nextPhone = input.phone?.trim() || null;
       await tx.user.update({
         where: { id: userId },
         data: {
           name: input.name.trim(),
-          phone: input.phone?.trim() || null,
+          phone: nextPhone,
           customerId: input.roleCode === "customer" ? customerId : null,
           supplierId: input.roleCode === "supplier" ? supplierId : null,
           ...(input.password?.trim()
@@ -3002,7 +3003,7 @@ export async function updateUser(
             data: {
               code: user.employee.code,
               name: input.name.trim(),
-              phone: input.phone?.trim() || null,
+              phone: nextPhone,
               email: user.email,
               departmentId: input.departmentId || null,
               designationId: designationFields.designationId,
@@ -3022,7 +3023,7 @@ export async function updateUser(
               userId,
               code,
               name: input.name.trim(),
-              phone: input.phone?.trim() || null,
+              phone: nextPhone,
               email: user.email,
               departmentId: input.departmentId || null,
               designationId: designationFields.designationId,
@@ -3034,6 +3035,15 @@ export async function updateUser(
             },
           });
         }
+      } else if (user.employee) {
+        // Keep linked HR phone in sync even when account type is not "employee".
+        await tx.employee.update({
+          where: { id: user.employee.id },
+          data: {
+            name: input.name.trim(),
+            phone: nextPhone,
+          },
+        });
       }
 
       await audit(tx, {

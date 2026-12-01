@@ -41,7 +41,7 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
         employeeCodeLocked={Boolean(emp?.code)}
         defaultValues={{
           name: user.name,
-          phone: user.phone ?? "",
+          phone: user.phone?.trim() || emp?.phone?.trim() || "",
           roleCode: accountType,
           staffRoleCode: staffRole,
           employeeCode: emp?.code ?? "",

@@ -24,7 +24,9 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
       <dl className="grid gap-4 sm:grid-cols-2">
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Phone</dt>
-          <dd className="mt-1 text-sm">{user.phone ?? "—"}</dd>
+          <dd className="mt-1 text-sm">
+            {user.phone?.trim() || user.employee?.phone?.trim() || "—"}
+          </dd>
         </div>
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Role</dt>

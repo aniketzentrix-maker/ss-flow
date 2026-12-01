@@ -169,7 +169,7 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
       ? {
           id: row.createdBy.id,
           name: row.createdBy.employee?.name?.trim() || row.createdBy.name,
-          phone: row.createdBy.employee?.phone?.trim() || row.createdBy.phone || null,
+          phone: row.createdBy.phone?.trim() || row.createdBy.employee?.phone?.trim() || null,
         }
       : row.createdBy,
     sentAt: row.sentAt?.toISOString() ?? null,

@@ -13,7 +13,7 @@ export default async function UsersPage() {
     id: row.id,
     name: row.name,
     email: row.email,
-    phone: row.phone,
+    phone: row.phone?.trim() || row.employee?.phone?.trim() || null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     userRoles: row.userRoles.map((link) => ({

@@ -17,7 +17,8 @@ function partyFromUser(user: CreatedByLike): QuotationParty | null {
   if (!user) return null;
   const name = user.employee?.name?.trim() || user.name?.trim() || "";
   if (!name) return null;
-  const phone = user.employee?.phone?.trim() || user.phone?.trim() || null;
+  // Prefer login user phone, fall back to linked employee phone.
+  const phone = user.phone?.trim() || user.employee?.phone?.trim() || null;
   return { name, phone };
 }
 
