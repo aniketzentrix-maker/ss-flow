@@ -73,14 +73,16 @@ export function Field({
   children,
   required = false,
   detail,
+  className = "",
 }: {
   label: string;
   children: React.ReactNode;
   required?: boolean;
   detail?: string;
+  className?: string;
 }) {
   return (
-    <label className="block text-sm">
+    <label className={`block text-sm ${className}`.trim()}>
       <span className="mb-1 block font-medium">
         {label}
         {required ? <RequiredAsterisk /> : null}
