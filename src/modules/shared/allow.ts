@@ -7,3 +7,10 @@ export function allow(session: SessionUser, code: string) {
     throw new AppError(403, "FORBIDDEN", "You do not have access to this action.");
   }
 }
+
+/** Pass if the session has any of the listed permissions. */
+export function allowAny(session: SessionUser, ...codes: string[]) {
+  if (!codes.length || !codes.some((code) => hasPermission(session, code))) {
+    throw new AppError(403, "FORBIDDEN", "You do not have access to this action.");
+  }
+}

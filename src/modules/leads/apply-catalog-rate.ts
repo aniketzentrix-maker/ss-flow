@@ -116,8 +116,8 @@ export async function applyCatalogRate(
   input: ApplyCatalogRateInput,
   key: string | null,
 ): Promise<AppliedCatalogRateResult> {
+  // Lead desk users may create/reuse grade+finish and apply a catalog rate while quoting.
   allow(session, "lead.manage");
-  allow(session, "plant.manage");
   if (!key) throw new AppError(400, "IDEMPOTENCY_KEY_REQUIRED", "Send an Idempotency-Key header.");
 
   const unitRate = input.unitRate?.trim() ?? "";

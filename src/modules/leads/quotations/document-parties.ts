@@ -26,6 +26,20 @@ export function resolveCrmParty(createdBy: CreatedByLike): QuotationParty | null
   return partyFromUser(createdBy);
 }
 
+/** CRM contact for the user currently logged into the desk (preferred for customer PDFs). */
+export async function resolveCrmPartyForUserId(userId: string): Promise<QuotationParty | null> {
+  const user = await prisma.user.findFirst({
+    where: { id: userId, disabledAt: null, deletedAt: null },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      employee: { select: { name: true, phone: true } },
+    },
+  });
+  return partyFromUser(user);
+}
+
 /**
  * Plant Head = active plant administrator for the quotation plant
  * (admin role + plant access / employee at that plant).

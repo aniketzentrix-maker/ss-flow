@@ -54,7 +54,8 @@ export default async function NewLeadPage({
           code: row.code,
         }))}
         uoms={uoms}
-        canManageProducts={session.permissions.has("plant.manage")}
+        // Anyone on this page already has lead.manage — allow adding grade/thickness/etc. without plant.manage.
+        canManageProducts
         initialDraftId={resumed?.isOwner ? resumed.id : undefined}
         initialDraftLeadNumber={resumed?.isOwner ? resumed.leadNumber : undefined}
         initialDraftSnapshot={

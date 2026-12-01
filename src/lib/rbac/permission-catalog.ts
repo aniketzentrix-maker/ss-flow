@@ -66,7 +66,13 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { code: "customer.manage", name: "Manage customers", module: "Customers" },
 
   { code: "lead.view", name: "View leads and enquiries", module: "Leads", description: "Open the leads list and lead detail pages." },
-  { code: "lead.manage", name: "Create and manage leads", module: "Leads", description: "Create leads, edit drafts, assign, update status, and send quotations." },
+  {
+    code: "lead.manage",
+    name: "Create and manage leads",
+    module: "Leads",
+    description:
+      "Create leads, edit drafts, assign, update status, send quotations, and add product specification values (grade, thickness, finish, etc.) while quoting.",
+  },
   { code: "lead.verify", name: "Verify leads", module: "Leads", description: "Mark leads as verified / qualified." },
   { code: "lead.convert", name: "Convert leads to sales orders", module: "Leads", description: "Convert a qualified lead into a sales order." },
   { code: "quotation.approve", name: "Approve quotation pricing", module: "Leads", description: "Approve customer offer rates before a quotation is marked sent." },

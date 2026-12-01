@@ -1,5 +1,5 @@
-import { action } from "@/lib/action";
-import { requirePermission } from "@/lib/access";
+import { actionAny } from "@/lib/action";
+import { requireAnyPermission } from "@/lib/access";
 import { jsonData, jsonError } from "@/lib/api";
 import { specOptionCreateSchema } from "@/lib/schemas";
 import {
@@ -15,9 +15,12 @@ import {
   listCompatibleFinishesForProduct,
 } from "@/modules/masters/grades-finishes";
 
+const SPEC_OPTION_PERMS = ["plant.manage", "lead.manage"] as const;
+
 export async function GET(request: Request) {
   try {
-    const session = await requirePermission("plant.manage");
+    // Lead desk needs read access when adding grade/thickness/etc. on create lead.
+    const session = await requireAnyPermission(...SPEC_OPTION_PERMS);
     const { searchParams } = new URL(request.url);
     const fieldName = searchParams.get("fieldName") ?? "";
     const categoryId = searchParams.get("categoryId") ?? undefined;
@@ -83,7 +86,7 @@ export async function GET(request: Request) {
   }
 }
 
-export const POST = action("plant.manage", specOptionCreateSchema, async (session, body) => {
+export const POST = actionAny([...SPEC_OPTION_PERMS], specOptionCreateSchema, async (session, body) => {
   if (body.fieldName === "grade") {
     const res = await createOrReuseGrade(session, {
       name: body.value,

@@ -6,6 +6,7 @@ import { formatUomLabel } from "@/lib/domain/uom";
 import { SS_METALS_LETTERHEAD } from "@/modules/leads/quotations/company-letterhead";
 import {
   resolveCrmParty,
+  resolveCrmPartyForUserId,
   resolvePlantHeadParty,
   type QuotationParty,
 } from "@/modules/leads/quotations/document-parties";
@@ -16,6 +17,8 @@ export type QuotationRenderOptions = {
   archived?: boolean;
   sentAt?: Date;
   sentVia?: string | null;
+  /** Prefer the logged-in desk user for the CRM line on customer PDFs. */
+  crmUserId?: string;
   crm?: QuotationParty | null;
   plantHead?: QuotationParty | null;
 };
@@ -77,7 +80,10 @@ function partyLine(party: QuotationParty | null | undefined) {
 
 /** Resolve CRM + Plant Head, then render the shared quotation HTML document. */
 export async function buildQuotationDocumentHtml(quote: Quote, options?: QuotationRenderOptions) {
-  const crm = options?.crm ?? resolveCrmParty(quote.createdBy);
+  const crm =
+    options?.crm ??
+    (options?.crmUserId ? await resolveCrmPartyForUserId(options.crmUserId) : null) ??
+    resolveCrmParty(quote.createdBy);
   const plantHead =
     options?.plantHead !== undefined
       ? options.plantHead
@@ -107,6 +113,8 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
     const deliveryBy =
       item.expectedDeliveryDate ?? item.leadItem?.expectedDeliveryDate ?? null;
     const deliveryLabel = deliveryBy ? formatDate(deliveryBy) : "—";
+    const gstPct = normalizeGstPercentLabel(item.gstPercent ?? quote.gstPercent);
+    const amountInclusive = amountInclusiveOfGst(item.amount, gstPct);
     return `
     <tr>
       <td class="col-sno">${index + 1}</td>
@@ -118,9 +126,9 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       <td class="col-size">${escapeHtml(line.size)}</td>
       <td class="col-delivery">${escapeHtml(deliveryLabel)}</td>
       <td class="col-qty num">${escapeHtml(item.qty.toString())} ${escapeHtml(formatUomLabel(item.uom))}</td>
-      <td class="col-rate num">${item.listRate != null ? formatInr(item.listRate) : "—"}</td>
       <td class="col-rate num">${formatInr(item.rate)}</td>
-      <td class="col-amt num">${formatInr(item.amount)}</td>
+      <td class="col-gst num">${escapeHtml(gstPct)}%</td>
+      <td class="col-amt num">${formatInr(amountInclusive)}</td>
     </tr>`;
   });
 
@@ -135,7 +143,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       <td class="col-delivery">&nbsp;</td>
       <td class="col-qty">&nbsp;</td>
       <td class="col-rate">&nbsp;</td>
-      <td class="col-rate">&nbsp;</td>
+      <td class="col-gst">&nbsp;</td>
       <td class="col-amt">&nbsp;</td>
     </tr>`);
   }
@@ -346,11 +354,22 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
     .lines tr.empty-row td { height: 28px; }
     .col-sno { width: 28px; text-align: center; }
     .col-desc { width: auto; }
-    .col-grade, .col-size { width: 58px; }
-    .col-delivery { width: 84px; white-space: nowrap; }
-    .col-qty { width: 78px; }
-    .col-rate { width: 68px; }
-    .col-amt { width: 78px; }
+    .col-grade, .col-size { width: 52px; }
+    .col-delivery {
+      width: 72px;
+      white-space: normal;
+      line-height: 1.2;
+      text-align: center;
+    }
+    .col-qty { width: 70px; }
+    .col-rate { width: 64px; }
+    .col-gst { width: 48px; text-align: center; }
+    .col-amt { width: 92px; }
+    .th-split {
+      display: block;
+      line-height: 1.15;
+      white-space: normal;
+    }
     .line-title { font-weight: 700; color: #122033; }
     .line-spec {
       font-size: 10px;
@@ -517,11 +536,11 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <th class="col-desc">Material / Description</th>
           <th class="col-grade">Grade</th>
           <th class="col-size">Size</th>
-          <th class="col-delivery">Expected Delivery</th>
+          <th class="col-delivery"><span class="th-split">Expected<br>Delivery</span></th>
           <th class="col-qty">Qty</th>
-          <th class="col-rate">Market (₹)</th>
           <th class="col-rate">Offer (₹)</th>
-          <th class="col-amt">Amount (₹)</th>
+          <th class="col-gst">GST</th>
+          <th class="col-amt"><span class="th-split">Amount,<br>inclusive of gst</span></th>
         </tr>
       </thead>
       <tbody>${itemRows.join("")}</tbody>
@@ -575,4 +594,22 @@ function escapeHtml(value: string) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function normalizeGstPercentLabel(value: string | { toString(): string } | null | undefined) {
+  const n = Number(value?.toString() ?? "18");
+  if (!Number.isFinite(n) || n < 0) return "18";
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+/** Line amount after applying the line GST percentage. */
+function amountInclusiveOfGst(
+  amount: string | { toString(): string },
+  gstPercentLabel: string,
+) {
+  const base = Number(amount.toString());
+  const pct = Number(gstPercentLabel);
+  if (!Number.isFinite(base)) return "0.00";
+  if (!Number.isFinite(pct) || pct <= 0) return base.toFixed(2);
+  return (base * (1 + pct / 100)).toFixed(2);
 }

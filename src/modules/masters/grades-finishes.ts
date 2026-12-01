@@ -5,7 +5,7 @@ import { plantIdsForSession, primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit } from "@/lib/inventory/post";
-import { allow } from "@/modules/shared/allow";
+import { allow, allowAny } from "@/modules/shared/allow";
 
 export function normalizeMasterName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
@@ -318,7 +318,7 @@ export async function createOrReuseGrade(
   input: CreateOrReuseGradeInput,
   tx?: MasterTx,
 ) {
-  allow(session, "plant.manage");
+  allowAny(session, "plant.manage", "lead.manage");
   const rawName = input.name?.trim();
   if (!rawName || rawName.length < 1 || rawName.length > 80) {
     throw new AppError(400, "VALIDATION", "Grade name is required (1-80 characters).");
@@ -460,7 +460,7 @@ export async function createOrReuseFinish(
   input: CreateOrReuseFinishInput,
   tx?: MasterTx,
 ) {
-  allow(session, "plant.manage");
+  allowAny(session, "plant.manage", "lead.manage");
   const rawName = input.name?.trim();
   if (!rawName || rawName.length < 1 || rawName.length > 80) {
     throw new AppError(400, "VALIDATION", "Finish name is required (1-80 characters).");

@@ -665,6 +665,7 @@ export async function sendQuotation(
         archived: true,
         sentAt,
         sentVia: input.sentVia,
+        crmUserId: session.userId,
       });
       await tx.quotation.update({
         where: { id: quotationId },

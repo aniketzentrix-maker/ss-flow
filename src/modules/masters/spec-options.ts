@@ -4,7 +4,7 @@ import { plantIdsForSession, primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit } from "@/lib/inventory/post";
-import { allow } from "@/modules/shared/allow";
+import { allow, allowAny } from "@/modules/shared/allow";
 import { PVD_COLOUR_OPTIONS } from "@/lib/domain/material-specifications";
 
 export const NUMERIC_SPEC_FIELDS = new Set([
@@ -216,7 +216,7 @@ export async function createOrReuseSpecOption(
     productId?: string;
   },
 ) {
-  allow(session, "plant.manage");
+  allowAny(session, "plant.manage", "lead.manage");
 
   const rawValue = input.value?.trim();
   const rawField = input.fieldName?.trim();
