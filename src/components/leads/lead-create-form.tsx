@@ -59,6 +59,11 @@ import {
   leadPriorityLabel,
   leadSourceLabel,
 } from "@/modules/leads/status";
+import {
+  DEFAULT_QUOTE_VALIDITY_HOURS,
+  parseValidityHoursInput,
+  validUntilIsoFromHours,
+} from "@/modules/leads/quotations/validity-hours";
 
 /** Re-enable when manufacturing & commercial fields should show on lead create. */
 const SHOW_LEAD_ITEM_MFG_COMMERCIAL = false;
@@ -1909,6 +1914,9 @@ export function LeadCreateForm({
   const { error, success, pending } = usePost();
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
+  const [quoteValidityHours, setQuoteValidityHours] = useState(
+    String(DEFAULT_QUOTE_VALIDITY_HOURS),
+  );
   const [products, setProducts] = useState(initialProducts);
   const [draftList, setDraftList] = useState(myDrafts);
   const router = useRouter();
@@ -1957,7 +1965,10 @@ export function LeadCreateForm({
           : "",
       notes: "",
       items: [emptyItem(defaultUom)],
-      attendedById: "",
+      attendedById:
+        defaultAssigneeId && employees.some((employee) => employee.id === defaultAssigneeId)
+          ? defaultAssigneeId
+          : "",
       result: "PENDING",
       resultReason: "",
       officeRemarks: "",
@@ -2073,13 +2084,15 @@ export function LeadCreateForm({
     mode: "quotation" | "sales_order",
     idempotencyBase: string,
   ) {
+    const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
+    const validUntil = validUntilIsoFromHours(hours);
     const response = await fetch(`/api/v1/leads/${leadId}/finalize-success`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "idempotency-key": `${idempotencyBase}:${mode}`,
       },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({ mode, validUntil }),
     });
     const json = await response.json().catch(() => null);
     if (!response.ok) {
@@ -2572,6 +2585,19 @@ export function LeadCreateForm({
                 <option value="Availability">Availability</option>
                 <option value="Others">Others</option>
               </select>
+            </LeadField>
+          ) : null}
+          {result === "SUCCESS" ? (
+            <LeadField label="Set quote validity (hours)">
+              <input
+                type="number"
+                min={0.1}
+                step={0.5}
+                className={fieldClass}
+                value={quoteValidityHours}
+                onChange={(e) => setQuoteValidityHours(e.target.value)}
+                placeholder="1"
+              />
             </LeadField>
           ) : null}
         </div>

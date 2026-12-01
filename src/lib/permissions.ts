@@ -76,8 +76,8 @@ export const ROLE_NAV_HREFS: Record<string, readonly string[] | "*"> = {
     "/notifications",
     "/settings",
   ],
-  employee: ["/shop", "/shop/jobs", "/shop/requests", "/shop/history", "/shop/alerts"],
-  operator: ["/shop", "/shop/jobs", "/shop/requests", "/shop/history", "/shop/alerts"],
+  employee: ["/shop", "/shop/jobs", "/shop/requests", "/shop/history", "/shop/alerts", "/leads", "/notifications"],
+  operator: ["/shop", "/shop/jobs", "/shop/requests", "/shop/history", "/shop/alerts", "/leads", "/notifications"],
   customer: ["/dashboard", "/sales", "/notifications"],
   supplier: ["/dashboard", "/inventory", "/purchase-orders", "/requisitions", "/notifications"],
 };

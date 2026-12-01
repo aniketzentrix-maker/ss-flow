@@ -21,6 +21,7 @@
     "db:cleanup-duplicate-products": "tsx scripts/cleanup-duplicate-products.ts",
     "jobs:deliver-notifications": "tsx scripts/deliver-notifications.ts",
     "jobs:lead-draft-reminders": "tsx scripts/lead-draft-reminders.ts",
+    "db:seed-rbac": "tsx scripts/seed-rbac.ts",
     "export:price-template": "tsx scripts/export-price-template.ts"
   },
   "dependencies": {

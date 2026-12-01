@@ -18,6 +18,11 @@ import {
   QUOTATION_RATES_PENDING_MESSAGE,
   type PendingQuotationRateItem,
 } from "@/modules/leads/quotations/pending-rates";
+import {
+  DEFAULT_QUOTE_VALIDITY_HOURS,
+  parseValidityHoursInput,
+  validUntilIsoFromHours,
+} from "@/modules/leads/quotations/validity-hours";
 
 type QuotationSummary = {
   id: string;
@@ -60,7 +65,11 @@ function validityLabel(validUntil: string, status: string) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
   const ms = new Date(validUntil).getTime() - Date.now();
   if (ms <= 0) return { text: "Past validity", tone: "font-medium text-warning" as const };
-  const hours = Math.floor(ms / (1000 * 60 * 60));
+  const totalMinutes = Math.max(1, Math.floor(ms / (1000 * 60)));
+  if (totalMinutes < 60) {
+    return { text: `${totalMinutes}m left`, tone: "font-medium text-warning" as const };
+  }
+  const hours = Math.floor(totalMinutes / 60);
   if (hours < 24) return { text: `${hours}h left`, tone: "font-medium text-warning" as const };
   const days = Math.ceil(ms / (1000 * 60 * 60 * 24));
   return { text: `${days} day(s) left`, tone: "text-muted" as const };
@@ -80,6 +89,9 @@ export function LeadQuotationsPanel({
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("MANUAL");
+  const [quoteValidityHours, setQuoteValidityHours] = useState(
+    String(DEFAULT_QUOTE_VALIDITY_HOURS),
+  );
   const router = useRouter();
   const createPost = usePost();
   const actionPost = usePost();
@@ -119,9 +131,11 @@ export function LeadQuotationsPanel({
   const selected = rows.find((row) => row.id === selectedId) ?? null;
 
   async function createDraft() {
+    const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
+    const validUntil = validUntilIsoFromHours(hours);
     const data = await createPost.post<{ id?: string }>(
       `/api/v1/leads/${leadId}/quotations`,
-      {},
+      validUntil ? { validUntil } : {},
       { successMessage: "Draft quotation created." },
     );
     if (data?.id) setSelectedId(data.id);
@@ -159,9 +173,24 @@ export function LeadQuotationsPanel({
           </p>
         </div>
         {canManage ? (
-          <Button type="button" pending={createPost.pending} onClick={() => void createDraft()}>
-            Generate final quotation
-          </Button>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[140px] sm:max-w-[160px]">
+              <Field label="Set quote validity (hours)">
+                <input
+                  type="number"
+                  min={0.1}
+                  step={0.5}
+                  className={controlClass}
+                  value={quoteValidityHours}
+                  onChange={(e) => setQuoteValidityHours(e.target.value)}
+                  placeholder="1"
+                />
+              </Field>
+            </div>
+            <Button type="button" pending={createPost.pending} onClick={() => void createDraft()}>
+              Generate final quotation
+            </Button>
+          </div>
         ) : null}
       </div>
 

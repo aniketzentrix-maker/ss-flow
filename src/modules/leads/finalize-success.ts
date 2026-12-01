@@ -29,6 +29,7 @@ export async function finalizeSuccessfulLeadDeal(
   leadId: string,
   mode: FinalizeSuccessMode,
   key: string | null,
+  options?: { validUntil?: string },
 ) {
   allow(session, "lead.manage");
   if (mode === "sales_order") {
@@ -111,7 +112,12 @@ export async function finalizeSuccessfulLeadDeal(
     );
   }
 
-  const draft = await createQuotationDraft(session, leadId, {}, key ? `${key}:quote` : null);
+  const draft = await createQuotationDraft(
+    session,
+    leadId,
+    options?.validUntil ? { validUntil: options.validUntil } : {},
+    key ? `${key}:quote` : null,
+  );
 
   if (!canApprove) {
     // Quotation-only path without approve rights: leave a draft for the detail page.

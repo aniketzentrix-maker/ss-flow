@@ -5,6 +5,7 @@ import { ROLE_LABELS } from "@/lib/permissions";
 
 export async function seedRbacCatalog() {
   const permissionIds = new Map<string, string>();
+
   for (const perm of PERMISSION_CATALOG) {
     const row = await prisma.permission.upsert({
       where: { code: perm.code },
@@ -34,22 +35,26 @@ export async function seedRbacCatalog() {
         isActive: true,
       },
     });
+
     const codes = ROLE_PERMISSION_MAP[code] ?? [];
-    const keepIds = new Set<string>();
-    for (const permissionCode of codes) {
-      const permissionId = permissionIds.get(permissionCode);
-      if (!permissionId) continue;
-      keepIds.add(permissionId);
-      await prisma.rolePermission.upsert({
-        where: { roleId_permissionId: { roleId: role.id, permissionId } },
-        update: {},
-        create: { roleId: role.id, permissionId },
+    const keepIds = [
+      ...new Set(
+        codes
+          .map((permissionCode) => permissionIds.get(permissionCode))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    if (keepIds.length) {
+      await prisma.rolePermission.createMany({
+        data: keepIds.map((permissionId) => ({ roleId: role.id, permissionId })),
+        skipDuplicates: true,
       });
-    }
-    if (keepIds.size) {
       await prisma.rolePermission.deleteMany({
-        where: { roleId: role.id, permissionId: { notIn: [...keepIds] } },
+        where: { roleId: role.id, permissionId: { notIn: keepIds } },
       });
+    } else {
+      await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
     }
   }
 }

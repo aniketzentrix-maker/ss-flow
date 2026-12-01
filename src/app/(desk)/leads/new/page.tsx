@@ -19,7 +19,8 @@ export default async function NewLeadPage({
     listEmployees(session.plantIds),
     leadProductCatalog(session.plantIds),
     listUoms(session.plantIds),
-    listMyLeadDrafts(session),
+    // Draft recovery is optional — never block New Lead if listing fails (stale client / schema drift).
+    listMyLeadDrafts(session).catch(() => []),
     draftId
       ? getLeadDraft(session, draftId).catch(() => null)
       : Promise.resolve(null),
