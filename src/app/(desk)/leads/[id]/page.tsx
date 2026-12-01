@@ -16,8 +16,10 @@ import {
   type WorkflowStep,
 } from "@/components/detail";
 import { plantIdsForSession, requirePage } from "@/lib/access";
+import { normalizeProductGst } from "@/lib/domain/gst";
 import { ALWAYS_HIDDEN_SPEC_KEYS } from "@/lib/domain/product-spec-fields";
 import { labelFor, when } from "@/lib/format";
+import { computeLineAmount } from "@/modules/leads/quotations/pricing";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
 import { LeadQuotationsPanel } from "@/components/leads/lead-quotations-panel";
@@ -399,8 +401,10 @@ export default async function LeadDetailPage({
           specs.unitWeight ??
           item.product?.weightPerPiece?.toString(),
       ),
-      marketPrice: item.marketPrice?.toString() ?? item.product?.sellingPrice?.toString() ?? "",
       priceOffered: item.priceOffered?.toString() ?? "",
+      gstPercent: normalizeProductGst(
+        item.parentProduct?.gstPercent?.toString() ?? item.product?.taxRate?.toString(),
+      ),
       requiredDelivery: item.requiredDeliveryDate
         ? when(item.requiredDeliveryDate)
         : item.expectedDeliveryDate
@@ -412,6 +416,14 @@ export default async function LeadDetailPage({
     };
   });
   const formatPrice = (value: string) => (value ? `₹${value}` : "—");
+  const formatAmountInclGst = (qty: string, rate: string, gstPercent: string) => {
+    if (!rate.trim()) return "—";
+    const taxable = Number(computeLineAmount(qty, rate));
+    const pct = Number(gstPercent);
+    if (!Number.isFinite(taxable)) return "—";
+    if (!Number.isFinite(pct) || pct <= 0) return formatPrice(taxable.toFixed(2));
+    return formatPrice((taxable * (1 + pct / 100)).toFixed(2));
+  };
   const canEditRequestedItems =
     session.permissions.has("lead.manage") &&
     (lead.result ?? "PENDING").toUpperCase() === "PENDING" &&
@@ -445,8 +457,9 @@ export default async function LeadDetailPage({
       packing: row.packing === "—" ? "" : row.packing,
       quantity: row.quantity,
       uom: row.uom,
-      marketRate: formatPrice(row.marketPrice),
       offerRate: formatPrice(row.priceOffered),
+      gstPercent: `${row.gstPercent}%`,
+      amountInclGst: formatAmountInclGst(row.quantity, row.priceOffered, row.gstPercent),
       requiredDeliveryDate: item.requiredDeliveryDate
         ? item.requiredDeliveryDate.toISOString().slice(0, 10)
         : item.expectedDeliveryDate

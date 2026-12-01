@@ -22,8 +22,9 @@ export type LeadRequestedItemDraft = {
   packing: string;
   quantity: string;
   uom: string;
-  marketRate: string;
   offerRate: string;
+  gstPercent: string;
+  amountInclGst: string;
   requiredDeliveryDate: string;
   promisedDeliveryDate: string;
   weight: string;
@@ -52,8 +53,9 @@ const baseColumns = [
   { key: "specifications", label: "Specifications", minWidth: 200 },
   { key: "quantity", label: "Qty", align: "right" as const, minWidth: 48 },
   { key: "uom", label: "UOM", minWidth: 44 },
-  { key: "marketRate", label: "Market rate", align: "right" as const, minWidth: 88 },
   { key: "offerRate", label: "Offered to customer", align: "right" as const, minWidth: 100 },
+  { key: "gstPercent", label: "GST", align: "right" as const, minWidth: 56 },
+  { key: "amountInclGst", label: "Amount incl. GST", align: "right" as const, minWidth: 110 },
   { key: "requiredDelivery", label: "Required", minWidth: 96 },
   { key: "promisedDelivery", label: "Promised", minWidth: 96 },
   { key: "weight", label: "Unit wt.", align: "right" as const, minWidth: 72 },
@@ -115,8 +117,9 @@ export function LeadRequestedItemsPanel({
       specifications: row.specificationsDisplay ?? "—",
       quantity: row.quantity,
       uom: row.uom,
-      marketRate: row.marketRate,
       offerRate: row.offerRate,
+      gstPercent: row.gstPercent,
+      amountInclGst: row.amountInclGst,
       requiredDelivery: row.requiredDeliveryLabel || row.requiredDeliveryDate || "—",
       promisedDelivery: (
         <div className="space-y-1">
@@ -214,7 +217,7 @@ export function LeadRequestedItemsPanel({
       ) : null}
 
       <div className="-mx-4 -mb-4">
-        <DataTable minTableWidth={canEdit ? 1560 : 1500} columns={columns} rows={displayRows} />
+        <DataTable minTableWidth={canEdit ? 1600 : 1540} columns={columns} rows={displayRows} />
       </div>
 
       {draft ? (
