@@ -15,6 +15,10 @@ const optionalQty = z
   .optional()
   .or(z.literal(""));
 
+const mobileNumber = z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.");
+const optionalMobileNumber = mobileNumber.optional().or(z.literal(""));
+const optionalEmail = z.string().email("Enter a valid email").optional().or(z.literal(""));
+
 export const loginSchema = z.object({
   email: z.string().min(2, "Email or employee ID is required"),
   password: z.string().min(8, "Password must be at least 8 characters"),
@@ -23,8 +27,8 @@ export const loginSchema = z.object({
 export const supplierSchema = z.object({
   name: z.string().min(2),
   contact: z.string().optional(),
-  phone: z.string().optional(),
-  email: z.string().optional(),
+  phone: optionalMobileNumber,
+  email: optionalEmail,
 });
 
 export const orderLineSchema = z.object({
@@ -468,7 +472,7 @@ export const bomSchema = z.object({
 
 const salesOrderNewCustomerSchema = z.object({
   name: z.string().min(2, "Customer name is required"),
-  phone: z.string().optional(),
+  phone: optionalMobileNumber,
 });
 
 const salesOrderNewProductSchema = z.object({
@@ -578,7 +582,7 @@ export const dieSchema = z.object({
 
 export const customerSchema = z.object({
   name: z.string().min(2, "Customer name is required"),
-  phone: z.string().optional(),
+  phone: optionalMobileNumber,
 });
 
 export const userRoleCodeSchema = z.enum([
@@ -609,7 +613,7 @@ const userAccountEmployeeFields = {
 export const userCreateSchema = z.object({
   name: z.string().min(2, "Name is required"),
   email: z.string().email("Enter a valid email"),
-  phone: z.string().optional(),
+  phone: optionalMobileNumber,
   password: z.string().min(8, "Password must be at least 8 characters"),
   roleCode: userCreateRoleCodeSchema,
   customerId: z.string().uuid().optional().or(z.literal("")),
@@ -620,7 +624,7 @@ export const userCreateSchema = z.object({
 
 export const userUpdateSchema = z.object({
   name: z.string().min(2, "Name is required"),
-  phone: z.string().optional(),
+  phone: optionalMobileNumber,
   roleCode: userCreateRoleCodeSchema,
   password: z.union([z.literal(""), z.string().min(8, "Password must be at least 8 characters")]).optional(),
   customerId: z.string().uuid().optional().or(z.literal("")),
@@ -632,7 +636,7 @@ export const userUpdateSchema = z.object({
 const employeeBaseSchema = z.object({
   name: z.string().min(2, "Name is required"),
   code: z.string().regex(/^[A-Za-z0-9-]*$/, "Use letters, numbers, or hyphens").optional().default(""),
-  phone: z.string().optional(),
+  phone: optionalMobileNumber,
   designation: z.string().optional(),
   designationId: z.string().uuid().optional().or(z.literal("")),
   plantIds: z.array(z.string().uuid()).optional(),
@@ -648,7 +652,7 @@ const employeeBaseSchema = z.object({
   employmentType: z.enum(["permanent", "contract", "trainee"]).optional().or(z.literal("")),
   employmentStatus: z.enum(["active", "inactive", "on_leave"]).optional(),
   loginEnabled: z.boolean().optional(),
-  email: z.string().optional(),
+  email: optionalEmail,
   password: z.string().optional(),
   roleCode: userRoleCodeSchema.optional(),
 });
@@ -813,8 +817,8 @@ export const leadCreateSchema = z.object({
   contactPerson: z.string().min(2).max(120).optional(),
   contactDesignation: z.string().max(120).optional(),
   customerName: z.string().min(2).max(120),
-  email: z.string().email().optional().or(z.literal("")),
-  phone: z.string().min(8).max(20),
+  email: optionalEmail,
+  phone: mobileNumber,
   address: z.string().max(500).optional(),
   companyName: z.string().max(120).optional(),
   customerId: optionalUuid,
@@ -1018,8 +1022,8 @@ export const leadItemsUpdateSchema = z.object({
 export const publicLeadEnquirySchema = z.object({
   plantCode: z.string().max(32).optional(),
   customerName: z.string().min(2).max(120),
-  phone: z.string().min(8).max(20),
-  email: z.string().email().optional().or(z.literal("")),
+  phone: mobileNumber,
+  email: optionalEmail,
   companyName: z.string().max(120).optional(),
   gstin: gstinSchema,
   address: z.string().max(500).optional(),

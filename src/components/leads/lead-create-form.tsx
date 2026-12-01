@@ -144,6 +144,52 @@ type FormValues = {
 const fieldClass =
   "h-11 w-full rounded-[10px] border border-border bg-card px-3 text-sm text-foreground outline-none transition placeholder:text-muted/70 focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25";
 
+const LEAD_DRAFT_KEY = "ss-flow:lead-create-draft:v1";
+const LEAD_DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+type LeadDraft = {
+  savedAt: number;
+  values: FormValues;
+};
+
+function readLeadDraft(): LeadDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LEAD_DRAFT_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as Partial<LeadDraft>;
+    if (!draft.values || typeof draft.savedAt !== "number") return null;
+    if (Date.now() - draft.savedAt > LEAD_DRAFT_MAX_AGE_MS) {
+      window.localStorage.removeItem(LEAD_DRAFT_KEY);
+      return null;
+    }
+    return draft as LeadDraft;
+  } catch {
+    return null;
+  }
+}
+
+function writeLeadDraft(values: FormValues) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      LEAD_DRAFT_KEY,
+      JSON.stringify({ savedAt: Date.now(), values }),
+    );
+  } catch {
+    // Draft persistence is best-effort when browser storage is unavailable or full.
+  }
+}
+
+function clearLeadDraft() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(LEAD_DRAFT_KEY);
+  } catch {
+    // Ignore storage cleanup failures; the lead submission has already succeeded.
+  }
+}
+
 function pad(value: number) {
   return String(value).padStart(2, "0");
 }
@@ -1397,6 +1443,10 @@ export function LeadCreateForm({
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [duplicateMatches, setDuplicateMatches] = useState<DuplicateMatch[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [draftRestoredAt, setDraftRestoredAt] = useState<number | null>(null);
+  const draftReadyRef = useRef(false);
+  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestFormValuesRef = useRef<FormValues | null>(null);
   const router = useRouter();
   const defaultUom =
     uoms.find((uom) => uom.symbol === "PCS")?.symbol ??
@@ -1432,6 +1482,46 @@ export function LeadCreateForm({
     control: form.control,
     name: "items",
   });
+
+  useEffect(() => {
+    const draft = readLeadDraft();
+    if (draft) {
+      form.reset(draft.values);
+      latestFormValuesRef.current = draft.values;
+      setDraftRestoredAt(draft.savedAt);
+    }
+    draftReadyRef.current = true;
+  }, [form]);
+
+  useEffect(() => {
+    const saveNow = (values: FormValues) => {
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      writeLeadDraft(values);
+    };
+
+    const subscription = form.watch((values) => {
+      const nextValues = values as FormValues;
+      latestFormValuesRef.current = nextValues;
+      if (!draftReadyRef.current) return;
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = setTimeout(() => {
+        writeLeadDraft(nextValues);
+        draftSaveTimerRef.current = null;
+      }, 350);
+    });
+
+    const flushDraft = () => {
+      if (latestFormValuesRef.current) saveNow(latestFormValuesRef.current);
+    };
+    window.addEventListener("pagehide", flushDraft);
+
+    return () => {
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      window.removeEventListener("pagehide", flushDraft);
+      subscription.unsubscribe();
+    };
+  }, [form]);
+
   const result = useWatch({ control: form.control, name: "result" });
   const priority = useWatch({ control: form.control, name: "priority" });
   const selectedCustomerId = useWatch({ control: form.control, name: "customerId" });
@@ -1459,6 +1549,15 @@ export function LeadCreateForm({
     form.setValue("email", customer.email);
     form.setValue("address", customer.address);
     form.setValue("gstin", customer.gstin);
+  }
+
+  function discardDraft() {
+    draftReadyRef.current = false;
+    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    clearLeadDraft();
+    form.reset();
+    setDraftRestoredAt(null);
+    draftReadyRef.current = true;
   }
 
   async function submitLead(values: FormValues, forceCreate = false) {
@@ -1579,6 +1678,9 @@ export function LeadCreateForm({
       }
       setDuplicateMatches([]);
       idempotencyKeyRef.current = crypto.randomUUID();
+      draftReadyRef.current = false;
+      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      clearLeadDraft();
       toast.success("Lead created.");
       router.push("/leads");
       router.refresh();
@@ -1592,6 +1694,20 @@ export function LeadCreateForm({
       className="space-y-5"
       onSubmit={form.handleSubmit((values) => void submitLead(values, false))}
     >
+      {draftRestoredAt ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-info-border bg-info-soft px-4 py-3 text-sm text-info sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            Unsaved lead draft restored from {new Date(draftRestoredAt).toLocaleString()}.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary h-9 shrink-0 px-3 text-xs"
+            onClick={discardDraft}
+          >
+            Discard draft
+          </button>
+        </div>
+      ) : null}
       <SectionCard
         step={1}
         title="Query & customer information"
@@ -1663,17 +1779,30 @@ export function LeadCreateForm({
             <input
               className={fieldClass}
               type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              pattern="[6-9][0-9]{9}"
+              onInput={(event) => {
+                const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
+                event.currentTarget.value = digits && !/^[6-9]/.test(digits) ? "" : digits;
+              }}
               placeholder="10-digit number"
               required
-              {...form.register("phone")}
+              {...form.register("phone", {
+                validate: (value) => !value || /^[6-9]\d{9}$/.test(value) || "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
+              })}
             />
           </LeadField>
           <LeadField label="Email">
             <input
               className={fieldClass}
               type="email"
+              inputMode="email"
+              pattern="[^\\s@]+@[^\\s@]+"
               placeholder="name@company.com"
-              {...form.register("email")}
+              {...form.register("email", {
+                validate: (value) => !value || /^[^\s@]+@[^\s@]+$/.test(value) || "Enter a valid email address containing @.",
+              })}
             />
           </LeadField>
         </div>

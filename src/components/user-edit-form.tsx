@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { FormFeedback } from "@/components/form-feedback";
 import { UserAccountTypeFields, type UserFormOptions } from "@/components/user-account-fields";
-import { Button, Field, controlClass } from "@/components/ui";
+import { Button, Field, controlClass, mobileInputProps, mobileValidation } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { ROLE_LABELS } from "@/lib/permissions";
 
@@ -74,7 +74,7 @@ export function UserEditForm({
         <input className={controlClass} required {...form.register("name")} />
       </Field>
       <Field label="Phone">
-        <input className={controlClass} type="tel" autoComplete="off" {...form.register("phone")} />
+        <input className={controlClass} {...mobileInputProps} autoComplete="off" {...form.register("phone", mobileValidation)} />
       </Field>
       <Field label="Account type" required>
         <select className={controlClass} required {...form.register("roleCode")}>

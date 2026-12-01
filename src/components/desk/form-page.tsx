@@ -19,7 +19,11 @@ export function DeskFormPage({
   wide?: boolean;
 }) {
   return (
-    <div className={`mx-auto space-y-6 px-1 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>
+    <div
+      className={`mx-auto w-full space-y-6 px-1 ${
+        wide ? "max-w-[min(100%,1680px)]" : "max-w-[min(100%,1600px)]"
+      }`}
+    >
       <Link
         href={backHref}
         className="inline-flex items-center gap-2 text-sm font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
@@ -32,7 +36,7 @@ export function DeskFormPage({
         {detail ? <p className="mt-1 text-sm text-[var(--ink-muted)]">{detail}</p> : null}
       </div>
       {boxed ? (
-        <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">{children}</div>
+        <div className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-6">{children}</div>
       ) : (
         children
       )}

@@ -10,7 +10,7 @@ import {
   type UseFormRegisterReturn,
 } from "react-hook-form";
 import { FormFeedback } from "@/components/form-feedback";
-import { Button, Field, controlClass } from "@/components/form-controls";
+import { Button, Field, controlClass, emailInputProps, emailValidation, mobileInputProps, mobileValidation } from "@/components/form-controls";
 import { usePost } from "@/components/use-post";
 import { toast } from "@/components/toast";
 import { useConfirmModal } from "@/components/confirmation-modal";
@@ -125,10 +125,10 @@ export function SupplierForm() {
         <input className={controlClass} {...form.register("contact")} />
       </Field>
       <Field label="Phone">
-        <input className={controlClass} {...form.register("phone")} />
+        <input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} />
       </Field>
       <Field label="Email">
-        <input className={controlClass} {...form.register("email")} />
+        <input className={controlClass} {...emailInputProps} {...form.register("email", emailValidation)} />
       </Field>
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
@@ -1450,7 +1450,7 @@ export function EmployeeForm({
         />
       </Field>
       <Field label="Phone">
-        <input className={controlClass} {...form.register("phone")} />
+        <input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} />
       </Field>
       <Field label="Employment type">
         <select className={controlClass} {...form.register("employmentType")}>
@@ -1478,7 +1478,8 @@ export function EmployeeForm({
             <input
               className={controlClass}
               placeholder="Optional. Blank uses the employee ID"
-              {...form.register("email")}
+              {...emailInputProps}
+              {...form.register("email", emailValidation)}
             />
           </Field>
           <PasswordField
@@ -1590,7 +1591,7 @@ export function SalesOrderForm({
             <input className={controlClass} required {...form.register("customerName")} />
           </Field>
           <Field label="New customer phone">
-            <input className={controlClass} {...form.register("customerPhone")} />
+            <input className={controlClass} {...mobileInputProps} {...form.register("customerPhone", mobileValidation)} />
           </Field>
         </>
       ) : null}

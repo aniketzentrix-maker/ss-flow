@@ -93,3 +93,36 @@ export function Field({
 
 export const controlClass =
   "h-11 w-full rounded-[10px] border border-border bg-card px-3 text-foreground outline-none transition focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/25";
+
+const MOBILE_NUMBER_PATTERN = /^[6-9]\d{9}$/;
+
+function keepMobileDigits(event: React.FormEvent<HTMLInputElement>) {
+  const input = event.currentTarget;
+  const digits = input.value.replace(/\D/g, "").slice(0, 10);
+  const nextValue = digits && !/^[6-9]/.test(digits) ? "" : digits;
+  if (input.value !== nextValue) input.value = nextValue;
+}
+
+export const mobileInputProps = {
+  type: "tel" as const,
+  inputMode: "numeric" as const,
+  maxLength: 10,
+  pattern: "[6-9][0-9]{9}",
+  onInput: keepMobileDigits,
+};
+
+export const mobileValidation = {
+  validate: (value: string) =>
+    !value || MOBILE_NUMBER_PATTERN.test(value) || "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
+};
+
+export const emailInputProps = {
+  type: "email" as const,
+  inputMode: "email" as const,
+  pattern: "[^\\s@]+@[^\\s@]+",
+};
+
+export const emailValidation = {
+  validate: (value: string) =>
+    !value || /^[^\s@]+@[^\s@]+$/.test(value) || "Enter a valid email address containing @.",
+};

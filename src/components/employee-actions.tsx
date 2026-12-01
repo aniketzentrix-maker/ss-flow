@@ -11,7 +11,7 @@ import {
   type DesignationOption,
 } from "@/components/employee-rbac-fields";
 import { FormFeedback } from "@/components/form-feedback";
-import { Button, Field, controlClass } from "@/components/ui";
+import { Button, Field, controlClass, emailInputProps, emailValidation } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { useConfirmModal } from "@/components/confirmation-modal";
 
@@ -143,7 +143,7 @@ export function EditEmployeeForm({
       {hasLogin ? (
         <>
           <Field label="Login email">
-            <input className={controlClass} placeholder="Blank keeps the current login" {...form.register("email")} />
+            <input className={controlClass} {...emailInputProps} placeholder="Blank keeps the current login" {...form.register("email", emailValidation)} />
           </Field>
           <Field label="New password">
             <div className="flex gap-2">

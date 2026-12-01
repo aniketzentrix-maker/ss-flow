@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { FormFeedback } from "@/components/form-feedback";
-import { Button, Field, controlClass } from "@/components/ui";
+import { Button, Field, controlClass, mobileInputProps, mobileValidation } from "@/components/ui";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
 import { usePost } from "@/components/use-post";
 import {
@@ -1046,7 +1046,7 @@ export function CustomerForm() {
     >
       <Field label="Code" required><input className={controlClass} required {...form.register("code")} /></Field>
       <Field label="Name" required><input className={controlClass} required {...form.register("name")} /></Field>
-      <Field label="Phone"><input className={controlClass} {...form.register("phone")} /></Field>
+      <Field label="Phone"><input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} /></Field>
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button pending={pending}>Create customer</Button>

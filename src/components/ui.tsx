@@ -1,7 +1,15 @@
 import Link from "next/link";
 import { SimpleTableBody } from "@/components/simple-table-body";
 
-export { Button, Field, controlClass } from "@/components/form-controls";
+export {
+  Button,
+  Field,
+  controlClass,
+  emailInputProps,
+  emailValidation,
+  mobileInputProps,
+  mobileValidation,
+} from "@/components/form-controls";
 
 export function PageHeader({
   title,
