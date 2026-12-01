@@ -21,6 +21,20 @@ function stableStringify(value: unknown): string {
   return `{${entries.map(([key, val]) => `${JSON.stringify(key)}:${stableStringify(val)}`).join(",")}}`;
 }
 
+// The API stores contentHash as an identifier, not as the form contents.
+// Hashing keeps large/Unicode-rich drafts well below the database/API limit.
+function contentHash(value: unknown): string {
+  const input = stableStringify(value);
+  let first = 2166136261;
+  let second = 16777619;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    first = Math.imul(first ^ code, 16777619);
+    second = Math.imul(second ^ (code + index), 2246822519);
+  }
+  return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
+}
+
 function localKey(userHint: string) {
   return `ssflow:lead-draft:${userHint || "session"}`;
 }
@@ -88,7 +102,7 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
   const saveNow = useCallback(
     async (values: T, opts?: { forceMeaningful?: boolean; beacon?: boolean }) => {
       if (!enabled) return null;
-      const hash = stableStringify(values);
+      const hash = contentHash(values);
       const meaningfulChange =
         opts?.forceMeaningful === true || hash !== lastSyncedHashRef.current;
       // Skip no-op network saves unless forced (still keep local copy).
@@ -173,7 +187,7 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
   useEffect(() => {
     if (!enabled) return;
     const subscription = watch((values) => {
-      const hash = stableStringify(values);
+      const hash = contentHash(values);
       if (hash === lastHashRef.current) return;
       lastHashRef.current = hash;
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -246,7 +260,7 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
     clearLocal,
     readLocal,
     markSyncedHash: (values: T) => {
-      lastSyncedHashRef.current = stableStringify(values);
+      lastSyncedHashRef.current = contentHash(values);
       lastHashRef.current = lastSyncedHashRef.current;
     },
   };
