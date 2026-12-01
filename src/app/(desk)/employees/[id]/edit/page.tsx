@@ -17,7 +17,7 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
   ]);
   if (!employee) notFound();
   const email = employee.user?.email || employee.email || "";
-  const phone = employee.phone || employee.user?.phone || "";
+  const phone = employee.phone?.trim() || employee.user?.phone?.trim() || "";
   const reportCandidates = coworkers
     .filter((row) => row.id !== employee.id && row.active)
     .map((row) => ({

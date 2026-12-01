@@ -2544,7 +2544,12 @@ export async function updateEmployee(
       if (!nextEmail || !nextEmail.includes("@")) {
         throw new AppError(400, "VALIDATION", "Email is required.");
       }
-      const nextPhone = input.phone?.trim() || null;
+      // Only change phone when the client explicitly sent the field. Omitting it
+      // (access-only saves, partial updates) must not wipe the stored number.
+      const phoneProvided = Object.prototype.hasOwnProperty.call(input, "phone");
+      const nextPhone = phoneProvided
+        ? input.phone?.trim() || null
+        : employee.phone?.trim() || employee.user?.phone?.trim() || null;
       // Employee ID is permanent — never overwrite from the client.
       const code = employee.code;
       const designationFields = await resolveDesignationForUser(

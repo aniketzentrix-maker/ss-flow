@@ -9,19 +9,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const session = await requirePermission("employee.manage");
     const { id } = await context.params;
     const body = await readJson(request, updateEmployeeSchema);
-    return jsonData(
-      await updateEmployee(
-        session,
-        id,
-        {
-          ...body,
-          shiftId: body.shiftId || undefined,
-          password: body.password || undefined,
-          permissionCodes: body.permissionCodes,
-        },
-        idempotencyKey(request),
-      ),
-    );
+    const patch: Parameters<typeof updateEmployee>[2] = {
+      ...body,
+      shiftId: body.shiftId || undefined,
+      password: body.password || undefined,
+      permissionCodes: body.permissionCodes,
+    };
+    if (Object.prototype.hasOwnProperty.call(body, "phone")) {
+      patch.phone = body.phone?.trim() || "";
+    } else {
+      delete patch.phone;
+    }
+    return jsonData(await updateEmployee(session, id, patch, idempotencyKey(request)));
   } catch (error) {
     return jsonError(error);
   }

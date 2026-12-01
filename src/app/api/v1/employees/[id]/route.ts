@@ -9,26 +9,25 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const session = await requirePermission("employee.manage");
     const { id } = await context.params;
     const body = await readJson(request, updateEmployeeSchema);
-    return jsonData(
-      await updateEmployee(
-        session,
-        id,
-        {
-          ...body,
-          shiftId: body.shiftId || undefined,
-          departmentId: body.departmentId || undefined,
-          designationId: body.designationId || undefined,
-          designation: body.designation || undefined,
-          email: body.email || undefined,
-          phone: body.phone || undefined,
-          password: body.password || undefined,
-          roleIds: body.roleIds,
-          permissionCodes: body.permissionCodes,
-          reportIds: body.reportIds,
-        },
-        idempotencyKey(request),
-      ),
-    );
+    const patch: Parameters<typeof updateEmployee>[2] = {
+      ...body,
+      shiftId: body.shiftId || undefined,
+      departmentId: body.departmentId || undefined,
+      designationId: body.designationId || undefined,
+      designation: body.designation || undefined,
+      email: body.email || undefined,
+      password: body.password || undefined,
+      roleIds: body.roleIds,
+      permissionCodes: body.permissionCodes,
+      reportIds: body.reportIds,
+    };
+    // Preserve stored phone when the client omitted the field (partial updates).
+    if (Object.prototype.hasOwnProperty.call(body, "phone")) {
+      patch.phone = body.phone?.trim() || "";
+    } else {
+      delete patch.phone;
+    }
+    return jsonData(await updateEmployee(session, id, patch, idempotencyKey(request)));
   } catch (error) {
     return jsonError(error);
   }

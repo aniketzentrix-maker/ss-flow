@@ -102,7 +102,8 @@ export function EditEmployeeForm({
           {
             name: values.name.trim(),
             code: employee.code,
-            phone: values.phone?.trim() || undefined,
+            // Always send phone explicitly so it persists (empty string clears).
+            phone: values.phone?.trim() ?? "",
             email: values.email?.trim() || undefined,
             designation: values.newDesignation?.trim() || undefined,
             skill: values.skill || undefined,
@@ -138,7 +139,8 @@ export function EditEmployeeForm({
         <input
           className={controlClass}
           type="tel"
-          autoComplete="tel"
+          autoComplete="off"
+          inputMode="tel"
           placeholder="e.g. 9876543210"
           {...form.register("phone")}
         />
