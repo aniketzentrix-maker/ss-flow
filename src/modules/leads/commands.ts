@@ -45,6 +45,7 @@ import { normalizeLeadPriority } from "@/modules/leads/status";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { hashPassword } from "@/lib/auth/password";
 import { validateProductUom } from "@/modules/uom/service";
+import { draftPublishClearFields } from "@/modules/leads/draft-commands";
 
 type Tx = Prisma.TransactionClient;
 
@@ -424,6 +425,8 @@ export async function createLeadManual(
     gstin?: string;
     orderType?: string;
     items: LeadItemInput[];
+    /** Promote an autosaved DRAFT lead instead of creating a second record. */
+    draftId?: string;
   },
   key: string | null,
 ) {
@@ -453,6 +456,30 @@ export async function createLeadManual(
       if (!isValidGstin(input.gstin)) {
         throw new AppError(400, "VALIDATION", "Enter a valid 15-character GSTIN.");
       }
+
+      let draft:
+        | {
+            id: string;
+            leadNumber: string;
+            createdById: string | null;
+          }
+        | null = null;
+      if (input.draftId) {
+        draft = await tx.lead.findFirst({
+          where: {
+            id: input.draftId,
+            plantId,
+            deletedAt: null,
+            status: "DRAFT",
+          },
+          select: { id: true, leadNumber: true, createdById: true },
+        });
+        if (!draft) throw new AppError(404, "NOT_FOUND", "Draft lead not found.");
+        if (draft.createdById !== session.userId) {
+          throw new AppError(403, "FORBIDDEN", "You can only submit your own draft leads.");
+        }
+      }
+
       // Same customer may have many leads / sales orders — no duplicate soft-block on create.
       const customerName = input.contactPerson?.trim() || input.customerName.trim();
       const customerId = await resolveOrCreateCustomerForLead(
@@ -481,63 +508,93 @@ export async function createLeadManual(
       const promisedDeliveryDate =
         input.promisedDeliveryDate?.trim() || itemPromisedDates[0] || undefined;
       const priority = normalizeLeadPriority(input.priority);
-      const leadNumber = await nextNumber(tx, plantId, "LD");
-      const id = uuidv7();
-      await tx.lead.create({
-        data: {
-          id,
-          plantId,
-          leadNumber,
-          customerName,
-          email: input.email?.trim() || null,
-          ...leadIdentityPatch({
-            phone: input.phone,
-            email: input.email,
-            gstin: input.gstin,
-          }),
-          companyName: input.companyName?.trim() || null,
-          customerId,
-          source: input.source,
-          orderType: normalizeLeadOrderType(input.orderType),
-          status: "NEW",
-          priority,
-          assigneeId: input.assigneeId ?? null,
-          nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
-          notes: input.notes ?? null,
-          queryDate: input.queryDate ? new Date(input.queryDate) : null,
-          queryTime: (() => {
-            if (!input.queryTime) return null;
-            const parsed = new Date(
-              input.queryTime.includes("T") ? input.queryTime : `${input.queryDate ?? ""}T${input.queryTime}`,
-            );
-            return Number.isNaN(parsed.getTime()) ? null : parsed;
-          })(),
-          contactPerson: input.contactPerson?.trim() || null,
-          contactDesignation: input.contactDesignation?.trim() || null,
-          address: input.address?.trim() || null,
-          attendedById: input.attendedById ?? null,
-          officeRemarks: input.officeRemarks ?? null,
-          requiredDeliveryDate: requiredDeliveryDate ? new Date(requiredDeliveryDate) : null,
-          promisedDeliveryDate: promisedDeliveryDate ? new Date(promisedDeliveryDate) : null,
-          result: input.result ?? "PENDING",
-          resultReason: input.resultReason?.trim() || null,
-          createdById: session.userId,
-          lastActivityAt: new Date(),
-        },
-      });
-      await createLeadItems(tx, id, plantId, input.items);
-      // Lead row already has status/lastActivityAt/nextFollowUpAt from create.
-      await recordLeadStatus(tx, id, session.userId, null, "NEW", "Lead created", {
-        skipLeadUpdate: true,
-      });
-      await addLeadActivity(tx, {
-        leadId: id,
-        userId: session.userId,
-        activityType: "created",
-        description: `Lead created (${input.source}).`,
+      const now = new Date();
+      const headerData = {
+        customerName,
+        email: input.email?.trim() || null,
+        ...leadIdentityPatch({
+          phone: input.phone,
+          email: input.email,
+          gstin: input.gstin,
+        }),
+        companyName: input.companyName?.trim() || null,
+        customerId,
+        source: input.source,
+        orderType: normalizeLeadOrderType(input.orderType),
+        status: "NEW" as const,
+        priority,
+        assigneeId: input.assigneeId ?? null,
         nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
-        skipLeadUpdate: true,
-      });
+        notes: input.notes ?? null,
+        queryDate: input.queryDate ? new Date(input.queryDate) : null,
+        queryTime: (() => {
+          if (!input.queryTime) return null;
+          const parsed = new Date(
+            input.queryTime.includes("T") ? input.queryTime : `${input.queryDate ?? ""}T${input.queryTime}`,
+          );
+          return Number.isNaN(parsed.getTime()) ? null : parsed;
+        })(),
+        contactPerson: input.contactPerson?.trim() || null,
+        contactDesignation: input.contactDesignation?.trim() || null,
+        address: input.address?.trim() || null,
+        attendedById: input.attendedById ?? null,
+        officeRemarks: input.officeRemarks ?? null,
+        requiredDeliveryDate: requiredDeliveryDate ? new Date(requiredDeliveryDate) : null,
+        promisedDeliveryDate: promisedDeliveryDate ? new Date(promisedDeliveryDate) : null,
+        result: input.result ?? "PENDING",
+        resultReason: input.resultReason?.trim() || null,
+        lastActivityAt: now,
+        ...draftPublishClearFields(),
+      };
+
+      let id: string;
+      let leadNumber: string;
+      if (draft) {
+        id = draft.id;
+        leadNumber = draft.leadNumber;
+        await tx.leadItem.deleteMany({ where: { leadId: id } });
+        await tx.lead.update({
+          where: { id },
+          data: headerData,
+        });
+        await createLeadItems(tx, id, plantId, input.items);
+        await recordLeadStatus(tx, id, session.userId, "DRAFT", "NEW", "Draft submitted as new lead", {
+          skipLeadUpdate: true,
+        });
+        await addLeadActivity(tx, {
+          leadId: id,
+          userId: session.userId,
+          activityType: "created",
+          description: `Draft promoted to new lead (${input.source}).`,
+          nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
+          skipLeadUpdate: true,
+        });
+      } else {
+        leadNumber = await nextNumber(tx, plantId, "LD");
+        id = uuidv7();
+        await tx.lead.create({
+          data: {
+            id,
+            plantId,
+            leadNumber,
+            createdById: session.userId,
+            ...headerData,
+          },
+        });
+        await createLeadItems(tx, id, plantId, input.items);
+        // Lead row already has status/lastActivityAt/nextFollowUpAt from create.
+        await recordLeadStatus(tx, id, session.userId, null, "NEW", "Lead created", {
+          skipLeadUpdate: true,
+        });
+        await addLeadActivity(tx, {
+          leadId: id,
+          userId: session.userId,
+          activityType: "created",
+          description: `Lead created (${input.source}).`,
+          nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
+          skipLeadUpdate: true,
+        });
+      }
       await notifyAssignee(tx, plantId, input.assigneeId ?? null, id, leadNumber);
       await audit(tx, { userId: session.userId, action: "lead.create", resource: "lead", resourceId: id });
       return { id, leadNumber };

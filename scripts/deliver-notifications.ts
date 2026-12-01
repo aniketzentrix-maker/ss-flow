@@ -1,5 +1,11 @@
 import { deliverPendingCustomerEmails } from "../src/modules/leads/deliver-customer-email";
 
-const result = await deliverPendingCustomerEmails(100);
-console.log("Deliver notifications:", result);
-process.exit(0);
+async function main() {
+  const result = await deliverPendingCustomerEmails(100);
+  console.log("Deliver notifications:", result);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

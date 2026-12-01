@@ -1539,6 +1539,18 @@ model Lead {
   promisedDeliveryDate DateTime? @map("promised_delivery_date") @db.Date
   result            String    @default("PENDING")
   resultReason      String?   @map("result_reason")
+  /** Full create-form snapshot for draft resume (JSON). */
+  draftFormSnapshot Json?     @map("draft_form_snapshot")
+  /** Last successful autosave of a draft lead. */
+  draftAutosavedAt  DateTime? @map("draft_autosaved_at") @db.Timestamptz(6)
+  /** Last meaningful user edit (not an unchanged autosave). */
+  lastMeaningfulActivityAt DateTime? @map("last_meaningful_activity_at") @db.Timestamptz(6)
+  draftReminderCount Int      @default(0) @map("draft_reminder_count")
+  draftReminder1At  DateTime? @map("draft_reminder_1_at") @db.Timestamptz(6)
+  draftReminder2At  DateTime? @map("draft_reminder_2_at") @db.Timestamptz(6)
+  draftEscalatedAt  DateTime? @map("draft_escalated_at") @db.Timestamptz(6)
+  draftEscalatedToUserId String? @map("draft_escalated_to_user_id") @db.Uuid
+  draftEscalatedToEmployeeId String? @map("draft_escalated_to_employee_id") @db.Uuid
   plant             Plant     @relation(fields: [plantId], references: [id])
   customer          Customer? @relation(fields: [customerId], references: [id])
   assignee          Employee? @relation("LeadAssignee", fields: [assigneeId], references: [id])
@@ -1561,6 +1573,8 @@ model Lead {
   @@index([plantId, queryDate])
   @@index([plantId, attendedById])
   @@index([deletedAt])
+  @@index([status, lastMeaningfulActivityAt])
+  @@index([status, createdById, deletedAt])
   @@map("leads")
 }
 

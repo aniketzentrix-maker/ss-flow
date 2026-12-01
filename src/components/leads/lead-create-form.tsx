@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Upload, X, FileText, Loader2 } from "lucide-react";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
 import { CustomerPastOrders } from "@/components/leads/customer-past-orders";
 import { CustomerSearchSelect } from "@/components/leads/customer-search-select";
+import {
+  LeadDraftRecoveryBanner,
+  type LeadDraftSummary,
+} from "@/components/leads/lead-draft-recovery-banner";
+import {
+  draftSaveStatusLabel,
+  useLeadDraftAutosave,
+} from "@/components/leads/use-lead-draft-autosave";
 import { RequiredAsterisk } from "@/components/required-asterisk";
 import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
 import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
@@ -194,6 +202,27 @@ function emptyItem(uom: string): LeadItemValues {
     pricingBasis: "",
     requiredDeliveryDate: "",
     promisedDeliveryDate: "",
+  };
+}
+
+function normalizeDraftSnapshot(
+  snapshot: Partial<FormValues> | null | undefined,
+  defaultUom: string,
+): Partial<FormValues> {
+  if (!snapshot || typeof snapshot !== "object") return {};
+  const items = Array.isArray(snapshot.items)
+    ? snapshot.items.map((line) => ({
+        ...emptyItem(defaultUom),
+        ...(line && typeof line === "object" ? line : {}),
+        specifications:
+          line && typeof line === "object" && line.specifications && typeof line.specifications === "object"
+            ? (line.specifications as Record<string, string>)
+            : {},
+      }))
+    : undefined;
+  return {
+    ...snapshot,
+    ...(items?.length ? { items } : {}),
   };
 }
 
@@ -1858,6 +1887,11 @@ export function LeadCreateForm({
   categories,
   uoms,
   canManageProducts,
+  initialDraftId,
+  initialDraftSnapshot,
+  initialDraftLeadNumber,
+  myDrafts = [],
+  autosaveUserHint = "session",
 }: {
   customers: LeadFormCustomer[];
   employees: { id: string; name: string }[];
@@ -1866,16 +1900,26 @@ export function LeadCreateForm({
   categories: { id: string; name: string; code: string }[];
   uoms: { id: string; symbol: string }[];
   canManageProducts: boolean;
+  initialDraftId?: string;
+  initialDraftSnapshot?: Partial<FormValues> | null;
+  initialDraftLeadNumber?: string;
+  myDrafts?: LeadDraftSummary[];
+  autosaveUserHint?: string;
 }) {
   const { error, success, pending } = usePost();
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
   const [products, setProducts] = useState(initialProducts);
+  const [draftList, setDraftList] = useState(myDrafts);
   const router = useRouter();
 
   useEffect(() => {
     setProducts(initialProducts);
   }, [initialProducts]);
+
+  useEffect(() => {
+    setDraftList(myDrafts);
+  }, [myDrafts]);
 
   function handleCatalogVariantApplied(
     productId: string,
@@ -1917,6 +1961,7 @@ export function LeadCreateForm({
       result: "PENDING",
       resultReason: "",
       officeRemarks: "",
+      ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
     },
   });
   const { fields, append, remove } = useFieldArray({
@@ -1927,6 +1972,78 @@ export function LeadCreateForm({
   const priority = useWatch({ control: form.control, name: "priority" });
   const selectedCustomerId = useWatch({ control: form.control, name: "customerId" });
   const selectedCustomer = customers.find((row) => row.id === selectedCustomerId) ?? null;
+
+  const buildDraftPayload = useCallback(
+    (
+      values: FormValues,
+      meta: { draftId: string | null; contentHash: string; meaningfulChange: boolean },
+    ) => ({
+      draftId: meta.draftId || undefined,
+      contentHash: meta.contentHash,
+      meaningfulChange: meta.meaningfulChange,
+      formSnapshot: values,
+      queryDate: values.queryDate || undefined,
+      queryTime: values.queryTime || undefined,
+      contactPerson: values.contactPerson || undefined,
+      contactDesignation: values.contactDesignation || undefined,
+      customerName: values.contactPerson || values.companyName || undefined,
+      phone: values.phone || undefined,
+      email: values.email || undefined,
+      address: values.address || undefined,
+      companyName: values.companyName || undefined,
+      gstin: values.gstin || undefined,
+      customerId: values.customerId || undefined,
+      source: values.source,
+      priority: values.priority,
+      assigneeId: values.assigneeId || undefined,
+      notes: values.notes || undefined,
+      attendedById: values.attendedById || undefined,
+      result: values.result,
+      resultReason: values.resultReason || undefined,
+      officeRemarks: values.officeRemarks || undefined,
+    }),
+    [],
+  );
+
+  const draftAutosave = useLeadDraftAutosave<FormValues>({
+    watch: form.watch,
+    enabled: !submitting,
+    initialDraftId,
+    userHint: autosaveUserHint,
+    buildPayload: buildDraftPayload,
+  });
+
+  useEffect(() => {
+    if (initialDraftLeadNumber) draftAutosave.setLeadNumber(initialDraftLeadNumber);
+    if (initialDraftSnapshot) {
+      draftAutosave.markSyncedHash(form.getValues());
+    }
+    // Run once on mount for resumed drafts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function discardDraft(id: string) {
+    try {
+      const response = await fetch(`/api/v1/leads/drafts/${id}`, {
+        method: "DELETE",
+        headers: { "idempotency-key": crypto.randomUUID() },
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        toast.error(json?.error?.message ?? "Could not discard draft.");
+        return;
+      }
+      setDraftList((rows) => rows.filter((row) => row.id !== id));
+      if (draftAutosave.draftId === id) {
+        draftAutosave.setDraftId(null);
+        draftAutosave.clearLocal();
+      }
+      toast.success("Draft discarded.");
+      router.refresh();
+    } catch {
+      toast.error("Could not discard draft.");
+    }
+  }
 
   function applyCustomerSelection(customerId: string) {
     form.setValue("customerId", customerId);
@@ -2102,6 +2219,7 @@ export function LeadCreateForm({
           result: values.result,
           resultReason: values.resultReason || undefined,
           officeRemarks: values.officeRemarks || undefined,
+          draftId: draftAutosave.draftId || undefined,
           items:
             filledItems.length > 0
               ? filledItems
@@ -2116,19 +2234,25 @@ export function LeadCreateForm({
 
     setSubmitting(true);
     try {
+      // Flush latest draft before publish so recovery stays current if submit fails mid-way.
+      await draftAutosave.saveNow(values, { forceMeaningful: true });
       const response = await fetch("/api/v1/leads", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "idempotency-key": idempotencyKeyRef.current,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          draftId: draftAutosave.draftId || payload.draftId || undefined,
+        }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) {
         toast.error(json?.error?.message ?? "Could not create lead.");
         return;
       }
+      draftAutosave.clearLocal();
       const createdId = String(json?.data?.id ?? "");
       const leadNumber = String(json?.data?.leadNumber ?? "");
       const createKey = idempotencyKeyRef.current;
@@ -2178,6 +2302,8 @@ export function LeadCreateForm({
     }
   }
 
+  const saveLabel = draftSaveStatusLabel(draftAutosave.status, draftAutosave.lastSavedAt);
+
   return (
     <form
       className="space-y-5"
@@ -2185,6 +2311,40 @@ export function LeadCreateForm({
         void submitLead(values, values.result === "SUCCESS" ? "sales_order" : "none"),
       )}
     >
+      {!initialDraftId ? (
+        <LeadDraftRecoveryBanner drafts={draftList} onDiscard={(id) => void discardDraft(id)} />
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <p>
+          {draftAutosave.leadNumber
+            ? `Draft ${draftAutosave.leadNumber} autosaves as you type.`
+            : "This form autosaves as a draft so you can recover after a crash or power cut."}
+        </p>
+        <div className="flex items-center gap-2">
+          {saveLabel ? (
+            <span
+              className={
+                draftAutosave.status === "error"
+                  ? "font-medium text-danger"
+                  : draftAutosave.status === "offline"
+                    ? "font-medium text-warning"
+                    : "font-medium text-muted"
+              }
+            >
+              {saveLabel}
+            </span>
+          ) : null}
+          {draftAutosave.status === "error" ? (
+            <button
+              type="button"
+              className="underline"
+              onClick={() => void draftAutosave.saveNow(form.getValues(), { forceMeaningful: true })}
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
+      </div>
       <SectionCard
         step={1}
         title="Query & customer information"

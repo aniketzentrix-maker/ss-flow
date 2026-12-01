@@ -67,6 +67,7 @@ export function leadPriorityLabel(priority: string) {
 export { LEAD_ORDER_TYPES, type LeadOrderType, isCustomLeadOrder, leadOrderTypeLabel, normalizeLeadOrderType } from "@/modules/leads/order-type";
 
 export const LEAD_STATUSES = [
+  "DRAFT",
   "NEW",
   "CONTACTED",
   "FOLLOW_UP",
@@ -87,6 +88,7 @@ export const DEPRECATED_MANUAL_LEAD_STATUSES: readonly LeadStatus[] = ["VERIFICA
 
 /** Pipeline order for UI: progress stages first, then hold / closed outcomes. */
 export const LEAD_STATUS_FLOW_ORDER: readonly LeadStatus[] = [
+  "DRAFT",
   "NEW",
   "CONTACTED",
   "FOLLOW_UP",
@@ -109,6 +111,11 @@ export const LEAD_STATUS_META: Record<
   LeadStatus,
   { label: string; description: string; kind: "progress" | "outcome" | "terminal" }
 > = {
+  DRAFT: {
+    label: "Draft",
+    description: "Incomplete lead — autosaved; not yet submitted",
+    kind: "progress",
+  },
   NEW: {
     label: "New enquiry",
     description: "Enquiry received; not yet contacted",
@@ -208,6 +215,7 @@ export function manualLeadStatusOptions(from: string, orderType?: string | null)
       value !== "VERIFIED" &&
       value !== "CONVERTED" &&
       value !== "NEW" &&
+      value !== "DRAFT" &&
       !DEPRECATED_MANUAL_LEAD_STATUSES.includes(value) &&
       canTransitionLead(from, value, ctx),
   );
@@ -216,6 +224,7 @@ export function manualLeadStatusOptions(from: string, orderType?: string | null)
 const TERMINAL: LeadStatus[] = ["CONVERTED", "LOST", "REJECTED"];
 
 const TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
+  DRAFT: ["NEW"],
   NEW: ["CONTACTED", "FOLLOW_UP", "ON_HOLD", "LOST", "REJECTED"],
   CONTACTED: ["FOLLOW_UP", "QUOTATION_SENT", "ON_HOLD", "LOST", "REJECTED"],
   FOLLOW_UP: ["CONTACTED", "QUOTATION_SENT", "ON_HOLD", "LOST", "REJECTED"],

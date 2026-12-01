@@ -1,0 +1,326 @@
+import { Prisma } from "@prisma/client";
+import type { SessionUser } from "@/lib/auth/session";
+import { plantIdsForSession, primaryPlant } from "@/lib/access";
+import { AppError } from "@/lib/errors";
+import { uuidv7 } from "@/lib/ids";
+import { audit, nextNumber, runCommand } from "@/lib/inventory/post";
+import { allow } from "@/modules/shared/allow";
+import { leadIdentityPatch } from "@/modules/leads/duplicates";
+import { normalizeLeadPriority, type LeadSource } from "@/modules/leads/status";
+import { addLeadActivity, recordLeadStatus } from "@/modules/leads/record";
+import { normalizeLeadOrderType } from "@/modules/leads/order-type";
+import { prisma } from "@/db";
+
+type Tx = Prisma.TransactionClient;
+
+export type LeadDraftUpsertInput = {
+  draftId?: string;
+  contentHash?: string;
+  meaningfulChange?: boolean;
+  formSnapshot: Record<string, unknown>;
+  queryDate?: string;
+  queryTime?: string;
+  contactPerson?: string;
+  contactDesignation?: string;
+  customerName?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  companyName?: string;
+  customerId?: string;
+  source?: LeadSource;
+  priority?: string;
+  gstin?: string;
+  assigneeId?: string;
+  notes?: string;
+  attendedById?: string;
+  result?: string;
+  resultReason?: string;
+  officeRemarks?: string;
+  orderType?: string;
+};
+
+function draftDisplayName(input: LeadDraftUpsertInput) {
+  return (
+    input.contactPerson?.trim() ||
+    input.customerName?.trim() ||
+    input.companyName?.trim() ||
+    "Incomplete draft"
+  );
+}
+
+function parseOptionalDate(value?: string | null) {
+  if (!value?.trim()) return null;
+  const parsed = new Date(value.trim());
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function clearReminderState() {
+  return {
+    draftReminderCount: 0,
+    draftReminder1At: null as Date | null,
+    draftReminder2At: null as Date | null,
+    draftEscalatedAt: null as Date | null,
+    draftEscalatedToUserId: null as string | null,
+    draftEscalatedToEmployeeId: null as string | null,
+  };
+}
+
+async function assertDraftOwned(
+  tx: Tx,
+  draftId: string,
+  session: SessionUser,
+  plantIds: string[],
+) {
+  const draft = await tx.lead.findFirst({
+    where: {
+      id: draftId,
+      plantId: { in: plantIds },
+      deletedAt: null,
+      status: "DRAFT",
+    },
+  });
+  if (!draft) throw new AppError(404, "NOT_FOUND", "Draft lead not found.");
+  if (draft.createdById !== session.userId) {
+    throw new AppError(403, "FORBIDDEN", "You can only update your own draft leads.");
+  }
+  return draft;
+}
+
+export async function upsertLeadDraft(
+  session: SessionUser,
+  input: LeadDraftUpsertInput,
+  key: string | null,
+) {
+  allow(session, "lead.manage");
+  const plantId = primaryPlant(session);
+  const plantIds = await plantIdsForSession(session);
+  const now = new Date();
+  const meaningful = input.meaningfulChange !== false;
+
+  return runCommand({
+    userId: session.userId,
+    route: "lead.draft.upsert",
+    key,
+    run: async (tx) => {
+      if (input.assigneeId) {
+        const emp = await tx.employee.findFirst({ where: { id: input.assigneeId, plantId } });
+        if (!emp) throw new AppError(400, "VALIDATION", "Assignee not found.");
+      }
+      if (input.attendedById) {
+        const emp = await tx.employee.findFirst({ where: { id: input.attendedById, plantId } });
+        if (!emp) throw new AppError(400, "VALIDATION", "Attended by employee not found.");
+      }
+
+      const phone = input.phone?.trim() || "pending";
+      const customerName = draftDisplayName(input);
+      const source = (input.source?.trim() || "PHONE") as LeadSource;
+      const priority = normalizeLeadPriority(input.priority);
+      const header = {
+        customerName,
+        email: input.email?.trim() || null,
+        ...leadIdentityPatch({
+          phone,
+          email: input.email,
+          gstin: input.gstin,
+        }),
+        companyName: input.companyName?.trim() || null,
+        customerId: input.customerId || null,
+        source,
+        orderType: normalizeLeadOrderType(input.orderType),
+        priority,
+        assigneeId: input.assigneeId || session.employeeId || null,
+        notes: input.notes?.trim() || null,
+        queryDate: parseOptionalDate(input.queryDate),
+        queryTime: (() => {
+          if (!input.queryTime?.trim()) return null;
+          const raw = input.queryTime.includes("T")
+            ? input.queryTime
+            : `${input.queryDate ?? now.toISOString().slice(0, 10)}T${input.queryTime}`;
+          return parseOptionalDate(raw);
+        })(),
+        contactPerson: input.contactPerson?.trim() || null,
+        contactDesignation: input.contactDesignation?.trim() || null,
+        address: input.address?.trim() || null,
+        attendedById: input.attendedById || null,
+        officeRemarks: input.officeRemarks?.trim() || null,
+        result: input.result || "PENDING",
+        resultReason: input.resultReason?.trim() || null,
+        draftFormSnapshot: input.formSnapshot as Prisma.InputJsonValue,
+        draftAutosavedAt: now,
+      };
+
+      if (input.draftId) {
+        const existing = await assertDraftOwned(tx, input.draftId, session, plantIds);
+        await tx.lead.update({
+          where: { id: existing.id },
+          data: {
+            ...header,
+            lastActivityAt: meaningful ? now : existing.lastActivityAt,
+            ...(meaningful
+              ? {
+                  lastMeaningfulActivityAt: now,
+                  ...clearReminderState(),
+                }
+              : {}),
+          },
+        });
+        return {
+          id: existing.id,
+          leadNumber: existing.leadNumber,
+          created: false,
+          meaningfulChange: meaningful,
+          autosavedAt: now.toISOString(),
+        };
+      }
+
+      const leadNumber = await nextNumber(tx, plantId, "LD");
+      const id = uuidv7();
+      await tx.lead.create({
+        data: {
+          id,
+          plantId,
+          leadNumber,
+          status: "DRAFT",
+          createdById: session.userId,
+          lastActivityAt: now,
+          lastMeaningfulActivityAt: now,
+          ...header,
+          ...clearReminderState(),
+        },
+      });
+      await recordLeadStatus(tx, id, session.userId, null, "DRAFT", "Lead draft autosaved", {
+        skipLeadUpdate: true,
+      });
+      await addLeadActivity(tx, {
+        leadId: id,
+        userId: session.userId,
+        activityType: "draft_created",
+        description: "Incomplete lead autosaved as draft.",
+        skipLeadUpdate: true,
+      });
+      await audit(tx, {
+        userId: session.userId,
+        action: "lead.draft.create",
+        resource: "lead",
+        resourceId: id,
+      });
+      return {
+        id,
+        leadNumber,
+        created: true,
+        meaningfulChange: true,
+        autosavedAt: now.toISOString(),
+      };
+    },
+  });
+}
+
+export async function listMyLeadDrafts(session: SessionUser) {
+  allow(session, "lead.manage");
+  const plantIds = await plantIdsForSession(session);
+  const rows = await prisma.lead.findMany({
+    where: {
+      plantId: { in: plantIds },
+      deletedAt: null,
+      status: "DRAFT",
+      createdById: session.userId,
+    },
+    orderBy: [{ draftAutosavedAt: "desc" }, { updatedAt: "desc" }],
+    select: {
+      id: true,
+      leadNumber: true,
+      customerName: true,
+      companyName: true,
+      phone: true,
+      draftAutosavedAt: true,
+      lastMeaningfulActivityAt: true,
+      draftReminderCount: true,
+      createdAt: true,
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    leadNumber: row.leadNumber,
+    customerName: row.customerName,
+    companyName: row.companyName,
+    phone: row.phone === "pending" ? "" : row.phone,
+    draftAutosavedAt: row.draftAutosavedAt?.toISOString() ?? null,
+    lastMeaningfulActivityAt: row.lastMeaningfulActivityAt?.toISOString() ?? null,
+    draftReminderCount: row.draftReminderCount,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+export async function getLeadDraft(session: SessionUser, draftId: string) {
+  allow(session, "lead.manage");
+  const plantIds = await plantIdsForSession(session);
+  const draft = await prisma.lead.findFirst({
+    where: {
+      id: draftId,
+      plantId: { in: plantIds },
+      deletedAt: null,
+      status: "DRAFT",
+    },
+    select: {
+      id: true,
+      leadNumber: true,
+      createdById: true,
+      draftFormSnapshot: true,
+      draftAutosavedAt: true,
+      lastMeaningfulActivityAt: true,
+      draftReminderCount: true,
+      customerName: true,
+      companyName: true,
+      phone: true,
+    },
+  });
+  if (!draft) throw new AppError(404, "NOT_FOUND", "Draft lead not found.");
+
+  return {
+    id: draft.id,
+    leadNumber: draft.leadNumber,
+    isOwner: draft.createdById === session.userId,
+    formSnapshot: (draft.draftFormSnapshot as Record<string, unknown> | null) ?? {},
+    draftAutosavedAt: draft.draftAutosavedAt?.toISOString() ?? null,
+    lastMeaningfulActivityAt: draft.lastMeaningfulActivityAt?.toISOString() ?? null,
+    draftReminderCount: draft.draftReminderCount,
+    customerName: draft.customerName,
+    companyName: draft.companyName,
+    phone: draft.phone === "pending" ? "" : draft.phone,
+  };
+}
+
+export async function discardLeadDraft(session: SessionUser, draftId: string, key: string | null) {
+  allow(session, "lead.manage");
+  const plantIds = await plantIdsForSession(session);
+  return runCommand({
+    userId: session.userId,
+    route: "lead.draft.discard",
+    key,
+    run: async (tx) => {
+      const draft = await assertDraftOwned(tx, draftId, session, plantIds);
+      await tx.lead.update({
+        where: { id: draft.id },
+        data: { deletedAt: new Date(), draftFormSnapshot: Prisma.DbNull },
+      });
+      await addLeadActivity(tx, {
+        leadId: draft.id,
+        userId: session.userId,
+        activityType: "draft_discarded",
+        description: "Draft lead discarded.",
+      });
+      return { id: draft.id };
+    },
+  });
+}
+
+/** Clear reminder/escalation markers when a draft is published to NEW. */
+export function draftPublishClearFields() {
+  return {
+    draftFormSnapshot: Prisma.DbNull,
+    draftAutosavedAt: null as Date | null,
+    lastMeaningfulActivityAt: null as Date | null,
+    ...clearReminderState(),
+  };
+}

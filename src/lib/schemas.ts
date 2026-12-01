@@ -754,6 +754,7 @@ const gstinSchema = z
     message: "Enter a valid 15-character GSTIN.",
   });
 const leadStatusSchema = z.enum([
+  "DRAFT",
   "NEW",
   "CONTACTED",
   "FOLLOW_UP",
@@ -847,6 +848,36 @@ export const leadCreateSchema = z.object({
   officeRemarks: z.string().max(2000).optional(),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
   items: z.array(leadItemSchema).min(1),
+  /** When submitting from an autosaved draft, promote that draft instead of creating a duplicate. */
+  draftId: optionalUuid,
+});
+
+/** Relaxed payload for lead-create form autosave (partial fields allowed). */
+export const leadDraftUpsertSchema = z.object({
+  draftId: optionalUuid,
+  contentHash: z.string().max(128).optional(),
+  meaningfulChange: z.boolean().optional().default(true),
+  formSnapshot: z.record(z.string(), z.unknown()),
+  queryDate: z.string().optional(),
+  queryTime: z.string().optional(),
+  contactPerson: z.string().max(120).optional().or(z.literal("")),
+  contactDesignation: z.string().max(120).optional().or(z.literal("")),
+  customerName: z.string().max(120).optional().or(z.literal("")),
+  email: z.string().max(200).optional().or(z.literal("")),
+  phone: z.string().max(40).optional().or(z.literal("")),
+  address: z.string().max(500).optional().or(z.literal("")),
+  companyName: z.string().max(120).optional().or(z.literal("")),
+  customerId: optionalUuid,
+  source: leadSourceSchema.optional(),
+  priority: z.enum(["HOT", "WARM", "COLD", "low", "normal", "high", "urgent"]).optional(),
+  gstin: z.string().max(20).optional().or(z.literal("")),
+  assigneeId: optionalUuid,
+  notes: z.string().max(2000).optional().or(z.literal("")),
+  attendedById: optionalUuid,
+  result: z.enum(["PENDING", "SUCCESS", "FAILURE"]).optional(),
+  resultReason: z.string().max(200).optional().or(z.literal("")),
+  officeRemarks: z.string().max(2000).optional().or(z.literal("")),
+  orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
 });
 
 const lostReasonCodeField = z.string().max(40).optional();

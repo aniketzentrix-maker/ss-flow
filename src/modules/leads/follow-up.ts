@@ -13,6 +13,7 @@ export const FOLLOW_UP_REQUIRED_STATUSES: readonly LeadStatus[] = [
 ];
 
 export function isOpenLeadStatus(status: string) {
+  if (status === "DRAFT") return false;
   return !LEAD_TERMINAL_STATUSES.includes(status as (typeof LEAD_TERMINAL_STATUSES)[number]);
 }
 

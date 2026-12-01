@@ -274,7 +274,7 @@ export async function leadDashboardStats(plantIds: string[]) {
         plantId: { in: plantIds },
         deletedAt: null,
         nextFollowUpAt: { lt: new Date() },
-        status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+        status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
       },
     }),
   ]);
@@ -302,25 +302,26 @@ export async function listLeads(filters: LeadListFilters) {
   const where = {
     plantId: { in: filters.plantIds },
     deletedAt: null,
-    ...(filters.status ? { status: filters.status } : {}),
+    // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.
+    ...(filters.status ? { status: filters.status } : { status: { not: "DRAFT" } }),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
     ...(filters.overdueFollowUp
       ? {
           nextFollowUpAt: { lt: new Date() },
-          status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
         }
       : {}),
     ...(filters.unconfirmedPromised
       ? {
           promisedDeliveryDate: null,
           requiredDeliveryDate: { not: null },
-          status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
         }
       : {}),
     ...(filters.stale
       ? {
-          status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
           lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) },
         }
       : {}),

@@ -3,17 +3,45 @@ import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { listEmployees, listLeadFormCustomers, listUoms } from "@/lib/queries";
 import { leadProductCatalog } from "@/modules/leads/queries";
+import { getLeadDraft, listMyLeadDrafts } from "@/modules/leads/draft-commands";
 
-export default async function NewLeadPage() {
+export default async function NewLeadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ draftId?: string }>;
+}) {
   const session = await requirePage("lead.manage");
-  const [customers, employees, catalog, uoms] = await Promise.all([
+  const params = await searchParams;
+  const draftId = params.draftId?.trim() || undefined;
+
+  const [customers, employees, catalog, uoms, myDrafts, resumed] = await Promise.all([
     listLeadFormCustomers(session.plantIds),
     listEmployees(session.plantIds),
     leadProductCatalog(session.plantIds),
     listUoms(session.plantIds),
+    listMyLeadDrafts(session),
+    draftId
+      ? getLeadDraft(session, draftId).catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  const snapshot =
+    resumed?.formSnapshot && typeof resumed.formSnapshot === "object"
+      ? (resumed.formSnapshot as Record<string, unknown>)
+      : null;
+
   return (
-    <DeskFormPage title="New lead" detail="Record a visit, call, or referral enquiry." backHref="/leads" boxed={false} wide>
+    <DeskFormPage
+      title={resumed ? `Resume draft ${resumed.leadNumber}` : "New lead"}
+      detail={
+        resumed
+          ? "Continuing your autosaved incomplete lead."
+          : "Record a visit, call, or referral enquiry."
+      }
+      backHref="/leads"
+      boxed={false}
+      wide
+    >
       <LeadCreateForm
         customers={customers}
         employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))}
@@ -26,6 +54,19 @@ export default async function NewLeadPage() {
         }))}
         uoms={uoms}
         canManageProducts={session.permissions.has("plant.manage")}
+        initialDraftId={resumed?.isOwner ? resumed.id : undefined}
+        initialDraftLeadNumber={resumed?.isOwner ? resumed.leadNumber : undefined}
+        initialDraftSnapshot={
+          resumed?.isOwner && snapshot
+            ? (snapshot as Parameters<typeof LeadCreateForm>[0]["initialDraftSnapshot"])
+            : null
+        }
+        myDrafts={
+          resumed?.isOwner
+            ? myDrafts.filter((row) => row.id !== resumed.id)
+            : myDrafts
+        }
+        autosaveUserHint={session.userId}
       />
     </DeskFormPage>
   );
