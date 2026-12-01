@@ -1445,7 +1445,6 @@ export function LeadCreateForm({
   const [submitting, setSubmitting] = useState(false);
   const [draftRestoredAt, setDraftRestoredAt] = useState<number | null>(null);
   const draftReadyRef = useRef(false);
-  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestFormValuesRef = useRef<FormValues | null>(null);
   const router = useRouter();
   const defaultUom =
@@ -1495,7 +1494,6 @@ export function LeadCreateForm({
 
   useEffect(() => {
     const saveNow = (values: FormValues) => {
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       writeLeadDraft(values);
     };
 
@@ -1503,20 +1501,20 @@ export function LeadCreateForm({
       const nextValues = values as FormValues;
       latestFormValuesRef.current = nextValues;
       if (!draftReadyRef.current) return;
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-      draftSaveTimerRef.current = setTimeout(() => {
-        writeLeadDraft(nextValues);
-        draftSaveTimerRef.current = null;
-      }, 350);
+      writeLeadDraft(nextValues);
     });
 
     const flushDraft = () => {
-      if (latestFormValuesRef.current) saveNow(latestFormValuesRef.current);
+      if (draftReadyRef.current && latestFormValuesRef.current) {
+        saveNow(latestFormValuesRef.current);
+      }
     };
     window.addEventListener("pagehide", flushDraft);
 
     return () => {
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+      if (draftReadyRef.current && latestFormValuesRef.current) {
+        saveNow(latestFormValuesRef.current);
+      }
       window.removeEventListener("pagehide", flushDraft);
       subscription.unsubscribe();
     };
@@ -1553,7 +1551,6 @@ export function LeadCreateForm({
 
   function discardDraft() {
     draftReadyRef.current = false;
-    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
     clearLeadDraft();
     form.reset();
     setDraftRestoredAt(null);
@@ -1679,7 +1676,6 @@ export function LeadCreateForm({
       setDuplicateMatches([]);
       idempotencyKeyRef.current = crypto.randomUUID();
       draftReadyRef.current = false;
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
       clearLeadDraft();
       toast.success("Lead created.");
       router.push("/leads");
