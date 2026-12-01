@@ -36,9 +36,10 @@
   --success-soft: #f0fdf4;
   --success-border: #bbf7d0;
 
-  --warning: #d97706;
-  --warning-soft: #fffbeb;
-  --warning-border: #fde68a;
+  /* Darker warning ink for readable alerts on soft amber backgrounds */
+  --warning: #92400e;
+  --warning-soft: #fff7ed;
+  --warning-border: #f59e0b;
 
   --danger: #dc2626;
   --danger-soft: #fef2f2;
@@ -111,9 +112,9 @@
   --success-soft: #052e16;
   --success-border: #166534;
 
-  --warning: #fbbf24;
-  --warning-soft: #422006;
-  --warning-border: #92400e;
+  --warning: #fcd34d;
+  --warning-soft: #451a03;
+  --warning-border: #f59e0b;
 
   --danger: #f87171;
   --danger-soft: #450a0a;

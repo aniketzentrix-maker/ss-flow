@@ -131,7 +131,7 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "thickness", label: "Thickness", unit: "mm" },
     { key: "diameter", label: "Diameter", unit: "mm" },
     { key: "height", label: "Height", unit: "mm" },
-    { key: "capacityLitres", label: "Capacity", unit: "litres" },
+    { key: "capacityLitres", label: "Capacity", unit: "L" },
     { key: "finish", label: "Finish" },
   ],
   finished_utensils: [
@@ -140,7 +140,7 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "thickness", label: "Thickness", unit: "mm" },
     { key: "diameter", label: "Diameter", unit: "mm" },
     { key: "height", label: "Height", unit: "mm" },
-    { key: "capacityLitres", label: "Capacity", unit: "litres" },
+    { key: "capacityLitres", label: "Capacity", unit: "L" },
     { key: "finish", label: "Finish" },
   ],
   farma: [

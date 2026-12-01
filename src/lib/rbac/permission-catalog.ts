@@ -8,6 +8,7 @@ export type PermissionDef = {
 
 export const PERMISSION_MODULES = [
   "Sales Orders",
+  "Leads",
   "Manufacturing",
   "Purchase Orders",
   "Inventory",
@@ -17,6 +18,16 @@ export const PERMISSION_MODULES = [
   "Reports",
   "Administration",
   "General",
+] as const;
+
+/** Lead create / enquiry / quotation workflow — granted to every staff employee by default. */
+export const LEAD_WORKFLOW_PERMISSIONS = [
+  "lead.view",
+  "lead.manage",
+  "lead.verify",
+  "lead.convert",
+  "quotation.approve",
+  "customer.view",
 ] as const;
 
 export const PERMISSION_CATALOG: PermissionDef[] = [
@@ -54,11 +65,17 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { code: "customer.view", name: "View customers", module: "Customers" },
   { code: "customer.manage", name: "Manage customers", module: "Customers" },
 
-  { code: "lead.view", name: "View leads and enquiries", module: "Sales Orders" },
-  { code: "lead.manage", name: "Create and manage leads", module: "Sales Orders" },
-  { code: "lead.verify", name: "Verify leads", module: "Sales Orders" },
-  { code: "lead.convert", name: "Convert leads to sales orders", module: "Sales Orders" },
-  { code: "quotation.approve", name: "Approve quotation pricing", module: "Sales Orders" },
+  { code: "lead.view", name: "View leads and enquiries", module: "Leads", description: "Open the leads list and lead detail pages." },
+  {
+    code: "lead.manage",
+    name: "Create and manage leads",
+    module: "Leads",
+    description:
+      "Create leads, edit drafts, assign, update status, send quotations, and add product specification values (grade, thickness, finish, etc.) while quoting.",
+  },
+  { code: "lead.verify", name: "Verify leads", module: "Leads", description: "Mark leads as verified / qualified." },
+  { code: "lead.convert", name: "Convert leads to sales orders", module: "Leads", description: "Convert a qualified lead into a sales order." },
+  { code: "quotation.approve", name: "Approve quotation pricing", module: "Leads", description: "Approve customer offer rates before a quotation is marked sent." },
 
   { code: "employee.view", name: "View employees", module: "Employees" },
   { code: "employee.manage", name: "Manage employees", module: "Employees" },
@@ -136,6 +153,7 @@ export const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
     "dashboard.view",
     "job.execute",
     "material.request",
+    ...LEAD_WORKFLOW_PERMISSIONS,
   ],
   customer: ["dashboard.view", "sales.view", "report.view", "customer.view"],
   supplier: ["dashboard.view", "inventory.view", "purchase.view", "purchase.manage", "report.view", "supplier.view"],
@@ -148,10 +166,7 @@ export const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
     "sales.cancel",
     "report.view",
     "customer.view",
-    "lead.view",
-    "lead.manage",
-    "lead.verify",
-    "lead.convert",
+    ...LEAD_WORKFLOW_PERMISSIONS,
   ],
   purchase: [
     "dashboard.view",
@@ -176,8 +191,15 @@ export const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
     "report.view",
     "material.request.review",
     "machine.manage",
+    ...LEAD_WORKFLOW_PERMISSIONS,
   ],
-  operator: ["dashboard.view", "job.execute", "inventory.view", "material.request"],
+  operator: [
+    "dashboard.view",
+    "job.execute",
+    "inventory.view",
+    "material.request",
+    ...LEAD_WORKFLOW_PERMISSIONS,
+  ],
   qc: ["dashboard.view", "inventory.view", "qc.decide", "report.view"],
 };
 

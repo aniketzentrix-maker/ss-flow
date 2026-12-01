@@ -29,16 +29,16 @@ export function UserEditForm({
   email,
   defaultValues,
   options,
-  initialPlantIds,
+  employeeCodeLocked = false,
 }: {
   userId: string;
   email: string;
   defaultValues: FormValues;
   options: UserFormOptions;
-  initialPlantIds: string[];
+  /** Existing employee ID must never change on edit. */
+  employeeCodeLocked?: boolean;
 }) {
   const { post, error, success, pending } = usePost();
-  const [plantIds, setPlantIds] = useState(initialPlantIds);
   const form = useForm<FormValues>({ defaultValues });
   const [visible, setVisible] = useState(false);
   const roleCode = useWatch({ control: form.control, name: "roleCode" });
@@ -51,13 +51,13 @@ export function UserEditForm({
           `/api/v1/users/${userId}`,
           {
             ...values,
-            plantIds: values.roleCode === "employee" ? plantIds : undefined,
             password: values.password || undefined,
-            designationId: values.designationId || undefined,
+            designationId: undefined,
             departmentId: values.departmentId || undefined,
             shiftId: values.shiftId || undefined,
-            newDesignation: values.newDesignation || undefined,
-            employeeCode: values.employeeCode || undefined,
+            newDesignation: values.newDesignation?.trim() || undefined,
+            // Never send a changed employee code when locked; server also preserves it.
+            employeeCode: employeeCodeLocked ? undefined : values.employeeCode || undefined,
             addressLine: values.roleCode === "supplier" ? values.addressLine || undefined : undefined,
           },
           {
@@ -67,7 +67,7 @@ export function UserEditForm({
         ),
       )}
     >
-      <Field label="Email">
+      <Field label="Email" required>
         <input className={controlClass} value={email} readOnly disabled />
       </Field>
       <Field label="Name" required>
@@ -105,8 +105,8 @@ export function UserEditForm({
         control={form.control}
         register={form.register}
         options={options}
-        plantIds={plantIds}
-        onPlantIdsChange={setPlantIds}
+        employeeCodeReadOnly={employeeCodeLocked}
+        employeeCodeValue={defaultValues.employeeCode}
       />
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />

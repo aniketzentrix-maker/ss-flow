@@ -1,13 +1,14 @@
 import Link from "next/link";
+import { AlertCallout } from "@/components/alert-callout";
 import type { DuplicateMatch } from "@/modules/leads/duplicates";
 import { leadStatusLabel } from "@/modules/leads/status";
 
 export function LeadPossibleDuplicates({ matches }: { matches: DuplicateMatch[] }) {
   if (!matches.length) return null;
   return (
-    <section className="rounded-xl border border-amber-300 bg-amber-50/60 p-4 dark:border-amber-800 dark:bg-amber-950/30">
-      <h2 className="text-sm font-semibold text-amber-900 dark:text-amber-100">Possible duplicates</h2>
-      <ul className="mt-2 space-y-1.5 text-sm">
+    <AlertCallout className="rounded-xl p-4" role="alert">
+      <h2 className="text-sm font-semibold">Possible duplicates</h2>
+      <ul className="mt-2 space-y-1.5 text-sm font-normal">
         {matches.map((match) => (
           <li key={`${match.kind}-${match.id}`}>
             {match.href ? (
@@ -25,6 +26,6 @@ export function LeadPossibleDuplicates({ matches }: { matches: DuplicateMatch[] 
           </li>
         ))}
       </ul>
-    </section>
+    </AlertCallout>
   );
 }

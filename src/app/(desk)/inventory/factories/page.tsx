@@ -19,8 +19,8 @@ export default async function StockByFactoryPage({
   const [factories, options] = await Promise.all([listFactoryStock(filters), inventoryFilterOptions(plantIds)]);
 
   return (
-    <DeskListShell title="Stock by factory" detail="Each factory keeps its own batches and balances. Totals are summed from posted stock rows, not duplicated by joins.">
-      <InventoryFilterBar action="/inventory/factories" fields={["plant", "category", "material", "grade", "status"]} options={options} />
+    <DeskListShell title="Stock overview" detail="Totals are summed from posted stock rows for the active plant.">
+      <InventoryFilterBar action="/inventory/factories" fields={["category", "material", "grade", "status"]} options={options} />
       <div className="space-y-8">
         {factories.map((factory) => (
           <section key={factory.id} className="space-y-3">

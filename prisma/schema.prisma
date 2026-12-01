@@ -247,40 +247,44 @@ model ProductUom {
 }
 
 model ProductVariant {
-  id               String          @id @db.Uuid
-  plantId          String          @map("plant_id") @db.Uuid
-  productId        String          @map("product_id") @db.Uuid
-  sku              String
-  displayName      String?         @map("display_name")
-  grade            String?
-  thicknessMm      Decimal?        @map("thickness_mm") @db.Decimal(10, 3)
-  widthMm          Decimal?        @map("width_mm") @db.Decimal(10, 2)
-  lengthMm         Decimal?        @map("length_mm") @db.Decimal(10, 2)
-  diameterMm       Decimal?        @map("diameter_mm") @db.Decimal(10, 2)
-  finish           String?
-  gradeId          String?         @map("grade_id") @db.Uuid
-  finishId         String?         @map("finish_id") @db.Uuid
-  attributes       Json            @default("{}")
-  materialMasterId String?         @unique @map("material_master_id") @db.Uuid
-  unitId           String?         @map("unit_id") @db.Uuid
-  isActive         Boolean         @default(true) @map("is_active")
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
-  plant            Plant           @relation(fields: [plantId], references: [id])
-  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  materialMaster   MaterialMaster? @relation(fields: [materialMasterId], references: [id])
-  unit             UnitOfMeasure?  @relation(fields: [unitId], references: [id])
-  gradeRecord      GradeMaster?    @relation(fields: [gradeId], references: [id])
-  finishRecord     FinishMaster?   @relation(fields: [finishId], references: [id])
-  bomItemsAsComponent BomItem[]    @relation("BomComponentVariant")
-  productionOrders ProductionOrder[]
-  materialIssues   ProductionMaterialIssue[]
-  productionOutputs ProductionOutput[]
-  leadItems         LeadItem[]
+  id                  String          @id @db.Uuid
+  plantId             String          @map("plant_id") @db.Uuid
+  productId           String          @map("product_id") @db.Uuid
+  sku                 String
+  displayName         String?         @map("display_name")
+  grade               String?
+  thicknessMm         Decimal?        @map("thickness_mm") @db.Decimal(10, 3)
+  widthMm             Decimal?        @map("width_mm") @db.Decimal(10, 2)
+  lengthMm            Decimal?        @map("length_mm") @db.Decimal(10, 2)
+  diameterMm          Decimal?        @map("diameter_mm") @db.Decimal(10, 2)
+  finish              String?
+  gradeId             String?         @map("grade_id") @db.Uuid
+  finishId            String?         @map("finish_id") @db.Uuid
+  attributes          Json            @default("{}")
+  /** Normalized pricing-key fingerprint for product-scoped uniqueness (active rates). */
+  pricingFingerprint  String?         @map("pricing_fingerprint")
+  materialMasterId    String?         @unique @map("material_master_id") @db.Uuid
+  unitId              String?         @map("unit_id") @db.Uuid
+  isActive            Boolean         @default(true) @map("is_active")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant               Plant           @relation(fields: [plantId], references: [id])
+  product             Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  materialMaster      MaterialMaster? @relation(fields: [materialMasterId], references: [id])
+  unit                UnitOfMeasure?  @relation(fields: [unitId], references: [id])
+  gradeRecord         GradeMaster?    @relation(fields: [gradeId], references: [id])
+  finishRecord        FinishMaster?   @relation(fields: [finishId], references: [id])
+  bomItemsAsComponent BomItem[]       @relation("BomComponentVariant")
+  productionOrders    ProductionOrder[]
+  materialIssues      ProductionMaterialIssue[]
+  productionOutputs   ProductionOutput[]
+  leadItems           LeadItem[]
   @@unique([plantId, sku])
   @@index([productId])
   @@index([gradeId])
   @@index([finishId])
+  /// Partial unique index also exists in SQL: (product_id, pricing_fingerprint) WHERE is_active AND fingerprint IS NOT NULL
+  @@index([productId, pricingFingerprint])
   @@map("product_variants")
 }
 
@@ -1196,6 +1200,8 @@ model SalesOrder {
   poAttachmentUrl String?        @map("po_attachment_url")
   advanceAmount Decimal?         @map("advance_amount") @db.Decimal(18, 2)
   quotationId   String?          @map("quotation_id") @db.Uuid
+  /** Confirmed ship-to address for dispatch (from lead or edited on SO). */
+  deliveryAddress String?        @map("delivery_address")
   notes         String?
   productionNotes String?        @map("production_notes")
   onHoldReason  String?          @map("on_hold_reason")
@@ -1389,6 +1395,7 @@ model Shipment {
   number    String
   shippedAt DateTime       @map("shipped_at") @db.Timestamptz(6)
   shippedBy String         @map("shipped_by") @db.Uuid
+  deliveryAddress String?  @map("delivery_address")
   plant     Plant          @relation(fields: [plantId], references: [id])
   order     SalesOrder     @relation(fields: [orderId], references: [id])
   items     ShipmentItem[]
@@ -1532,6 +1539,18 @@ model Lead {
   promisedDeliveryDate DateTime? @map("promised_delivery_date") @db.Date
   result            String    @default("PENDING")
   resultReason      String?   @map("result_reason")
+  /** Full create-form snapshot for draft resume (JSON). */
+  draftFormSnapshot Json?     @map("draft_form_snapshot")
+  /** Last successful autosave of a draft lead. */
+  draftAutosavedAt  DateTime? @map("draft_autosaved_at") @db.Timestamptz(6)
+  /** Last meaningful user edit (not an unchanged autosave). */
+  lastMeaningfulActivityAt DateTime? @map("last_meaningful_activity_at") @db.Timestamptz(6)
+  draftReminderCount Int      @default(0) @map("draft_reminder_count")
+  draftReminder1At  DateTime? @map("draft_reminder_1_at") @db.Timestamptz(6)
+  draftReminder2At  DateTime? @map("draft_reminder_2_at") @db.Timestamptz(6)
+  draftEscalatedAt  DateTime? @map("draft_escalated_at") @db.Timestamptz(6)
+  draftEscalatedToUserId String? @map("draft_escalated_to_user_id") @db.Uuid
+  draftEscalatedToEmployeeId String? @map("draft_escalated_to_employee_id") @db.Uuid
   plant             Plant     @relation(fields: [plantId], references: [id])
   customer          Customer? @relation(fields: [customerId], references: [id])
   assignee          Employee? @relation("LeadAssignee", fields: [assigneeId], references: [id])
@@ -1554,6 +1573,8 @@ model Lead {
   @@index([plantId, queryDate])
   @@index([plantId, attendedById])
   @@index([deletedAt])
+  @@index([status, lastMeaningfulActivityAt])
+  @@index([status, createdById, deletedAt])
   @@map("leads")
 }
 
@@ -1689,7 +1710,9 @@ model Quotation {
   approvedBy            User?            @relation("QuotationApprovedBy", fields: [approvedById], references: [id])
   items                 QuotationItem[]
   salesOrders           SalesOrder[]
-  @@unique([plantId, quotationNumber])
+  // Versions of the same quote share quotationNumber; uniqueness is per version.
+  @@unique([plantId, quotationNumber, version])
+  @@unique([groupId, version])
   @@index([leadId, groupId, version])
   @@index([leadId, status])
   @@index([plantId, status, validUntil])

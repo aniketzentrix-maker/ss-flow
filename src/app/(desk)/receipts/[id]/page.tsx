@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AlertCallout } from "@/components/alert-callout";
 import { IdAction } from "@/components/forms";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
@@ -23,13 +24,13 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
         action={<StatusBadge label={labelFor(receipt.status)} tone={toneFor(receipt.status)} />}
       />
       {hasFactoryMismatch && (
-        <div className="rounded-lg border border-warning-soft bg-warning-soft p-4 text-warning">
-          <p className="font-medium">Factory Mismatch</p>
-          <p className="text-sm">
+        <AlertCallout className="p-4" role="alert">
+          <p className="font-semibold">Factory Mismatch</p>
+          <p className="text-sm font-normal">
             PO intended for <strong>{receipt.intendedPlant?.name}</strong> but received at{" "}
             <strong>{receipt.plant.name}</strong>
           </p>
-        </div>
+        </AlertCallout>
       )}
       <p className="text-sm text-muted-foreground">
         Received {when(receipt.receivedAt)}

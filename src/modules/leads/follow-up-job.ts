@@ -15,7 +15,7 @@ export async function runLeadFollowUpAlerts() {
   const leads = await prisma.lead.findMany({
     where: {
       deletedAt: null,
-      status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+      status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
       OR: [{ nextFollowUpAt: { lt: now } }, { lastActivityAt: { lt: staleCutoff } }],
     },
     select: {

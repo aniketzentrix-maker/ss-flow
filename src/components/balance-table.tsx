@@ -107,7 +107,7 @@ export function BalanceTable({ initial, canPurchase }: { initial: Row[]; canPurc
                   <p className="font-semibold">{query.data.length === 0 ? "No batches in stock" : "No batches match that search"}</p>
                   <p className="mx-auto mt-2 max-w-md text-sm text-muted">
                     {query.data.length === 0
-                      ? "Receive a purchase order, then pass incoming QC. Available kilograms show up in this table."
+                      ? "Receive a purchase order, then pass incoming QC. Available stock (kg) shows up in this table."
                       : "Try another batch number, material, or location."}
                   </p>
                   {query.data.length === 0 && canPurchase ? <Link href="/purchase-orders" className="btn-primary mt-4">Open purchase orders</Link> : null}

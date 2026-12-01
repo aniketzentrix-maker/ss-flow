@@ -1,6 +1,20 @@
+/** Preferred: hours. Falls back to QUOTATION_VALIDITY_DAYS (×24) for older env files. */
+export function quotationValidityHours() {
+  const hoursRaw = process.env.QUOTATION_VALIDITY_HOURS;
+  if (hoursRaw !== undefined && hoursRaw !== "") {
+    const hours = Number(hoursRaw);
+    return Number.isFinite(hours) && hours > 0 ? hours : 1;
+  }
+  const daysRaw = Number(process.env.QUOTATION_VALIDITY_DAYS ?? "0");
+  if (Number.isFinite(daysRaw) && daysRaw > 0) {
+    return daysRaw * 24;
+  }
+  return 1;
+}
+
+/** @deprecated Prefer quotationValidityHours(); kept for older call sites/docs. */
 export function quotationValidityDays() {
-  const raw = Number(process.env.QUOTATION_VALIDITY_DAYS ?? "1");
-  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 1;
+  return quotationValidityHours() / 24;
 }
 
 export function quotationMaxDiscountPct() {
@@ -10,6 +24,6 @@ export function quotationMaxDiscountPct() {
 
 export function defaultValidUntil(from = new Date()) {
   const end = new Date(from);
-  end.setDate(end.getDate() + quotationValidityDays());
+  end.setTime(end.getTime() + quotationValidityHours() * 60 * 60 * 1000);
   return end;
 }

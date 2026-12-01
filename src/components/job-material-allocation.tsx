@@ -5,6 +5,7 @@ import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { usePost } from "@/components/use-post";
 import { toast } from "@/components/toast";
+import { formatUomLabel } from "@/lib/domain/uom";
 
 export type JobMaterialCandidate = {
   requestedMaterialId: string;
@@ -57,8 +58,8 @@ export function JobMaterialAllocationForm({ jobId, candidates, redirectTo }: { j
               <p className="text-xs text-muted">{candidate.requestedMaterial} · {candidate.location}{candidate.supplierBatchNo ? ` · supplier lot ${candidate.supplierBatchNo}` : ""}</p>
               <p className="text-xs text-muted">Grade {candidate.grade ?? "—"} · {candidate.thickness} × {candidate.width} mm</p>
             </div>
-            <p className="self-center text-sm">Available {candidate.availableQty} {candidate.uom}{candidate.isJobSource && Number(candidate.reservedQty) > 0 ? ` · job reserved ${candidate.reservedQty}` : ""}</p>
-            <Field label={`Allocate (${candidate.uom})`}>
+            <p className="self-center text-sm">Available {candidate.availableQty} {formatUomLabel(candidate.uom)}{candidate.isJobSource && Number(candidate.reservedQty) > 0 ? ` · job reserved ${candidate.reservedQty}` : ""}</p>
+            <Field label={`Allocate (${formatUomLabel(candidate.uom)})`}>
               <input className={controlClass} type="number" min="0" max={max} step="0.001" value={quantities[candidate.batchId] ?? ""} onChange={(event) => setQuantities((current) => ({ ...current, [candidate.batchId]: event.target.value }))} />
             </Field>
           </div>
@@ -106,10 +107,10 @@ export function MaterialSubstitutionRequestForm({ jobId, requirements, batches, 
       </Field>
       <Field label="QC-passed substitute batch" required>
         <select className={controlClass} value={batchId} onChange={(event) => setBatchId(event.target.value)}>
-          {batches.map((item) => <option key={item.batchId} value={item.batchId}>{item.batchNo} · {item.material} · {item.location} · {item.availableQty} {item.uom} · grade {item.grade ?? "—"}</option>)}
+          {batches.map((item) => <option key={item.batchId} value={item.batchId}>{item.batchNo} · {item.material} · {item.location} · {item.availableQty} {formatUomLabel(item.uom)} · grade {item.grade ?? "—"}</option>)}
         </select>
       </Field>
-      <Field label={`Requested quantity (${batch?.uom ?? ""})`} required>
+      <Field label={`Requested quantity (${formatUomLabel(batch?.uom ?? "")})`} required>
         <input className={controlClass} type="number" min="0.001" max={batch?.availableQty} step="0.001" value={requestedQty} onChange={(event) => setRequestedQty(event.target.value)} />
       </Field>
       <Field label="Reason for substitution" required>
@@ -133,7 +134,7 @@ export function MaterialSubstitutionReview({ jobId, requestId, redirectTo }: { j
   }
   return (
     <div className="mt-2 space-y-2">
-      <Field label="Decision note (required to reject)">
+      <Field label="Decision note" required>
         <input className={controlClass} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <div className="flex gap-2">

@@ -569,9 +569,27 @@ export async function listEmployees(plantIds: string[]) {
       shift: true,
       department: true,
       designationRecord: true,
+      supervisor: { select: { id: true, name: true, code: true } },
+      _count: { select: { reports: true } },
       user: { include: { userRoles: { include: { role: true } }, plantAccess: true } },
     },
     orderBy: { createdAt: "desc" },
+  });
+}
+
+/** All non-deleted employees (any plant) — for Reporting to / hierarchy pickers. */
+export async function listAllEmployeesForReporting() {
+  return prisma.employee.findMany({
+    where: { ...notDeleted },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      active: true,
+      designation: true,
+      designationRecord: { select: { name: true } },
+    },
+    orderBy: { name: "asc" },
   });
 }
 
@@ -589,6 +607,7 @@ export async function listDeskUsers(plantIds: string[]) {
       userRoles: { include: { role: true } },
       customer: { select: { code: true, name: true } },
       supplier: { select: { code: true, name: true } },
+      employee: { select: { phone: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -614,6 +633,7 @@ export async function getDeskUser(id: string, plantIds: string[]) {
           id: true,
           code: true,
           name: true,
+          phone: true,
           departmentId: true,
           shiftId: true,
           designationId: true,
@@ -631,7 +651,18 @@ export async function getEmployee(id: string, plantIds: string[]) {
     include: {
       shift: true,
       department: true,
-      supervisor: { select: { id: true, name: true, code: true } },
+      supervisor: { select: { id: true, name: true, code: true, designation: true } },
+      reports: {
+        where: { deletedAt: null, active: true },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          designation: true,
+          designationRecord: { select: { name: true } },
+        },
+        orderBy: { name: "asc" },
+      },
       assignedMachine: { select: { id: true, name: true, code: true } },
       designationRecord: true,
       user: {
@@ -884,6 +915,25 @@ export async function listSalesOrders(plantIds: string[]) {
     include: { customer: true, items: { include: { product: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
+  });
+}
+
+/** Recent sales orders for one customer — used on lead create past-orders card. */
+export async function listSalesOrdersForCustomer(
+  plantIds: string[],
+  customerId: string,
+  take = 8,
+) {
+  return prisma.salesOrder.findMany({
+    where: { plantId: { in: plantIds }, customerId },
+    include: {
+      items: {
+        include: { product: { select: { id: true, name: true } } },
+        orderBy: { id: "asc" },
+      },
+    },
+    orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+    take,
   });
 }
 

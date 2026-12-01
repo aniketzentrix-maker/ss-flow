@@ -6,6 +6,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 const MASTER_UOMS = [
   { symbol: "KG", name: "Kilogram", unitType: "weight" },
+  { symbol: "MT", name: "Metric Tonnes", unitType: "weight" },
   { symbol: "PCS", name: "Pieces", unitType: "count" },
   { symbol: "FT", name: "Feet", unitType: "length" },
   { symbol: "IN", name: "Inch", unitType: "length" },
@@ -18,7 +19,7 @@ const TYPE_CATEGORIES = [
     name: "Coil",
     parent: "TRADING" as const,
     categoryType: "raw_material",
-    allowed: ["KG", "FT", "IN"] as const,
+    allowed: ["KG", "MT", "FT", "IN"] as const,
     defaultSymbol: "KG",
     productSkus: ["SSM-TRD-COIL", "COIL"],
   },
@@ -27,7 +28,7 @@ const TYPE_CATEGORIES = [
     name: "Wire",
     parent: "TRADING" as const,
     categoryType: "raw_material",
-    allowed: ["KG", "PCS"] as const,
+    allowed: ["KG", "MT", "PCS"] as const,
     defaultSymbol: "KG",
     productSkus: ["SSM-TRD-WIRE", "SSM-TRD-WIRE-PCS", "WIRE"],
   },
@@ -36,7 +37,7 @@ const TYPE_CATEGORIES = [
     name: "Rod",
     parent: "TRADING" as const,
     categoryType: "raw_material",
-    allowed: ["KG", "PCS"] as const,
+    allowed: ["KG", "MT", "PCS"] as const,
     defaultSymbol: "KG",
     productSkus: ["SSM-TRD-ROD", "ROD"],
   },
@@ -45,7 +46,7 @@ const TYPE_CATEGORIES = [
     name: "Circle",
     parent: "MFG" as const,
     categoryType: "finished_goods",
-    allowed: ["IN", "KG"] as const,
+    allowed: ["IN", "KG", "MT"] as const,
     defaultSymbol: "KG",
     productSkus: ["SSM-MFG-CIRCLE", "CIRCLE"],
   },
@@ -54,14 +55,130 @@ const TYPE_CATEGORIES = [
     name: "Laser Items",
     parent: "MFG" as const,
     categoryType: "finished_goods",
-    allowed: ["KG", "PCS"] as const,
+    allowed: ["KG", "MT", "PCS"] as const,
     defaultSymbol: "KG",
     productSkus: ["SSM-MFG-LASER-FARMA"],
   },
 ] as const;
 
-/** Manufactured Products root gets KG/PCS as the catch-all for other MFG products. */
-const MFG_ROOT_ALLOWED = ["KG", "PCS"] as const;
+/** Manufactured Products root gets KG/MT/PCS as the catch-all for other MFG products. */
+const MFG_ROOT_ALLOWED = ["KG", "MT", "PCS"] as const;
+
+/** Move legacy symbol T → MT and keep FKs / string snapshots consistent. */
+async function migrateTonneSymbolToMt(db: Db, plantId: string) {
+  const tonne = await db.unitOfMeasure.findUnique({
+    where: { plantId_symbol: { plantId, symbol: "T" } },
+  });
+  const mt = await db.unitOfMeasure.findUnique({
+    where: { plantId_symbol: { plantId, symbol: "MT" } },
+  });
+
+  let targetId = mt?.id ?? null;
+
+  if (tonne && !mt) {
+    await db.unitOfMeasure.update({
+      where: { id: tonne.id },
+      data: { symbol: "MT", name: "Metric Tonnes", isActive: true },
+    });
+    targetId = tonne.id;
+  } else if (tonne && mt) {
+    targetId = mt.id;
+    await remappingUnitFks(db, plantId, tonne.id, mt.id);
+    await db.unitOfMeasure.update({
+      where: { id: mt.id },
+      data: { name: "Metric Tonnes", isActive: true },
+    });
+    await db.unitOfMeasure.update({
+      where: { id: tonne.id },
+      data: { isActive: false, name: "Tonne (legacy T)" },
+    });
+  } else if (mt) {
+    await db.unitOfMeasure.update({
+      where: { id: mt.id },
+      data: { name: "Metric Tonnes", isActive: true },
+    });
+  }
+
+  if (!targetId) return;
+
+  await db.leadItem.updateMany({
+    where: { uom: { equals: "T", mode: "insensitive" }, lead: { plantId } },
+    data: { uom: "MT" },
+  });
+  await db.quotationItem.updateMany({
+    where: { uom: { equals: "T", mode: "insensitive" }, quotation: { plantId } },
+    data: { uom: "MT" },
+  });
+  await db.materialMaster.updateMany({
+    where: { plantId, uom: { equals: "T", mode: "insensitive" } },
+    data: { uom: "MT" },
+  });
+  await db.materialMaster.updateMany({
+    where: { plantId, salesUom: { equals: "T", mode: "insensitive" } },
+    data: { salesUom: "MT" },
+  });
+}
+
+async function remappingUnitFks(db: Db, plantId: string, fromUnitId: string, toUnitId: string) {
+  await db.product.updateMany({
+    where: { plantId, baseUnitId: fromUnitId },
+    data: { baseUnitId: toUnitId },
+  });
+  await db.productVariant.updateMany({
+    where: { plantId, unitId: fromUnitId },
+    data: { unitId: toUnitId },
+  });
+  await db.leadItem.updateMany({
+    where: { unitId: fromUnitId, lead: { plantId } },
+    data: { unitId: toUnitId },
+  });
+
+  const productUoms = await db.productUom.findMany({
+    where: { plantId, unitId: fromUnitId },
+  });
+  for (const row of productUoms) {
+    const clash = await db.productUom.findFirst({
+      where: { plantId, productId: row.productId, unitId: toUnitId },
+    });
+    if (clash) {
+      if (row.isDefault) {
+        await db.productUom.update({
+          where: { id: clash.id },
+          data: { isActive: true, isDefault: true },
+        });
+      }
+      await db.productUom.delete({ where: { id: row.id } });
+    } else {
+      await db.productUom.update({
+        where: { id: row.id },
+        data: { unitId: toUnitId },
+      });
+    }
+  }
+
+  const categoryUoms = await db.productCategoryUom.findMany({
+    where: { plantId, unitId: fromUnitId },
+  });
+  for (const row of categoryUoms) {
+    const clash = await db.productCategoryUom.findFirst({
+      where: { plantId, productCategoryId: row.productCategoryId, unitId: toUnitId },
+    });
+    if (clash) {
+      if (row.isDefault) {
+        await db.productCategoryUom.update({
+          where: { id: clash.id },
+          data: { isActive: true, isDefault: true },
+        });
+      }
+      await db.productCategoryUom.delete({ where: { id: row.id } });
+    } else {
+      await db.productCategoryUom.update({
+        where: { id: row.id },
+        data: { unitId: toUnitId },
+      });
+    }
+  }
+}
 
 async function ensureUnit(
   db: Db,
@@ -213,6 +330,8 @@ export async function ensureCategoryUoms(db: Db) {
 
   for (const plant of plants) {
     const unitsBySymbol = new Map<string, { id: string }>();
+    await migrateTonneSymbolToMt(db, plant.id);
+
     for (const spec of MASTER_UOMS) {
       const unit = await ensureUnit(db, plant.id, spec);
       unitsBySymbol.set(spec.symbol, unit);

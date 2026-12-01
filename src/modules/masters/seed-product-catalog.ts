@@ -5,7 +5,7 @@ type UnitSeed = { symbol: string; name: string; unitType: string };
 
 const DEFAULT_UNITS: UnitSeed[] = [
   { symbol: "KG", name: "Kilogram", unitType: "weight" },
-  { symbol: "T", name: "Tonne", unitType: "weight" },
+  { symbol: "MT", name: "Metric Tonnes", unitType: "weight" },
   { symbol: "PCS", name: "Piece", unitType: "count" },
   { symbol: "M", name: "Meter", unitType: "length" },
 ];

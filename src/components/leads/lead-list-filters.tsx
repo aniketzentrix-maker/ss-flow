@@ -84,6 +84,12 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
         >
           Stale (7+ days)
         </Link>
+        <Link
+          href={params.get("status") === "DRAFT" ? "/leads" : "/leads?status=DRAFT"}
+          className={`rounded-full px-3 py-1 text-sm font-medium ${params.get("status") === "DRAFT" ? "bg-info-soft text-info" : "border border-neutral-soft bg-card text-neutral hover:border-neutral hover:bg-neutral-soft"}`}
+        >
+          Drafts
+        </Link>
         <Link href="/leads" className="text-sm text-accent underline">
           Clear filters
         </Link>

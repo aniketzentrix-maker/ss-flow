@@ -234,13 +234,16 @@ export const dispatchSchema = z.object({
   batchId: z.string().uuid(),
   qty,
   salesOrderItemId: z.string().uuid().optional(),
+  /** Confirmed delivery address for this shipment (required when dispatching against an SO line). */
+  deliveryAddress: z.string().trim().max(500).optional(),
 });
 
-const optionalRate = z
-  .string()
-  .regex(/^\d+(\.\d{1,2})?$/)
-  .optional()
-  .or(z.literal(""));
+const optionalRate = z.preprocess((value) => {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "string") return value.trim();
+  return value;
+}, z.union([z.literal(""), z.string().regex(/^\d+(\.\d{1,2})?$/)]).optional());
 const optionalPct = z
   .string()
   .regex(/^\d+(\.\d{1,4})?$/)
@@ -434,6 +437,8 @@ export const productVariantSchema = z.object({
   length: z.string().max(24).optional(),
   diameter: z.string().max(24).optional(),
   uom: z.string().max(12).optional(),
+  /** List / selling rate for this specification combination (MaterialMaster.sellingPrice). */
+  sellingPrice: optionalRate,
   attributes: z.record(z.string(), z.unknown()).optional(),
   isActive: z.boolean().optional(),
 }).superRefine((variant, context) => {
@@ -607,6 +612,9 @@ const userAccountEmployeeFields = {
   newDesignation: z.string().max(120).optional().or(z.literal("")),
   departmentId: z.string().uuid().optional().or(z.literal("")),
   shiftId: z.string().uuid().optional().or(z.literal("")),
+  /** Reporting manager (Employee.id) for new/updated staff. */
+  supervisorId: z.string().uuid().optional().or(z.literal("")),
+  /** Deprecated for employees — ignored; employees receive all-plant access server-side. */
   plantIds: z.array(z.string().uuid()).optional(),
 };
 
@@ -685,9 +693,14 @@ export const employeeSchema = refineEmployeeLogin(employeeBaseSchema);
 export const updateEmployeeSchema = employeeBaseSchema
   .extend({
     code: z.string().min(2, "Employee ID is required").regex(/^[A-Za-z0-9-]+$/, "Use letters, numbers, or hyphens"),
+    name: z.string().min(2, "Name is required"),
+    email: z.union([z.string().email("Enter a valid email"), z.literal("")]).optional(),
+    phone: z.string().max(40).optional().or(z.literal("")),
     roleCode: userRoleCodeSchema.optional(),
     roleIds: z.array(z.string().uuid()).optional(),
     permissionCodes: z.array(z.string()).optional(),
+    /** Employees selected to report under this employee (sets their supervisorId). */
+    reportIds: z.array(z.string().uuid()).optional(),
     password: z.union([z.literal(""), z.string().min(8, "Password must be at least 8 characters")]).optional(),
   })
   .superRefine((value, context) => {
@@ -745,6 +758,7 @@ const gstinSchema = z
     message: "Enter a valid 15-character GSTIN.",
   });
 const leadStatusSchema = z.enum([
+  "DRAFT",
   "NEW",
   "CONTACTED",
   "FOLLOW_UP",
@@ -789,6 +803,8 @@ export const leadItemSchema = z.object({
   unitId: optionalUuid,
   uom: z.string().max(12).optional(),
   targetPrice: z.string().optional(),
+  marketPrice: z.string().optional(),
+  priceOffered: z.string().optional(),
   thickness: z.string().max(80).optional(),
   grade: z.string().max(80).optional(),
   size: z.string().max(80).optional(),
@@ -825,7 +841,6 @@ export const leadCreateSchema = z.object({
   source: leadSourceSchema,
   priority: z.enum(["HOT", "WARM", "COLD", "low", "normal", "high", "urgent"]).optional(),
   gstin: gstinSchema,
-  createAnyway: z.boolean().optional(),
   assigneeId: optionalUuid,
   nextFollowUpAt: z.string().optional(),
   notes: z.string().max(2000).optional(),
@@ -837,6 +852,36 @@ export const leadCreateSchema = z.object({
   officeRemarks: z.string().max(2000).optional(),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
   items: z.array(leadItemSchema).min(1),
+  /** When submitting from an autosaved draft, promote that draft instead of creating a duplicate. */
+  draftId: optionalUuid,
+});
+
+/** Relaxed payload for lead-create form autosave (partial fields allowed). */
+export const leadDraftUpsertSchema = z.object({
+  draftId: optionalUuid,
+  contentHash: z.string().max(128).optional(),
+  meaningfulChange: z.boolean().optional().default(true),
+  formSnapshot: z.record(z.string(), z.unknown()),
+  queryDate: z.string().optional(),
+  queryTime: z.string().optional(),
+  contactPerson: z.string().max(120).optional().or(z.literal("")),
+  contactDesignation: z.string().max(120).optional().or(z.literal("")),
+  customerName: z.string().max(120).optional().or(z.literal("")),
+  email: z.string().max(200).optional().or(z.literal("")),
+  phone: z.string().max(40).optional().or(z.literal("")),
+  address: z.string().max(500).optional().or(z.literal("")),
+  companyName: z.string().max(120).optional().or(z.literal("")),
+  customerId: optionalUuid,
+  source: leadSourceSchema.optional(),
+  priority: z.enum(["HOT", "WARM", "COLD", "low", "normal", "high", "urgent"]).optional(),
+  gstin: z.string().max(20).optional().or(z.literal("")),
+  assigneeId: optionalUuid,
+  notes: z.string().max(2000).optional().or(z.literal("")),
+  attendedById: optionalUuid,
+  result: z.enum(["PENDING", "SUCCESS", "FAILURE"]).optional(),
+  resultReason: z.string().max(200).optional().or(z.literal("")),
+  officeRemarks: z.string().max(2000).optional().or(z.literal("")),
+  orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
 });
 
 const lostReasonCodeField = z.string().max(40).optional();
@@ -898,10 +943,7 @@ export const leadAssignSchema = z.object({
 
 export const leadVerifySchema = z.object({
   checks: z.object({
-    customerConfirmed: z.literal(true),
-    itemsConfirmed: z.literal(true),
     quantityConfirmed: z.literal(true),
-    genuineRequirementConfirmed: z.literal(true),
   }),
   verificationNotes: z.string().max(2000).optional(),
 });
@@ -1097,6 +1139,21 @@ export const specOptionUpdateSchema = z.object({
   unit: z.string().trim().max(20).nullish(),
   description: z.string().trim().max(500).nullish(),
   isActive: z.boolean().optional(),
+});
+
+export const applyCatalogRateSchema = z.object({
+  productId: z.string().uuid(),
+  specifications: z.record(z.string(), z.string().max(120)),
+  unitRate: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,4})?$/, "Enter a valid unit rate"),
+  uom: z.string().max(12).optional(),
+  expectedPricingFingerprint: z.string().trim().min(1).max(2000),
+  leadId: z.string().uuid().optional(),
+  leadItemId: z.string().uuid().optional(),
+  applyExistingRate: z.boolean().optional(),
+  quantity: z.string().optional(),
 });
 
 

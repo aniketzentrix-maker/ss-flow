@@ -9,6 +9,7 @@ import {
   useWatch,
   type UseFormRegisterReturn,
 } from "react-hook-form";
+import { AlertCallout } from "@/components/alert-callout";
 import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass, emailInputProps, emailValidation, mobileInputProps, mobileValidation } from "@/components/form-controls";
 import { usePost } from "@/components/use-post";
@@ -16,10 +17,10 @@ import { toast } from "@/components/toast";
 import { useConfirmModal } from "@/components/confirmation-modal";
 import {
   DesignationPicker,
-  PlantAccessPicker,
   RoleCheckboxList,
   type DesignationOption,
 } from "@/components/employee-rbac-fields";
+import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
 
 function PasswordField({
   label,
@@ -278,23 +279,8 @@ export function PurchaseForm({
       )}
     >
       <div className="grid gap-3 md:grid-cols-2">
-        {plants && plants.length > 1 ? (
-          <Field label="Receiving factory" required>
-            <select className={controlClass} {...form.register("plantId")}>
-              {plants.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : plants?.length === 1 ? (
-          <>
-            <input type="hidden" {...form.register("plantId")} value={plants[0].id} />
-            <Field label="Receiving factory">
-              <input className={controlClass} readOnly value={plants[0].name} tabIndex={-1} aria-readonly />
-            </Field>
-          </>
+        {plants?.[0] ? (
+          <input type="hidden" {...form.register("plantId")} value={plants[0].id} />
         ) : (
           <input type="hidden" {...form.register("plantId")} />
         )}
@@ -368,12 +354,17 @@ export function PurchaseForm({
                 units,
               ).map((symbol) => (
                 <option key={symbol} value={symbol}>
-                  {symbol}
+                  {formatUomLabel(symbol)}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Rate" required>
+          <Field
+            label={`Purchase rate (${formatRatePerUom(
+              watchedLines?.[index]?.uom ?? field.uom ?? "KG",
+            )})`}
+            required
+          >
             <input
               className={controlClass}
               {...form.register(`lines.${index}.rate`)}
@@ -534,7 +525,7 @@ export function ReceiptForm({
               {...form.register(`lines.${index}.rejectedQty`)}
             />
           </Field>
-          <Field label="Supplier batch no (optional)">
+          <Field label="Supplier batch no">
             <input
               className={controlClass}
               {...form.register(`lines.${index}.batchNo`)}
@@ -564,7 +555,7 @@ export function ReceiptForm({
           <Field label="Finish">
             <input className={controlClass} {...form.register(`lines.${index}.finish`)} />
           </Field>
-          <Field label="Actual weight (kg, optional)">
+          <Field label="Actual weight (kg)">
             <input className={controlClass} {...form.register(`lines.${index}.actualWeight`)} />
           </Field>
         </div>
@@ -935,9 +926,10 @@ export function StartForm({
       <Field
         label={
           readingRequired
-            ? "Opening counter — machine not running yet (required)"
+            ? "Opening counter — machine not running yet"
             : "Opening counter — enter 0 if not used"
         }
+        required={readingRequired}
       >
         <input className={controlClass} {...form.register("openingReading")} required={readingRequired} />
       </Field>
@@ -983,19 +975,27 @@ export function SubmitForm({
       )}
     >
       <p className="text-sm text-muted">
-        Record this operation in <strong>kilograms</strong> (material issued vs good, reject, and scrap). Order
-        quantity in pieces is shown on the job card, not here.
+        Record this operation in <strong>kg</strong> (material issued vs good, reject, and scrap). Order
+        quantity in pcs is shown on the job card, not here.
       </p>
       {(["goodQty", "rejectQty", "scrapQty", "consumedQty"] as const).map(
-        (name) => (
-          <Field key={name} label={name.replace("Qty", " (kg)")} required>
-            <input className={controlClass} inputMode="decimal" {...form.register(name)} />
-          </Field>
-        ),
+        (name) => {
+          const labels: Record<typeof name, string> = {
+            goodQty: "Good (kg)",
+            rejectQty: "Reject (kg)",
+            scrapQty: "Scrap (kg)",
+            consumedQty: "Consumed (kg)",
+          };
+          return (
+            <Field key={name} label={labels[name]} required>
+              <input className={controlClass} inputMode="decimal" {...form.register(name)} />
+            </Field>
+          );
+        },
       )}
-      <p className={`rounded-[10px] px-3 py-2 text-sm ${reconciled ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
+      <AlertCallout tone={reconciled ? "success" : "warning"}>
         Output {output.toFixed(3)} kg · Consumed {consumed.toFixed(3)} kg {reconciled ? "· balanced" : "· check quantities"}
-      </p>
+      </AlertCallout>
       <Field label="Closing counter">
         <input className={controlClass} {...form.register("closingReading")} />
       </Field>
@@ -1047,12 +1047,16 @@ export function IdAction({
   redirectTo,
   confirmText,
   body,
+  disabled = false,
+  disabledReason,
 }: {
   url: string;
   label: string;
   redirectTo?: string;
   confirmText?: string;
   body?: Record<string, unknown>;
+  disabled?: boolean;
+  disabledReason?: string | null;
 }) {
   const { post, error, success, pending } = usePost();
   const { confirm, ConfirmDialog } = useConfirmModal();
@@ -1060,8 +1064,10 @@ export function IdAction({
     <div className="space-y-2">
       <button
         type="button"
-        disabled={pending}
+        disabled={pending || disabled}
+        title={disabled && disabledReason ? disabledReason : undefined}
         onClick={() => {
+          if (disabled) return;
           if (confirmText) {
             confirm({
               title: label,
@@ -1266,10 +1272,12 @@ export function DispatchForm({
       customerId: customers[0]?.id ?? "",
       batchId: batches[0]?.id ?? "",
       salesOrderItemId: "",
+      deliveryAddress: "",
       qty: "",
     },
   });
   const customerId = form.watch("customerId");
+  const salesOrderItemId = form.watch("salesOrderItemId");
   const linesForCustomer = salesLines.filter((line) => line.customerId === customerId);
   return (
     <form
@@ -1280,6 +1288,7 @@ export function DispatchForm({
           {
             ...values,
             salesOrderItemId: values.salesOrderItemId || undefined,
+            deliveryAddress: values.deliveryAddress?.trim() || undefined,
           },
           "/dispatch",
         ),
@@ -1294,7 +1303,7 @@ export function DispatchForm({
           ))}
         </select>
       </Field>
-      <Field label="Sales line (optional)">
+      <Field label="Sales line">
         <select className={controlClass} {...form.register("salesOrderItemId")}>
           <option value="">Ad-hoc dispatch</option>
           {linesForCustomer.map((line) => (
@@ -1311,9 +1320,20 @@ export function DispatchForm({
           ))}
         </select>
       </Field>
-      <Field label="Qty kg" required>
-        <input className={controlClass} inputMode="decimal" placeholder="0.000" {...form.register("qty")} />
+      <Field label="Quantity (kg)" required>
+        <input className={controlClass} inputMode="decimal" placeholder="0" {...form.register("qty")} />
       </Field>
+      {salesOrderItemId ? (
+        <div className="md:col-span-2">
+          <Field label="Delivery address" required>
+            <textarea
+              className={`${controlClass} min-h-20`}
+              placeholder="Confirm ship-to address"
+              {...form.register("deliveryAddress")}
+            />
+          </Field>
+        </div>
+      ) : null}
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button pending={pending}>Dispatch</Button>
@@ -1361,31 +1381,29 @@ export function EmployeeForm({
   shifts,
   departments,
   designations,
-  plants,
   roles,
-  defaultPlantIds,
   canAssignAdmin = false,
   redirectTo = "/employees",
 }: {
   shifts: { id: string; name: string }[];
   departments: { id: string; name: string }[];
   designations: DesignationOption[];
-  plants: { id: string; name: string; code: string }[];
+  plants?: { id: string; name: string; code: string }[];
   roles: { id: string; code: string; name: string }[];
-  defaultPlantIds: string[];
+  defaultPlantIds?: string[];
   canAssignAdmin?: boolean;
   redirectTo?: string;
 }) {
   const { post, error, success, pending } = usePost();
   const defaultRoleIds = roles.filter((r) => r.code === "operator").map((r) => r.id);
   const [roleIds, setRoleIds] = useState<string[]>(defaultRoleIds);
-  const [plantIds, setPlantIds] = useState<string[]>(defaultPlantIds);
   const form = useForm({
     defaultValues: {
       name: "",
       code: "",
       phone: "",
       designationId: "",
+      newDesignation: "",
       skill: "",
       shiftId: "",
       departmentId: "",
@@ -1403,7 +1421,12 @@ export function EmployeeForm({
       onSubmit={form.handleSubmit((values) =>
         post(
           "/api/v1/employees",
-          { ...values, roleIds: loginEnabled ? roleIds : undefined, plantIds: loginEnabled ? plantIds : undefined },
+          {
+            ...values,
+            designation: values.newDesignation || undefined,
+            designationId: undefined,
+            roleIds: loginEnabled ? roleIds : undefined,
+          },
           {
             redirectTo,
             successMessage: "Employee created successfully.",
@@ -1441,7 +1464,7 @@ export function EmployeeForm({
           ))}
         </select>
       </Field>
-      <DesignationPicker control={form.control} designations={designations} register={form.register} />
+      <DesignationPicker register={form.register} />
       <Field label="Machine skill">
         <input
           className={controlClass}
@@ -1477,9 +1500,8 @@ export function EmployeeForm({
           <Field label="Login email">
             <input
               className={controlClass}
-              placeholder="Optional. Blank uses the employee ID"
-              {...emailInputProps}
-              {...form.register("email", emailValidation)}
+              placeholder="Blank uses the employee ID"
+              {...form.register("email")}
             />
           </Field>
           <PasswordField
@@ -1488,7 +1510,6 @@ export function EmployeeForm({
             autoComplete="new-password"
             required
           />
-          <PlantAccessPicker plants={plants} value={plantIds} onChange={setPlantIds} />
           <RoleCheckboxList roles={roles} value={roleIds} onChange={setRoleIds} canAssignAdmin={canAssignAdmin} />
         </>
       ) : null}
@@ -1613,12 +1634,10 @@ export function SalesOrderForm({
           </Field>
         </>
       ) : null}
-      <Field label={`Quantity (${lineUom === "KG" ? "kg" : lineUom === "PCS" ? "pieces" : lineUom.toLowerCase()})`} required>
+      <Field label={`Quantity (${formatUomLabel(lineUom)})`} required>
         <input className={controlClass} inputMode="decimal" {...form.register("qtyOrdered")} />
       </Field>
-      <Field
-        label={`Unit price (₹ per ${lineUom === "KG" ? "kg" : lineUom === "PCS" ? "piece" : lineUom.toLowerCase()})`}
-      >
+      <Field label={`Unit price (${formatRatePerUom(lineUom)})`}>
         <input className={controlClass} inputMode="decimal" {...form.register("unitPrice")} />
       </Field>
       <div className="md:col-span-2 rounded-xl border border-border bg-card p-4 space-y-3">
@@ -1643,9 +1662,9 @@ export function SalesOrderForm({
           </Field>
         </div>
         {isPromisedLate ? (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
+          <AlertCallout size="sm">
             <span className="font-semibold">Notice:</span> Promised delivery date ({promisedDate}) is later than customer&apos;s required delivery date ({requiredDeliveryDate}).
-          </div>
+          </AlertCallout>
         ) : null}
       </div>
       <Field label="Priority">
@@ -1655,7 +1674,7 @@ export function SalesOrderForm({
           <option value="high">High</option>
         </select>
       </Field>
-      <Field label="Customer remarks (Notes)">
+      <Field label="Customer remarks">
         <input className={controlClass} placeholder="Special instructions or terms" {...form.register("notes")} />
       </Field>
       <div className="md:col-span-2 space-y-3">
@@ -1707,7 +1726,7 @@ export function BomForm({
           ))}
         </select>
       </Field>
-      <Field label="Qty per unit (KG)" required>
+      <Field label="Qty per unit (kg)" required>
         <input className={controlClass} {...form.register("qtyPer")} />
       </Field>
       <div className="md:col-span-2 space-y-3">

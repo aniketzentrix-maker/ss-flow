@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AlertCallout } from "@/components/alert-callout";
 import { IdAction } from "@/components/forms";
 import { prisma } from "@/db";
 import { SalesOrderProductionSection } from "@/components/sales-order-production.server";
 import { SalesOrderDatesEditor } from "@/components/sales-order-dates";
+import { SalesOrderTradingDispatch } from "@/components/sales-order-trading-dispatch";
 import { PageHeader, SimpleTable, TextLink } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { salesLineRequiresBom } from "@/lib/domain/master-entities";
+import { fromMilli, toMilli } from "@/lib/domain/qty";
 import { formatQty, labelFor, toneFor, when } from "@/lib/format";
 import { salesOrderDetail } from "@/lib/queries";
 
@@ -18,7 +21,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   if (!order) notFound();
   const sourceLead = await prisma.lead.findFirst({
     where: { salesOrderId: order.id, plantId: order.plantId, deletedAt: null },
-    select: { id: true, leadNumber: true, status: true },
+    select: { id: true, leadNumber: true, status: true, address: true },
   });
   const portal = order.customer.portalUser;
   const showProduction =
@@ -26,6 +29,85 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     order.status !== "submitted" &&
     order.status !== "cancelled";
   const needsBom = order.items.some((line) => salesLineRequiresBom(line.product));
+  const isTradingStockOrder = !needsBom;
+  const awaitingApproval = ["submitted", "draft"].includes(order.status);
+  const tradingLines = order.items.filter((line) => !salesLineRequiresBom(line.product));
+  const tradingProductIds = [...new Set(tradingLines.map((line) => line.productId))];
+  const tradingStockBalances =
+    awaitingApproval && tradingProductIds.length
+      ? await prisma.stockBalance.findMany({
+          where: {
+            plantId: order.plantId,
+            availableQty: { gt: 0 },
+            batch: { materialId: { in: tradingProductIds }, qualityStatus: "pass" },
+          },
+          select: { availableQty: true, batch: { select: { materialId: true } } },
+        })
+      : [];
+  const availableByProduct = new Map<string, bigint>();
+  for (const row of tradingStockBalances) {
+    const materialId = row.batch.materialId;
+    availableByProduct.set(
+      materialId,
+      (availableByProduct.get(materialId) ?? 0n) + toMilli(row.availableQty.toString()),
+    );
+  }
+  const remainingForCheck = new Map(availableByProduct);
+  const tradingShortages = tradingLines.flatMap((line) => {
+    const need = toMilli(line.qtyOrdered.toString());
+    const avail = remainingForCheck.get(line.productId) ?? 0n;
+    remainingForCheck.set(line.productId, avail > need ? avail - need : 0n);
+    if (need <= avail) return [];
+    return [
+      {
+        productName: line.product.name,
+        need: fromMilli(need),
+        available: fromMilli(avail),
+        short: fromMilli(need - avail),
+        uom: line.uom,
+      },
+    ];
+  });
+  const approveBlockedByStock = isTradingStockOrder && tradingShortages.length > 0;
+  const canInlineDispatch =
+    isTradingStockOrder &&
+    ["ready_for_dispatch", "partially_dispatched", "material_planning"].includes(order.status);
+  const reservations =
+    canInlineDispatch
+      ? await prisma.stockReservation.findMany({
+          where: {
+            plantId: order.plantId,
+            status: "active",
+            qty: { gt: 0 },
+            salesOrderItemId: { in: order.items.map((line) => line.id) },
+            batch: { qualityStatus: "pass" },
+          },
+          include: {
+            batch: { include: { material: { select: { id: true, name: true, uom: true } } } },
+          },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+  const dispatchLines = order.items.map((line) => {
+    const lineReservations = reservations.filter(
+      (row) =>
+        row.salesOrderItemId === line.id &&
+        row.batch.materialId === line.productId,
+    );
+    return {
+      id: line.id,
+      productId: line.productId,
+      productName: line.product.name,
+      qtyOrdered: line.qtyOrdered.toString(),
+      qtyDispatched: line.qtyDispatched.toString(),
+      uom: line.uom,
+      reservedBatches: lineReservations.map((row) => ({
+        id: row.batchId,
+        qty: row.qty.toString(),
+        label: `${row.batch.batchNo} · ${row.qty.toString()} reserved ${row.batch.material.name}`,
+      })),
+    };
+  });
   return (
     <div className="space-y-6">
       <PageHeader
@@ -95,7 +177,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
               <p>
                 Promised · {when(order.promisedDate)}
                 {order.requiredDeliveryDate && order.promisedDate && order.promisedDate > order.requiredDeliveryDate ? (
-                  <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                  <span className="ml-2 rounded-md border border-warning-border bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
                     Later than required
                   </span>
                 ) : null}
@@ -132,6 +214,14 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
               )}
             </dd>
           </div>
+          <div>
+            <dt className="text-xs font-medium uppercase tracking-wide text-muted">Delivery address</dt>
+            <dd className="mt-1 text-sm whitespace-pre-wrap">
+              {order.deliveryAddress?.trim() ||
+                sourceLead?.address?.trim() ||
+                "Not set — confirm on dispatch"}
+            </dd>
+          </div>
         </dl>
         {order.notes || order.productionNotes ? (
           <div className="mt-4 border-t border-border pt-4 text-sm">
@@ -157,11 +247,30 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           </div>
         ) : null}
       </section>
+      {awaitingApproval && tradingShortages.length ? (
+        <AlertCallout role="alert">
+          <p className="font-semibold">Cannot approve — QC-pass stock is short in inventory</p>
+          <ul className="mt-2 space-y-1 font-normal">
+            {tradingShortages.map((row) => (
+              <li key={`${row.productName}-${row.need}`}>
+                <span className="font-medium">{row.productName}</span>
+                {" · "}
+                need {formatQty(row.need, row.uom)}, available {formatQty(row.available, row.uom)}, short{" "}
+                {formatQty(row.short, row.uom)}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs font-normal opacity-90">
+            Receive stock (or free reserved stock) so available quantity covers the order, then approve
+            again.
+          </p>
+        </AlertCallout>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {order.status === "draft" && session.permissions.has("sales.manage") ? (
           <IdAction url={`/api/v1/sales/orders/${order.id}/submit`} label="Submit for approval" />
         ) : null}
-        {["submitted", "draft"].includes(order.status) && session.permissions.has("sales.approve") ? (
+        {awaitingApproval && session.permissions.has("sales.approve") ? (
           <IdAction
             url={`/api/v1/sales/orders/${order.id}/approve`}
             label={needsBom ? "Approve & plan (BOM)" : "Approve & reserve stock"}
@@ -169,6 +278,12 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
               needsBom
                 ? "Explode BOM, reserve materials, and create job cards for this order?"
                 : "Reserve purchased stock for this order? No BOM or production is required."
+            }
+            disabled={approveBlockedByStock}
+            disabledReason={
+              approveBlockedByStock
+                ? "QC-pass stock is short for one or more lines. Receive inventory before approving."
+                : null
             }
           />
         ) : null}
@@ -182,6 +297,18 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           formatQty(line.qtyDispatched, line.uom),
         ])}
       />
+      {canInlineDispatch ? (
+        <SalesOrderTradingDispatch
+          orderId={order.id}
+          orderNumber={order.number}
+          customerId={order.customerId}
+          customerName={order.customer.name}
+          canDispatch={session.permissions.has("dispatch.manage")}
+          leadAddress={sourceLead?.address?.trim() || ""}
+          orderDeliveryAddress={order.deliveryAddress?.trim() || ""}
+          lines={dispatchLines}
+        />
+      ) : null}
       {order.requirements.length ? (
         <section className="space-y-2">
           <h2 className="font-semibold">Material requirements (from BOM)</h2>

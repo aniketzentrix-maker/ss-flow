@@ -2,7 +2,8 @@ import { prisma } from "@/db";
 import { findDuplicateMatches } from "@/modules/leads/duplicates";
 import { LEAD_STALE_WARNING_DAYS, staleThresholdDate } from "@/modules/leads/follow-up";
 import { BUSINESS_ROOTS } from "@/lib/domain/business-categories";
-import { MERGED_PRODUCT_SKUS } from "@/lib/domain/product-spec-fields";
+import { normalizeProductGst } from "@/lib/domain/gst";
+import { flattenVariantSpecs, MERGED_PRODUCT_SKUS } from "@/lib/domain/product-spec-fields";
 
 export async function leadProductCatalog(plantIds: string[]) {
   const primaryPlantId = plantIds[0];
@@ -63,6 +64,7 @@ export async function leadProductCatalog(plantIds: string[]) {
       sku: true,
       categoryId: true,
       plantId: true,
+      gstPercent: true,
       category: { select: { id: true, name: true, code: true, parentId: true } },
       variants: {
         where: { isActive: true },
@@ -91,6 +93,7 @@ export async function leadProductCatalog(plantIds: string[]) {
               length: true,
               diameter: true,
               weightPerPiece: true,
+              sellingPrice: true,
             },
           },
         },
@@ -184,6 +187,7 @@ export async function leadProductCatalog(plantIds: string[]) {
         sku: product.sku,
         categoryId: uiCat ? uiCat.id : (product.categoryId ?? ""),
         categoryName: uiCat ? uiCat.name : "",
+        gstPercent: normalizeProductGst(product.gstPercent?.toString()),
         variants: product.variants.map((variant) => {
           const materialMaster = variant.materialMaster;
           const attributes =
@@ -194,6 +198,19 @@ export async function leadProductCatalog(plantIds: string[]) {
             materialMaster?.specs && typeof materialMaster.specs === "object" && !Array.isArray(materialMaster.specs)
               ? (materialMaster.specs as Record<string, unknown>)
               : {};
+          const specs = flattenVariantSpecs({
+            grade: variant.grade ?? materialMaster?.grade,
+            finish: variant.finish,
+            thicknessMm: variant.thicknessMm?.toString() ?? materialMaster?.thickness?.toString() ?? null,
+            widthMm: variant.widthMm?.toString() ?? materialMaster?.width?.toString() ?? null,
+            lengthMm: variant.lengthMm?.toString() ?? materialMaster?.length?.toString() ?? null,
+            diameterMm: variant.diameterMm?.toString() ?? materialMaster?.diameter?.toString() ?? null,
+            attributes,
+            materialSpecs: saved,
+          });
+          if (materialMaster?.weightPerPiece != null) {
+            specs.weightPerPiece = materialMaster.weightPerPiece.toString();
+          }
           return {
             id: variant.id,
             materialMasterId: materialMaster?.id ?? variant.id,
@@ -211,27 +228,8 @@ export async function leadProductCatalog(plantIds: string[]) {
                 .filter(Boolean)
                 .join(" · "),
             uom: variant.unit?.isActive ? variant.unit.symbol : materialMaster?.salesUom ?? materialMaster?.uom ?? "PCS",
-            specs: {
-              ...Object.fromEntries(Object.entries(saved).filter(([key]) => key !== "seedMetadata")),
-              ...Object.fromEntries(Object.entries(attributes).filter(([key]) => key !== "seedMetadata")),
-              grade: variant.grade ?? materialMaster?.grade ?? attributes.grade ?? saved.grade,
-              finish: variant.finish ?? attributes.finish ?? saved.finish,
-              thickness:
-                variant.thicknessMm?.toString() ??
-                materialMaster?.thickness?.toString() ??
-                attributes.thickness ??
-                saved.thickness,
-              width: variant.widthMm?.toString() ?? materialMaster?.width?.toString() ?? attributes.width ?? saved.width,
-              length:
-                variant.lengthMm?.toString() ?? materialMaster?.length?.toString() ?? attributes.length ?? saved.length,
-              diameter:
-                variant.diameterMm?.toString() ??
-                materialMaster?.diameter?.toString() ??
-                attributes.diameter ??
-                saved.diameter,
-              weightPerPiece:
-                materialMaster?.weightPerPiece?.toString() ?? attributes.weightPerPiece ?? saved.weightPerPiece,
-            },
+            sellingPrice: materialMaster?.sellingPrice?.toString() ?? "",
+            specs,
           };
         }),
       };
@@ -276,7 +274,7 @@ export async function leadDashboardStats(plantIds: string[]) {
         plantId: { in: plantIds },
         deletedAt: null,
         nextFollowUpAt: { lt: new Date() },
-        status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+        status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
       },
     }),
   ]);
@@ -304,25 +302,26 @@ export async function listLeads(filters: LeadListFilters) {
   const where = {
     plantId: { in: filters.plantIds },
     deletedAt: null,
-    ...(filters.status ? { status: filters.status } : {}),
+    // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.
+    ...(filters.status ? { status: filters.status } : { status: { not: "DRAFT" } }),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
     ...(filters.overdueFollowUp
       ? {
           nextFollowUpAt: { lt: new Date() },
-          status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
         }
       : {}),
     ...(filters.unconfirmedPromised
       ? {
           promisedDeliveryDate: null,
           requiredDeliveryDate: { not: null },
-          status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
         }
       : {}),
     ...(filters.stale
       ? {
-          status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
           lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) },
         }
       : {}),
@@ -391,6 +390,7 @@ export async function leadDetail(id: string, plantIds: string[]) {
               name: true,
               code: true,
               sellingPrice: true,
+              taxRate: true,
               grade: true,
               thickness: true,
               width: true,
@@ -399,6 +399,7 @@ export async function leadDetail(id: string, plantIds: string[]) {
               productCategory: { select: { id: true, code: true, name: true } },
             },
           },
+          parentProduct: { select: { id: true, gstPercent: true } },
           productVariant: { select: { id: true, sku: true } },
           unit: { select: { id: true, symbol: true } },
         },

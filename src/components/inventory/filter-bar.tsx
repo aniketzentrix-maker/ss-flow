@@ -99,19 +99,7 @@ export function InventoryFilterBar({
             />
           </label>
         ) : null}
-        {fields.includes("plant") ? (
-          <label className={fieldClass}>
-            <span className="font-medium">Factory</span>
-            <select className={selectClass} value={params.get("plant") ?? ""} onChange={(e) => update("plant", e.target.value)}>
-              <option value="">All factories</option>
-              {options.plants.map((plant) => (
-                <option key={plant.id} value={plant.id}>
-                  {plant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        {/* Multi-plant factory filter hidden — app runs on a single active entity. */}
         {fields.includes("category") ? (
           <label className={fieldClass}>
             <span className="font-medium">Category</span>

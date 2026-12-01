@@ -1,6 +1,6 @@
 "use client";
 
-import { useWatch, type Control, type FieldValues, type Path, type UseFormRegister } from "react-hook-form";
+import type { FieldValues, Path, UseFormRegister } from "react-hook-form";
 
 export type DesignationOption = {
   id: string;
@@ -10,47 +10,32 @@ export type DesignationOption = {
   department?: { name: string } | null;
 };
 
+/** Free-text designation — creates/links a Designation master record on save. */
 export function DesignationPicker<T extends FieldValues>({
-  control,
-  designations,
   register,
+  fieldName = "newDesignation" as Path<T>,
+  placeholder = "e.g. Sales Executive, Manager",
 }: {
-  control: Control<T>;
-  designations: DesignationOption[];
   register: UseFormRegister<T>;
+  /** @deprecated kept for call-site compatibility; dropdown removed */
+  control?: unknown;
+  designations?: DesignationOption[];
+  fieldName?: Path<T>;
+  placeholder?: string;
 }) {
-  const designationId = useWatch({ control, name: "designationId" as Path<T> });
-  const selected = designations.find((d) => d.id === designationId);
   return (
-    <>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Designation (HR title)</span>
-        <select
-          className="h-11 w-full rounded-[10px] border border-border px-3"
-          {...register("designationId" as Path<T>)}
-        >
-          <option value="">None</option>
-          {designations.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {selected ? (
-        <div className="md:col-span-2 rounded-xl border border-border bg-muted/20 p-3 text-sm">
-          <p className="font-semibold">{selected.name}</p>
-          <p className="text-muted">{selected.code}</p>
-          {selected.description ? <p className="mt-1">{selected.description}</p> : null}
-          {selected.department ? (
-            <p className="mt-1 text-muted">Department hint: {selected.department.name}</p>
-          ) : null}
-          <p className="mt-2 text-xs text-muted">
-            Designation is for HR records only. System access is controlled by roles below.
-          </p>
-        </div>
-      ) : null}
-    </>
+    <label className="block text-sm">
+      <span className="mb-1 block font-medium">Designation</span>
+      <input
+        className="h-11 w-full rounded-[10px] border border-border bg-card px-3"
+        placeholder={placeholder}
+        autoComplete="organization-title"
+        {...register(fieldName)}
+      />
+      <span className="mt-1 block text-xs text-muted">
+        Type the job title. New titles are saved automatically for reuse.
+      </span>
+    </label>
   );
 }
 
@@ -125,8 +110,8 @@ export function PermissionChecklist({
                       }}
                     />
                     <span>
-                      {item.name}
-                      <span className="block text-xs text-muted">{item.code}</span>
+                      <span className="font-medium">{item.name}</span>
+                      <span className="mt-0.5 block text-xs text-muted">{item.code}</span>
                     </span>
                   </label>
                 </li>

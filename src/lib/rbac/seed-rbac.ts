@@ -5,6 +5,7 @@ import { ROLE_LABELS } from "@/lib/permissions";
 
 export async function seedRbacCatalog() {
   const permissionIds = new Map<string, string>();
+
   for (const perm of PERMISSION_CATALOG) {
     const row = await prisma.permission.upsert({
       where: { code: perm.code },
@@ -34,28 +35,38 @@ export async function seedRbacCatalog() {
         isActive: true,
       },
     });
+
     const codes = ROLE_PERMISSION_MAP[code] ?? [];
-    const keepIds = new Set<string>();
-    for (const permissionCode of codes) {
-      const permissionId = permissionIds.get(permissionCode);
-      if (!permissionId) continue;
-      keepIds.add(permissionId);
-      await prisma.rolePermission.upsert({
-        where: { roleId_permissionId: { roleId: role.id, permissionId } },
-        update: {},
-        create: { roleId: role.id, permissionId },
+    const keepIds = [
+      ...new Set(
+        codes
+          .map((permissionCode) => permissionIds.get(permissionCode))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    if (keepIds.length) {
+      await prisma.rolePermission.createMany({
+        data: keepIds.map((permissionId) => ({ roleId: role.id, permissionId })),
+        skipDuplicates: true,
       });
-    }
-    if (keepIds.size) {
       await prisma.rolePermission.deleteMany({
-        where: { roleId: role.id, permissionId: { notIn: [...keepIds] } },
+        where: { roleId: role.id, permissionId: { notIn: keepIds } },
       });
+    } else {
+      await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });
     }
   }
 }
 
 export async function seedDefaultDesignations(plantId: string) {
   const samples: { code: string; name: string; description: string }[] = [
+    { code: "director", name: "Director", description: "Board / company director" },
+    { code: "general-manager", name: "General Manager", description: "Overall business operations" },
+    { code: "senior-manager", name: "Senior Manager", description: "Senior leadership for a function" },
+    { code: "manager", name: "Manager", description: "Functional manager" },
+    { code: "assistant-manager", name: "Assistant Manager", description: "Supports functional manager" },
+    { code: "supervisor", name: "Supervisor", description: "Team and shop-floor supervision" },
     { code: "production-manager", name: "Production Manager", description: "Overall production planning and execution" },
     { code: "factory-manager", name: "Factory Manager", description: "Factory operations and workforce" },
     { code: "production-supervisor", name: "Production Supervisor", description: "Shop-floor supervision" },
@@ -64,8 +75,10 @@ export async function seedDefaultDesignations(plantId: string) {
     { code: "purchase-executive", name: "Purchase Executive", description: "PO processing and supplier coordination" },
     { code: "sales-executive", name: "Sales Executive", description: "Customer orders and follow-up" },
     { code: "accountant", name: "Accountant", description: "Finance and costing support" },
+    { code: "store-in-charge", name: "Store In-charge", description: "Stores and inventory ownership" },
     { code: "storekeeper", name: "Storekeeper", description: "Stores and inventory handling" },
     { code: "quality-inspector", name: "Quality Inspector", description: "Incoming and in-process QC" },
+    { code: "employee", name: "Employee", description: "General staff designation" },
   ];
   for (const item of samples) {
     await prisma.designation.upsert({

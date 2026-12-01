@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { requirePermission, plantIdsForSession } from "@/lib/access";
 import { jsonError } from "@/lib/api";
 import { quotationDetail } from "@/modules/leads/quotations/queries";
-import { quotationDocumentFilename, renderQuotationHtml } from "@/modules/leads/quotations/pdf-html";
+import {
+  buildQuotationDocumentHtml,
+  quotationDocumentFilename,
+} from "@/modules/leads/quotations/pdf-html";
 import { AppError } from "@/lib/errors";
 
 const ARCHIVED_STATUSES = new Set(["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"]);
@@ -17,23 +20,28 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
 
     const { searchParams } = new URL(request.url);
     const download = searchParams.get("download") === "1";
+    const filename = quotationDocumentFilename(quote.quotationNumber, quote.version);
+    const headers = {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
+    };
 
     const archived = ARCHIVED_STATUSES.has(quote.status.toUpperCase());
-    const html = renderQuotationHtml(quote, {
+    // Always render from live quote + current CRM/Plant Head phones so contact
+    // updates show immediately. Archived quotes keep the creator as CRM identity.
+    const crmUserId = archived
+      ? (quote.createdBy?.id ?? session.userId)
+      : session.userId;
+
+    const html = await buildQuotationDocumentHtml(quote, {
       archived,
       sentAt: quote.sentAt ?? undefined,
       sentVia: quote.sentVia,
+      crmUserId,
     });
 
-    const filename = quotationDocumentFilename(quote.quotationNumber, quote.version);
-    return new NextResponse(html, {
-      status: 200,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "content-disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
-      },
-    });
+    return new NextResponse(html, { status: 200, headers });
   } catch (error) {
     return jsonError(error);
   }

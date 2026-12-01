@@ -3,12 +3,11 @@ import { MoveForm } from "@/components/forms";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
-import { InterFactoryCreateForm } from "@/components/inventory/inter-factory-forms";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { formatQty, labelFor, toneFor, when } from "@/lib/format";
 import { parseInventoryFilters, type InventorySearchParams } from "@/modules/inventory/filters";
-import { inventoryFilterOptions, listInterFactoryTransfers, locationsByPlant, transferableBatches } from "@/modules/inventory/queries";
+import { inventoryFilterOptions, listInterFactoryTransfers } from "@/modules/inventory/queries";
 import { listBalances, listLocations } from "@/lib/queries";
 
 export default async function TransferPage({
@@ -20,11 +19,9 @@ export default async function TransferPage({
   const plantIds = await plantIdsForSession(session);
   const params = await searchParams;
   const filters = parseInventoryFilters(params, plantIds);
-  const [list, options, batches, locations, intraBalances, intraLocations] = await Promise.all([
+  const [list, options, intraBalances, intraLocations] = await Promise.all([
     listInterFactoryTransfers(filters),
     inventoryFilterOptions(plantIds),
-    transferableBatches(plantIds),
-    locationsByPlant(plantIds),
     listBalances(plantIds),
     listLocations(plantIds),
   ]);
@@ -32,14 +29,9 @@ export default async function TransferPage({
   return (
     <DeskListShell
       title="Stock transfers"
-      detail="Location moves stay inside one factory. Inter-factory transfers reserve source stock at dispatch and only create destination QC-hold stock on receipt."
+      detail="Move stock between locations inside the active plant. Inter-factory transfers are disabled."
       action={
         <span className="flex flex-wrap gap-2">
-          {options.plants.length > 1 ? (
-            <CreateDialog label="Inter-factory transfer" title="Create inter-factory transfer">
-              <InterFactoryCreateForm plants={options.plants} batches={batches} locations={locations} />
-            </CreateDialog>
-          ) : null}
           <CreateDialog label="Location transfer" title="Move stock between locations">
             <MoveForm
               mode="transfer"
@@ -52,7 +44,7 @@ export default async function TransferPage({
     >
       <InventoryFilterBar
         action="/inventory/transfer"
-        fields={["q", "plant", "status"]}
+        fields={["q", "status"]}
         options={options}
         statusOptions={[
           { value: "draft", label: "Draft" },
@@ -78,7 +70,7 @@ export default async function TransferPage({
         getRowKey={(row) => row.id}
         getRowHref={(row) => `/inventory/transfers/${row.id}`}
         emptyTitle="No inter-factory transfers"
-        emptyDetail={options.plants.length > 1 ? "Create a transfer to move a batch between factories." : "A second factory is required for inter-factory transfers. Use location transfer for moves inside this plant."}
+        emptyDetail="Inter-factory transfers are disabled. Use location transfer for moves inside this plant."
       />
       <InventoryPager action="/inventory/transfer" page={list.page} pageSize={list.pageSize} total={list.total} />
     </DeskListShell>

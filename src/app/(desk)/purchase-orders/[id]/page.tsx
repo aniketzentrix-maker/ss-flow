@@ -26,7 +26,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     <div className="space-y-5">
       <PageHeader
         title={order.number}
-        detail={`${order.supplier.name} · Receiving factory: ${order.plant.name}`}
+        detail={order.supplier.name}
         action={<StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />}
       />
       <div className="grid gap-2 text-sm text-muted-foreground md:grid-cols-2">

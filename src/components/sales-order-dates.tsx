@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { FormFeedback } from "@/components/form-feedback";
@@ -33,15 +34,15 @@ export function SalesOrderDatesEditor({
     <div className="mt-3 rounded-xl border border-border bg-card p-4 space-y-3">
       <h3 className="font-semibold text-sm">Update Delivery Dates</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Required delivery date" detail="Customer requested date">
-          <input
-            className={controlClass}
-            type="date"
-            value={requiredDate}
-            onChange={(e) => setRequiredDate(e.target.value)}
-          />
+        <Field label="Required delivery date">
+            <input
+              className={controlClass}
+              type="date"
+              value={requiredDate}
+              onChange={(e) => setRequiredDate(e.target.value)}
+            />
         </Field>
-        <Field label="Promised delivery date" detail="SS-Metals commitment">
+        <Field label="Promised delivery date">
           <input
             className={controlClass}
             type="date"
@@ -51,9 +52,9 @@ export function SalesOrderDatesEditor({
         </Field>
       </div>
       {isPromisedLate ? (
-        <p className="text-xs text-amber-700 dark:text-amber-300">
+        <AlertCallout size="sm">
           Notice: Promised delivery date ({promised}) is later than customer&apos;s required delivery date ({requiredDate}).
-        </p>
+        </AlertCallout>
       ) : null}
       <FormFeedback error={error} success={success} />
       <div className="flex gap-2">

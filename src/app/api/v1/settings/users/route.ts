@@ -15,6 +15,7 @@ export const POST = action("user.manage", userCreateSchema, (session, body, key)
     newDesignation: body.newDesignation || undefined,
     departmentId: body.departmentId || undefined,
     shiftId: body.shiftId || undefined,
+    supervisorId: body.supervisorId || undefined,
     plantIds: body.plantIds,
     customerId: body.customerId || undefined,
     supplierId: body.supplierId || undefined,

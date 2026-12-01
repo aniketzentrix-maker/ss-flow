@@ -6,10 +6,12 @@ import { CreateDialog } from "@/components/create-dialog";
 import {
   DesignationPicker,
   PermissionChecklist,
-  PlantAccessPicker,
   RoleCheckboxList,
-  type DesignationOption,
 } from "@/components/employee-rbac-fields";
+import {
+  EmployeeReportingHierarchy,
+  type ReportCandidate,
+} from "@/components/employee-reporting-hierarchy";
 import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass, emailInputProps, emailValidation } from "@/components/ui";
 import { usePost } from "@/components/use-post";
@@ -19,13 +21,15 @@ export type EmployeeEditValues = {
   id: string;
   name: string;
   code: string;
-  designationId: string;
+  phone: string;
+  designationId?: string;
+  newDesignation: string;
   skill: string;
   shiftId: string;
   departmentId: string;
   email: string;
   roleIds: string[];
-  plantIds: string[];
+  reportIds?: string[];
 };
 
 export function EmployeeAccessForm({
@@ -68,25 +72,23 @@ export function EditEmployeeForm({
   employee,
   shifts,
   departments,
-  designations,
-  plants,
   roles,
+  reportCandidates,
   canAssignAdmin,
   redirectTo = "/employees",
 }: {
   employee: EmployeeEditValues;
   shifts: { id: string; name: string }[];
   departments: { id: string; name: string }[];
-  designations: DesignationOption[];
-  plants: { id: string; name: string; code: string }[];
   roles: { id: string; code: string; name: string }[];
+  reportCandidates: ReportCandidate[];
   canAssignAdmin?: boolean;
   redirectTo?: string;
 }) {
   const { post, error, success, pending } = usePost();
   const [visible, setVisible] = useState(false);
   const [roleIds, setRoleIds] = useState(employee.roleIds);
-  const [plantIds, setPlantIds] = useState(employee.plantIds);
+  const [reportIds, setReportIds] = useState(employee.reportIds ?? []);
   const form = useForm({
     defaultValues: { ...employee, password: "" },
   });
@@ -98,9 +100,17 @@ export function EditEmployeeForm({
         post(
           `/api/v1/employees/${employee.id}`,
           {
-            ...values,
-            roleIds,
-            plantIds,
+            name: values.name.trim(),
+            code: employee.code,
+            // Always send phone explicitly so it persists (empty string clears).
+            phone: values.phone?.trim() ?? "",
+            email: values.email?.trim() || undefined,
+            designation: values.newDesignation?.trim() || undefined,
+            skill: values.skill || undefined,
+            shiftId: values.shiftId || undefined,
+            departmentId: values.departmentId || undefined,
+            roleIds: hasLogin ? roleIds : undefined,
+            reportIds,
             password: values.password || undefined,
           },
           {
@@ -110,11 +120,30 @@ export function EditEmployeeForm({
         ),
       )}
     >
-      <Field label="Name">
-        <input className={controlClass} {...form.register("name")} />
+      <Field label="Name" required>
+        <input className={controlClass} required {...form.register("name", { required: true })} />
       </Field>
       <Field label="Employee ID">
-        <input className={controlClass} {...form.register("code")} />
+        <input className={controlClass} value={employee.code} readOnly disabled />
+      </Field>
+      <Field label="Email" required>
+        <input
+          className={controlClass}
+          required
+          type="email"
+          autoComplete="email"
+          {...form.register("email", { required: true })}
+        />
+      </Field>
+      <Field label="Phone number">
+        <input
+          className={controlClass}
+          type="tel"
+          autoComplete="off"
+          inputMode="tel"
+          placeholder="e.g. 9876543210"
+          {...form.register("phone")}
+        />
       </Field>
       <Field label="Department">
         <select className={controlClass} {...form.register("departmentId")}>
@@ -136,7 +165,7 @@ export function EditEmployeeForm({
           ))}
         </select>
       </Field>
-      <DesignationPicker control={form.control} designations={designations} register={form.register} />
+      <DesignationPicker register={form.register} />
       <Field label="Machine skill">
         <input className={controlClass} {...form.register("skill")} />
       </Field>
@@ -159,12 +188,19 @@ export function EditEmployeeForm({
               </button>
             </div>
           </Field>
-          <PlantAccessPicker plants={plants} value={plantIds} onChange={setPlantIds} />
           <RoleCheckboxList roles={roles} value={roleIds} onChange={setRoleIds} canAssignAdmin={canAssignAdmin} />
         </>
       ) : (
-        <p className="md:col-span-2 text-sm text-muted">This employee has no login account. Enable login from create flow or Users.</p>
+        <p className="md:col-span-2 text-sm text-muted">
+          This employee has no login account yet. Email and phone are still saved on the employee record.
+        </p>
       )}
+      <EmployeeReportingHierarchy
+        managerName={form.watch("name") || employee.name}
+        candidates={reportCandidates}
+        value={reportIds}
+        onChange={setReportIds}
+      />
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button pending={pending}>Save changes</Button>

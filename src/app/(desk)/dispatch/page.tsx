@@ -38,7 +38,7 @@ export default async function DispatchPage() {
       )}
       <section className="space-y-3">
         <h2 className="font-semibold">Recent shipments</h2>
-        <SimpleTable emptyTitle="No shipments yet" emptyDetail="Dispatch only quality-passed finished kilograms. A shipment appears here after it leaves." columns={["Shipment", "Customer", "When", "Qty"]} rows={shipments.map((row) => [row.number, row.order.customer.name, when(row.shippedAt), kg(row.items.reduce((sum, item) => sum + Number(item.qty), 0))])} />
+        <SimpleTable emptyTitle="No shipments yet" emptyDetail="Dispatch only quality-passed finished stock (kg). A shipment appears here after it leaves." columns={["Shipment", "Customer", "When", "Qty"]} rows={shipments.map((row) => [row.number, row.order.customer.name, when(row.shippedAt), kg(row.items.reduce((sum, item) => sum + Number(item.qty), 0))])} />
       </section>
     </div>
   );

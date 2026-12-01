@@ -22,7 +22,7 @@ const TRANSFER_STATUSES = {
  */
 export async function createInterFactoryTransfer(
   session: SessionUser,
-  input: {
+  _input: {
     sourcePlantId: string;
     destinationPlantId: string;
     batchId: string;
@@ -32,101 +32,15 @@ export async function createInterFactoryTransfer(
     uom: string;
     notes?: string;
   },
-  key: string | null,
-) {
+  _key: string | null,
+): Promise<{ id: string }> {
   allow(session, "inventory.move");
-
-  // Validate source and destination are different
-  if (input.sourcePlantId === input.destinationPlantId) {
-    throw new AppError(400, "VALIDATION", "Source and destination plants must be different.");
-  }
-
-  // User must have access to both plants
-  const plantIds = await plantIdsForSession(session);
-  if (!plantIds.includes(input.sourcePlantId) || !plantIds.includes(input.destinationPlantId)) {
-    throw new AppError(403, "FORBIDDEN", "You do not have access to both plants.");
-  }
-
-  return runCommand({
-    userId: session.userId,
-    route: "inventory.inter_factory_transfer.create",
-    key,
-    run: async (tx) => {
-      // Validate batch exists at source plant
-      const batch = await tx.materialBatch.findFirst({
-        where: { id: input.batchId, plantId: input.sourcePlantId },
-        include: { material: true },
-      });
-      if (!batch) {
-        throw new AppError(404, "NOT_FOUND", "Batch not found at source plant.");
-      }
-
-      // Validate locations exist at respective plants
-      const [sourceLocation, destLocation] = await Promise.all([
-        tx.storageLocation.findFirst({
-          where: { id: input.sourceLocationId, warehouse: { plantId: input.sourcePlantId } },
-        }),
-        tx.storageLocation.findFirst({
-          where: { id: input.destLocationId, warehouse: { plantId: input.destinationPlantId } },
-        }),
-      ]);
-
-      if (!sourceLocation) {
-        throw new AppError(404, "NOT_FOUND", "Source location not found at source plant.");
-      }
-      if (!destLocation) {
-        throw new AppError(404, "NOT_FOUND", "Destination location not found at destination plant.");
-      }
-
-      // Validate UOM
-      const uom = normalizeUom(input.uom);
-      const materialUom = normalizeUom(batch.material.uom);
-      if (uom !== materialUom) {
-        throw new AppError(409, "UOM_MISMATCH", `Transfer UOM ${uom} does not match material UOM ${materialUom}.`);
-      }
-
-      // Check available stock at source
-      const balance = await tx.stockBalance.findUnique({
-        where: { batchId_locationId: { batchId: input.batchId, locationId: input.sourceLocationId } },
-      });
-      if (!balance) {
-        throw new AppError(404, "NOT_FOUND", "No stock balance found for this batch at source location.");
-      }
-
-      const requested = toMilli(input.requestedQty);
-      const available = toMilli(balance.availableQty.toString());
-      if (requested > available) {
-        throw new AppError(409, "INSUFFICIENT_STOCK", `Available stock is ${balance.availableQty} ${uom}, cannot transfer ${input.requestedQty}.`);
-      }
-
-      // Create transfer record
-      const transfer = await tx.stockTransfer.create({
-        data: {
-          id: uuidv7(),
-          sourcePlantId: input.sourcePlantId,
-          destinationPlantId: input.destinationPlantId,
-          batchId: input.batchId,
-          sourceLocationId: input.sourceLocationId,
-          destLocationId: input.destLocationId,
-          requestedQty: input.requestedQty,
-          uom,
-          status: TRANSFER_STATUSES.draft,
-          notes: input.notes,
-          createdBy: session.userId,
-        },
-      });
-
-      await audit(tx, {
-        userId: session.userId,
-        action: "transfer.create",
-        resource: "stock_transfer",
-        resourceId: transfer.id,
-        reason: input.notes,
-      });
-
-      return { id: transfer.id };
-    },
-  });
+  // Single-entity mode: second plants remain in DB but cannot receive new work.
+  throw new AppError(
+    403,
+    "FORBIDDEN",
+    "Inter-factory transfers are disabled. Only the active plant is in operational scope.",
+  );
 }
 
 /**

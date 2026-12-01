@@ -1,5 +1,6 @@
 "use client";
 
+import { AlertCallout } from "@/components/alert-callout";
 import { AssignForm } from "@/components/forms";
 import { StatusBadge } from "@/components/status-badge";
 import { TextLink } from "@/components/ui";
@@ -193,9 +194,9 @@ export function SalesOrderJobAssignPanel({
                     <p className="mt-1 text-xs text-muted">{job.instructions}</p>
                   ) : null}
                   {job.locked ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    <AlertCallout className="mt-1" size="sm">
                       Waiting on {job.lockedBy ?? "previous step"}.
-                    </p>
+                    </AlertCallout>
                   ) : null}
                 </div>
                 <StatusBadge label={labelFor(job.status)} tone={toneFor(job.status)} />
@@ -208,9 +209,9 @@ export function SalesOrderJobAssignPanel({
                 </p>
               ) : null}
               {job.awaitingApproval ? (
-                <p className="rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-sm text-warning">
+                <AlertCallout>
                   Operator marked this step complete — waiting for supervisor approval on the desk.
-                </p>
+                </AlertCallout>
               ) : null}
               {!job.assignee ? (
                 <p className="text-sm text-muted">Operator: Unassigned</p>

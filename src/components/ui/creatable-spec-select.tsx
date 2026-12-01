@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useId } from "react";
 import { ChevronDown, Plus, Search, Check, Loader2, X, AlertCircle } from "lucide-react";
+import { RequiredAsterisk } from "@/components/required-asterisk";
 import { toast } from "@/components/toast";
 
 export type SpecOption = {
@@ -21,6 +22,11 @@ export type CreatableSpecSelectProps = {
   placeholder?: string;
   disabled?: boolean;
   canCreate?: boolean;
+  /**
+   * When true, new Grade/Finish values stay local until Save & Apply Rate
+   * (no immediate POST to master tables).
+   */
+  draftOnly?: boolean;
   permissionHint?: string;
   categoryId?: string;
   productId?: string;
@@ -86,6 +92,7 @@ export function CreatableSpecSelect({
   placeholder,
   disabled = false,
   canCreate = true,
+  draftOnly = false,
   permissionHint = "Ask an admin to add this",
   categoryId,
   productId,
@@ -252,6 +259,22 @@ export function CreatableSpecSelect({
       setIsOpen(false);
       setSearch("");
       toast.info(`Selected existing ${label.toLowerCase()} "${existing.value}".`);
+      return;
+    }
+
+    if (draftOnly) {
+      const draftOpt: SpecOption = {
+        value: trimmed,
+        label: unit && isNumeric ? `${trimmed} ${unit}` : trimmed,
+        unit: unit || undefined,
+      };
+      setCreatedOptions((prev) => [...prev, draftOpt]);
+      onChange(draftOpt.value);
+      onOptionAdded?.(draftOpt);
+      toast.info(`${label} "${trimmed}" kept as draft until Save & Apply Rate.`);
+      setIsAdding(false);
+      setIsOpen(false);
+      setSearch("");
       return;
     }
 
@@ -479,7 +502,8 @@ export function CreatableSpecSelect({
 
               <div>
                 <label className="text-[11px] font-medium text-muted block mb-1">
-                  {label} {unit ? `(${unit})` : ""} <span className="text-danger">*</span>
+                  {label}{unit ? ` (${unit})` : ""}
+                  <RequiredAsterisk />
                 </label>
                 <input
                   ref={addInputRef}
@@ -504,7 +528,7 @@ export function CreatableSpecSelect({
               {!isNumeric ? (
                 <div>
                   <label className="text-[11px] font-medium text-muted block mb-1">
-                    Description (optional)
+                    Description
                   </label>
                   <input
                     type="text"

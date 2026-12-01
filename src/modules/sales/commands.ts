@@ -2,6 +2,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { primaryPlant } from "@/lib/access";
 import { salesLineRequiresBom } from "@/lib/domain/master-entities";
 import { defaultUomForCategory } from "@/lib/domain/material-conventions";
+import { fromMilli, toMilli } from "@/lib/domain/qty";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit, nextNumber, runCommand } from "@/lib/inventory/post";
@@ -275,6 +276,49 @@ export async function approveSalesOrder(session: SessionUser, orderId: string, k
       }
 
       const pools = await loadStockPools(tx, plantId, [...materialIds]);
+
+      // Trading lines must be fully coverable by QC-pass available stock before approve.
+      // Manufactured BOM lines may proceed with partial material (jobs / procurement).
+      const remainingAvail = new Map<string, bigint>(
+        [...pools.entries()].map(([id, pool]) => [id, pool.availableQty]),
+      );
+      const tradingShortages: Array<{
+        productName: string;
+        need: string;
+        available: string;
+        short: string;
+        uom: string;
+      }> = [];
+      for (const item of order.items) {
+        if (salesLineRequiresBom(item.product)) continue;
+        const need = toMilli(item.qtyOrdered.toString());
+        const avail = remainingAvail.get(item.productId) ?? 0n;
+        if (need > avail) {
+          tradingShortages.push({
+            productName: item.product.name,
+            need: fromMilli(need),
+            available: fromMilli(avail),
+            short: fromMilli(need - avail),
+            uom: item.uom,
+          });
+        }
+        remainingAvail.set(item.productId, avail > need ? avail - need : 0n);
+      }
+      if (tradingShortages.length) {
+        const detail = tradingShortages
+          .map(
+            (row) =>
+              `${row.productName}: need ${row.need} ${row.uom}, available ${row.available} ${row.uom} (short ${row.short} ${row.uom})`,
+          )
+          .join("; ");
+        throw new AppError(
+          409,
+          "INSUFFICIENT_STOCK",
+          `Cannot approve — QC-pass stock is not enough in inventory. ${detail}. Receive or free stock, then approve again.`,
+          { shortages: tradingShortages },
+        );
+      }
+
       for (const item of order.items) {
         const reqs = await tx.materialRequirement.findMany({ where: { salesOrderItemId: item.id } });
         for (const req of reqs) {

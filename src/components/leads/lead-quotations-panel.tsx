@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { usePost } from "@/components/use-post";
@@ -12,6 +13,16 @@ import {
   quotationWasSentToCustomer,
 } from "@/modules/leads/quotations/document-url";
 import { quotationStatusLabel } from "@/modules/leads/quotations/status";
+import {
+  QUOTATION_RATES_PENDING_CODE,
+  QUOTATION_RATES_PENDING_MESSAGE,
+  type PendingQuotationRateItem,
+} from "@/modules/leads/quotations/pending-rates";
+import {
+  DEFAULT_QUOTE_VALIDITY_HOURS,
+  parseValidityHoursInput,
+  validUntilIsoFromHours,
+} from "@/modules/leads/quotations/validity-hours";
 
 type QuotationSummary = {
   id: string;
@@ -30,6 +41,20 @@ type QuotationSummary = {
   itemCount: number;
 };
 
+function pendingItemsFromDetails(details: unknown): PendingQuotationRateItem[] {
+  if (!details || typeof details !== "object") return [];
+  const pending = (details as { pendingItems?: unknown }).pendingItems;
+  if (!Array.isArray(pending)) return [];
+  return pending.filter((row): row is PendingQuotationRateItem => {
+    return (
+      !!row &&
+      typeof row === "object" &&
+      typeof (row as PendingQuotationRateItem).leadItemId === "string" &&
+      typeof (row as PendingQuotationRateItem).label === "string"
+    );
+  });
+}
+
 const actionLinkClass =
   "inline-flex h-11 shrink-0 items-center justify-center rounded-[10px] border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-accent-soft hover:border-accent/30";
 
@@ -39,9 +64,13 @@ const actionPrimaryLinkClass =
 function validityLabel(validUntil: string, status: string) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
   const ms = new Date(validUntil).getTime() - Date.now();
-  if (ms <= 0) return { text: "Past validity", tone: "text-amber-700 dark:text-amber-300" as const };
-  const hours = Math.floor(ms / (1000 * 60 * 60));
-  if (hours < 24) return { text: `${hours}h left`, tone: "text-amber-700 dark:text-amber-300" as const };
+  if (ms <= 0) return { text: "Past validity", tone: "font-medium text-warning" as const };
+  const totalMinutes = Math.max(1, Math.floor(ms / (1000 * 60)));
+  if (totalMinutes < 60) {
+    return { text: `${totalMinutes}m left`, tone: "font-medium text-warning" as const };
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  if (hours < 24) return { text: `${hours}h left`, tone: "font-medium text-warning" as const };
   const days = Math.ceil(ms / (1000 * 60 * 60 * 24));
   return { text: `${days} day(s) left`, tone: "text-muted" as const };
 }
@@ -60,6 +89,9 @@ export function LeadQuotationsPanel({
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("MANUAL");
+  const [quoteValidityHours, setQuoteValidityHours] = useState(
+    String(DEFAULT_QUOTE_VALIDITY_HOURS),
+  );
   const router = useRouter();
   const createPost = usePost();
   const actionPost = usePost();
@@ -99,14 +131,21 @@ export function LeadQuotationsPanel({
   const selected = rows.find((row) => row.id === selectedId) ?? null;
 
   async function createDraft() {
+    const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
+    const validUntil = validUntilIsoFromHours(hours);
     const data = await createPost.post<{ id?: string }>(
       `/api/v1/leads/${leadId}/quotations`,
-      {},
+      validUntil ? { validUntil } : {},
       { successMessage: "Draft quotation created." },
     );
     if (data?.id) setSelectedId(data.id);
     if (data) void load();
   }
+
+  const pendingRateItems =
+    createPost.errorCode === QUOTATION_RATES_PENDING_CODE
+      ? pendingItemsFromDetails(createPost.errorDetails)
+      : [];
 
   async function runAction(action: "send" | "revise" | "approve", id: string) {
     const body = action === "send" ? { sentVia } : undefined;
@@ -128,19 +167,49 @@ export function LeadQuotationsPanel({
         <div className="min-w-0">
           <h2 className="text-[12px] font-bold text-[var(--detail-text)]">Quotations</h2>
           <p className="mt-0.5 text-[11px] text-[var(--detail-muted)]">
-            Set market &amp; offer price per lead item, save on the lead, then send PDF to the customer.
+            {canManage
+              ? "Set market & offer price per lead item, save on the lead, then send PDF to the customer."
+              : "Quotation history for this lead (view / download)."}
           </p>
         </div>
         {canManage ? (
-          <Button type="button" pending={createPost.pending} onClick={() => void createDraft()}>
-            New draft from lead items
-          </Button>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[140px] sm:max-w-[160px]">
+              <Field label="Set quote validity (hours)">
+                <input
+                  type="number"
+                  min={0.1}
+                  step={0.5}
+                  className={controlClass}
+                  value={quoteValidityHours}
+                  onChange={(e) => setQuoteValidityHours(e.target.value)}
+                  placeholder="1"
+                />
+              </Field>
+            </div>
+            <Button type="button" pending={createPost.pending} onClick={() => void createDraft()}>
+              Generate final quotation
+            </Button>
+          </div>
         ) : null}
       </div>
 
       <div className="p-4">
         {loading ? <p className="text-sm text-muted">Loading quotations…</p> : null}
         {error ? <p className="text-sm text-danger">{error}</p> : null}
+        {pendingRateItems.length ? (
+          <AlertCallout className="mb-4" role="alert">
+            <p className="font-semibold">{QUOTATION_RATES_PENDING_MESSAGE}</p>
+            <ul className="mt-2 list-none space-y-1 font-normal">
+              {pendingRateItems.map((row) => (
+                <li key={row.leadItemId}>• {row.label}</li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs font-normal opacity-90">
+              Save pending rates on the lead, then generate the quotation again here.
+            </p>
+          </AlertCallout>
+        ) : null}
 
         {!loading && !rows.length ? (
           <p className="text-sm text-muted">No quotations yet. Create a draft to prepare a quote.</p>
@@ -179,7 +248,7 @@ export function LeadQuotationsPanel({
                               {row.hasSentCopy ? " · Copy saved" : ""}
                             </p>
                             {!row.approvedAt && row.status === "DRAFT" ? (
-                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                              <p className="mt-1 text-xs font-medium text-warning">
                                 Admin must approve pricing before send
                               </p>
                             ) : null}
@@ -269,7 +338,15 @@ export function LeadQuotationsPanel({
                     </div>
                   ) : null}
 
-                  <FormFeedback error={actionPost.error || createPost.error} success={actionPost.success || createPost.success} />
+                  <FormFeedback
+                    error={
+                      actionPost.error ||
+                      (createPost.errorCode === QUOTATION_RATES_PENDING_CODE
+                        ? null
+                        : createPost.error)
+                    }
+                    success={actionPost.success || createPost.success}
+                  />
 
                   {selected.status === "DRAFT" ? (
                     <QuotationDraftEditor

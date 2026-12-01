@@ -18,7 +18,6 @@ import { KpiCard } from "@/components/kpi-card";
 import { requirePage } from "@/lib/access";
 import { kg } from "@/lib/format";
 import { dashboardData, listShifts } from "@/lib/queries";
-import { prisma } from "@/db";
 
 function kgParts(formatted: string) {
   const trimmed = formatted.replace(/\s*kg\s*$/i, "").trim();
@@ -29,10 +28,9 @@ const kpiGrid = "grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(160px,
 
 export default async function DashboardPage() {
   const session = await requirePage("dashboard.view");
-  const [data, shifts, plant] = await Promise.all([
+  const [data, shifts] = await Promise.all([
     dashboardData(session.plantIds),
     listShifts(session.plantIds),
-    session.plantIds[0] ? prisma.plant.findUnique({ where: { id: session.plantIds[0] }, select: { name: true } }) : null,
   ]);
   const running = Number(data.machines.running ?? 0);
   const down = Number(data.machines.down ?? 0);
@@ -186,13 +184,13 @@ export default async function DashboardPage() {
       <section className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#16a34a]">{dateLabel}</p>
-          <h1 className="mt-1.5 text-[34px] font-bold tracking-[-0.02em] text-[var(--ink)]">Factory overview</h1>
+          <h1 className="mt-1.5 text-[34px] font-bold tracking-[-0.02em] text-[var(--ink)]">Operations overview</h1>
           <p className="mt-1 text-[14px] text-[var(--ink-muted)]">
             Everything happening on your production floor.
           </p>
           <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)]">
             <Clock className="size-3.5 shrink-0" strokeWidth={1.75} />
-            {plant?.name ?? "Plant"} · {shiftLabel}
+            SS Metals · {shiftLabel}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

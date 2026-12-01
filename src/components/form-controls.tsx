@@ -1,5 +1,6 @@
 "use client";
 
+import { RequiredAsterisk } from "@/components/required-asterisk";
 import { toast } from "@/components/toast";
 
 export function Button({
@@ -72,19 +73,20 @@ export function Field({
   children,
   required = false,
   detail,
+  className = "",
 }: {
   label: string;
   children: React.ReactNode;
   required?: boolean;
   detail?: string;
+  className?: string;
 }) {
   return (
-    <label className="block text-sm">
+    <label className={`block text-sm ${className}`.trim()}>
       <span className="mb-1 block font-medium">
         {label}
+        {required ? <RequiredAsterisk /> : null}
         {detail ? <span className="ml-1 text-xs font-normal text-muted">({detail})</span> : null}
-        {required ? <span className="ml-1 text-danger" aria-hidden="true">*</span> : null}
-        {required ? <span className="sr-only"> (required)</span> : null}
       </span>
       {children}
     </label>

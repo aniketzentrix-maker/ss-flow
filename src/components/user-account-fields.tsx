@@ -1,15 +1,25 @@
 "use client";
 
 import { useWatch, type Control, type FieldValues, type Path, type UseFormRegister } from "react-hook-form";
-import { PlantAccessPicker, type DesignationOption } from "@/components/employee-rbac-fields";
+import { DesignationPicker, type DesignationOption } from "@/components/employee-rbac-fields";
 import { Field, controlClass } from "@/components/ui";
+
+export type ManagerOption = {
+  id: string;
+  name: string;
+  code: string;
+  designation: string | null;
+};
 
 export type UserFormOptions = {
   departments: { id: string; name: string }[];
+  /** Optional — designation is typed free-text now. */
   designations?: DesignationOption[];
   shifts: { id: string; name: string }[];
   plants: { id: string; name: string; code: string }[];
   defaultPlantIds: string[];
+  /** Active employees who can be selected as "Reporting to". */
+  managers?: ManagerOption[];
 };
 
 type AccountFields = {
@@ -20,6 +30,7 @@ type AccountFields = {
   newDesignation?: string;
   departmentId?: string;
   shiftId?: string;
+  supervisorId?: string;
   addressLine?: string;
 };
 
@@ -27,14 +38,15 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   control,
   register,
   options,
-  plantIds,
-  onPlantIdsChange,
+  employeeCodeReadOnly = false,
+  employeeCodeValue,
 }: {
   control: Control<T>;
   register: UseFormRegister<T>;
   options: UserFormOptions;
-  plantIds: string[];
-  onPlantIdsChange: (ids: string[]) => void;
+  /** When editing an existing employee, Employee ID must stay fixed. */
+  employeeCodeReadOnly?: boolean;
+  employeeCodeValue?: string;
 }) {
   const roleCode = useWatch({ control, name: "roleCode" as Path<T> });
 
@@ -59,43 +71,66 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   if (roleCode !== "employee") return null;
 
   return (
-    <>
-      <div className="md:col-span-2 rounded-xl border border-border bg-muted/15 p-4">
-        <p className="mb-3 text-sm font-semibold">Employee profile</p>
-        <p className="mb-4 text-xs text-muted">
-          Creates the HR employee record and a shop-floor login. Grant extra screens later from Employees.
-        </p>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Field label="Employee ID">
+    <div className="md:col-span-2 rounded-xl border border-border bg-muted/15 p-4">
+      <p className="mb-3 text-sm font-semibold">Employee profile</p>
+      <p className="mb-4 text-xs text-muted">
+        Creates the HR employee record and a shop-floor login. Grant extra screens later from Employees.
+        Employees can access all factories — no factory assignment is required.
+      </p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Employee ID">
+          {employeeCodeReadOnly ? (
+            <input className={controlClass} value={employeeCodeValue ?? ""} readOnly disabled />
+          ) : (
             <input
               className={controlClass}
               placeholder="Auto-generated if blank"
               {...register("employeeCode" as Path<T>)}
             />
-          </Field>
-          <Field label="Department">
-            <select className={controlClass} {...register("departmentId" as Path<T>)}>
-              <option value="">None</option>
-              {options.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Shift">
-            <select className={controlClass} {...register("shiftId" as Path<T>)}>
-              <option value="">None</option>
-              {options.shifts.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <PlantAccessPicker plants={options.plants} value={plantIds} onChange={onPlantIdsChange} />
-        </div>
+          )}
+        </Field>
+        <Field label="Department">
+          <select className={controlClass} {...register("departmentId" as Path<T>)}>
+            <option value="">None</option>
+            {options.departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Shift">
+          <select className={controlClass} {...register("shiftId" as Path<T>)}>
+            <option value="">None</option>
+            {options.shifts.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <DesignationPicker register={register} />
+        <Field label="Reporting to">
+          <select className={controlClass} {...register("supervisorId" as Path<T>)}>
+            <option value="">None</option>
+            {(options.managers ?? []).map((manager) => (
+              <option key={manager.id} value={manager.id}>
+                {manager.name}
+                {manager.designation ? ` · ${manager.designation}` : ""} ({manager.code})
+              </option>
+            ))}
+          </select>
+        </Field>
+        {(options.managers?.length ?? 0) === 0 ? (
+          <p className="md:col-span-2 text-xs text-muted">
+            No employees created yet. After the first employee exists, they will appear here for reporting.
+          </p>
+        ) : (
+          <p className="md:col-span-2 text-xs text-muted">
+            Showing all {options.managers?.length} created employee(s).
+          </p>
+        )}
       </div>
-    </>
+    </div>
   );
 }
