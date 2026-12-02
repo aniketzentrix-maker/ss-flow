@@ -87,7 +87,6 @@ export const DROPPED_FORM_SPEC_KEYS = [
   "innerDiameter",
   "innerDiameterMm",
   "outerDiameter",
-  "outerDiameterMm",
   "compatibleUtensilType",
   "designForm",
   "edgeType",
@@ -194,6 +193,7 @@ const sheetConfig: ProductSpecConfig = {
   ],
 };
 
+/** Existing catalog Rod — brochure round wire/rod formula. */
 const rodConfig: ProductSpecConfig = {
   id: "rod",
   matchSkus: ["SSM-TRD-ROD", "ROD"],
@@ -210,6 +210,111 @@ const rodConfig: ProductSpecConfig = {
       placeholder: "Enter value in numbers",
       pricing: true,
     },
+    { key: "length", label: "Length", type: "number", required: true, unit: "mm", pricing: true },
+  ],
+};
+
+/** Future catalog product: Round Wire Rod / Round Rod. */
+const roundRodConfig: ProductSpecConfig = {
+  id: "round_rod",
+  matchSkus: ["ROUND-ROD", "ROUND-WIRE-ROD", "SSM-TRD-ROUND-ROD", "SSM-TRD-ROUND-WIRE-ROD"],
+  matchNames: ["round wire rod", "round rod", "round wire/rod"],
+  hiddenKeys: ["packing", "profile", "supplyCondition"],
+  fields: [
+    { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
+    {
+      key: "diameter",
+      label: "Diameter",
+      type: "number",
+      required: true,
+      unit: "mm",
+      placeholder: "Enter value in numbers",
+      pricing: true,
+    },
+    { key: "length", label: "Length", type: "number", required: true, unit: "mm", pricing: true },
+  ],
+};
+
+/** Future catalog product: Square / Rectangle Wire Rod. */
+const squareRodConfig: ProductSpecConfig = {
+  id: "square_rod",
+  matchSkus: [
+    "SQUARE-ROD",
+    "SQUARE-WIRE-ROD",
+    "RECT-WIRE-ROD",
+    "SSM-TRD-SQUARE-ROD",
+    "SSM-TRD-SQUARE-WIRE-ROD",
+  ],
+  matchNames: [
+    "square wire rod",
+    "square rod",
+    "rect wire rod",
+    "rectangle wire rod",
+    "rectangular wire rod",
+  ],
+  hiddenKeys: ["packing", "profile", "supplyCondition", "diameter"],
+  fields: [
+    { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
+    {
+      key: "sizeMm",
+      label: "Size",
+      type: "number",
+      required: true,
+      unit: "mm",
+      placeholder: "Side (mm); for rectangle use Breadth too",
+      pricing: true,
+    },
+    {
+      key: "breadth",
+      label: "Breadth",
+      type: "number",
+      unit: "mm",
+      placeholder: "Optional — for rectangle cross-section",
+      pricing: true,
+    },
+    { key: "length", label: "Length", type: "number", required: true, unit: "mm", pricing: true },
+  ],
+};
+
+const pipeConfig: ProductSpecConfig = {
+  id: "pipe",
+  matchSkus: ["SSM-TRD-PIPE", "PIPE"],
+  matchNames: ["pipe"],
+  hiddenKeys: ["packing", "profile", "supplyCondition", "innerDiameterMm"],
+  fields: [
+    { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
+    {
+      key: "outerDiameterMm",
+      label: "Outer diameter (OD)",
+      type: "number",
+      required: true,
+      unit: "mm",
+      placeholder: "Enter OD in mm",
+      pricing: true,
+    },
+    {
+      key: "thickness",
+      label: "Wall thickness",
+      type: "number",
+      required: true,
+      unit: "mm",
+      placeholder: "Enter thickness in mm",
+      pricing: true,
+    },
+    { key: "length", label: "Length", type: "number", required: true, unit: "mm", pricing: true },
+  ],
+};
+
+const blankConfig: ProductSpecConfig = {
+  id: "blank",
+  matchSkus: ["SSM-MFG-BLANK", "BLANK"],
+  matchNames: ["blank"],
+  hiddenKeys: ["edgeType"],
+  fields: [
+    { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
+    { key: "finish", label: "Finish", type: "select", required: true, pricing: true },
+    { key: "thickness", label: "Thickness", type: "select", required: true, unit: "mm", pricing: true },
+    { key: "width", label: "Width", type: "number", required: true, unit: "mm", pricing: true },
     { key: "length", label: "Length", type: "number", required: true, unit: "mm", pricing: true },
   ],
 };
@@ -234,8 +339,42 @@ const wireConfig: ProductSpecConfig = {
   hiddenKeys: ["packing"],
   fields: [
     { key: "productForm", label: "Product Form", type: "select", required: true, pricing: true },
+    {
+      key: "crossSection",
+      label: "Cross section",
+      type: "select",
+      pricing: true,
+      placeholder: "round (default) or square",
+    },
     { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
-    { key: "wireDiameterMm", label: "Wire diameter", type: "number", required: true, unit: "mm", pricing: true },
+    {
+      key: "wireDiameterMm",
+      label: "Wire diameter",
+      type: "number",
+      required: true,
+      unit: "mm",
+      pricing: true,
+      showWhen: { key: "crossSection", match: /^$|round/i },
+    },
+    {
+      key: "sizeMm",
+      label: "Size",
+      type: "number",
+      required: true,
+      unit: "mm",
+      placeholder: "Square/rect side in mm",
+      pricing: true,
+      showWhen: { key: "crossSection", match: /square|rect/i },
+    },
+    {
+      key: "breadth",
+      label: "Breadth",
+      type: "number",
+      unit: "mm",
+      placeholder: "Optional — rectangle only",
+      pricing: true,
+      showWhen: { key: "crossSection", match: /square|rect/i },
+    },
     { key: "finishOrCondition", label: "Finish / condition", type: "select", required: true, pricing: true },
     {
       key: "cutLengthMm",
@@ -278,7 +417,12 @@ export const PRODUCT_FIELD_CONFIG: readonly ProductSpecConfig[] = [
   farmaConfig,
   laserCutFarmaConfig,
   sheetConfig,
+  // Specific rod shapes before generic "rod"
+  roundRodConfig,
+  squareRodConfig,
   rodConfig,
+  pipeConfig,
+  blankConfig,
   coilConfig,
   wireConfig,
   semiFinishUtensilsConfig,
@@ -324,6 +468,9 @@ const SPEC_LABELS: Record<string, string> = {
   cutLengthMm: "Cut length",
   finishOrCondition: "Finish / condition",
   productForm: "Product Form",
+  crossSection: "Cross section",
+  sizeMm: "Size",
+  outerDiameterMm: "Outer diameter (OD)",
   decorativeSubtype: "Decorative Subtype",
   sizeNote: "Size Note",
   productionRemarks: "Production Remarks",
@@ -340,6 +487,7 @@ const SPEC_UNITS: Record<string, string> = {
   length: "mm",
   breadth: "mm",
   diameter: "mm",
+  sizeMm: "mm",
   wireDiameterMm: "mm",
   cutLengthMm: "mm",
   innerDiameterMm: "mm",

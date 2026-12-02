@@ -23,7 +23,8 @@ function kgParts(formatted: string) {
   return { value: trimmed, unit: "kg" };
 }
 
-const kpiGrid = "grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(160px,1fr))]";
+const kpiGrid =
+  "grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(160px,1fr))]";
 
 export default async function DashboardPage() {
   const session = await requirePage("dashboard.view");
@@ -40,18 +41,39 @@ export default async function DashboardPage() {
     day: "numeric",
     month: "long",
   }).format(new Date());
-  const shiftLabel = shifts.map((shift) => `${shift.name} ${shift.startTime}–${shift.endTime}`).join(" · ") || "No shift configured";
+  const shiftLabel =
+    shifts
+      .map((shift) => `${shift.name} ${shift.startTime}–${shift.endTime}`)
+      .join(" · ") || "No shift configured";
   const actions = [
     session.permissions.has("job.approve") && data.pendingApprovals > 0
-      ? { href: "/job-approvals", label: `Step approvals (${data.pendingApprovals})`, primary: true }
+      ? {
+          href: "/job-approvals",
+          label: `Step approvals (${data.pendingApprovals})`,
+          primary: true,
+        }
       : null,
-    session.permissions.has("job.assign") ? { href: "/jobs", label: "Job board", primary: !session.permissions.has("job.approve") || data.pendingApprovals === 0 } : null,
+    session.permissions.has("job.assign")
+      ? {
+          href: "/jobs",
+          label: "Job board",
+          primary:
+            !session.permissions.has("job.approve") ||
+            data.pendingApprovals === 0,
+        }
+      : null,
     session.permissions.has("job.approve") && data.pendingApprovals === 0
       ? { href: "/job-approvals", label: "Step approvals", primary: false }
       : null,
-    session.permissions.has("production.manage") ? { href: "/production", label: "Production", primary: false } : null,
-    session.permissions.has("purchase.manage") ? { href: "/purchase-orders", label: "Purchase orders", primary: false } : null,
-    session.permissions.has("inventory.view") ? { href: "/inventory", label: "Stock", primary: false } : null,
+    session.permissions.has("production.manage")
+      ? { href: "/production", label: "Production", primary: false }
+      : null,
+    session.permissions.has("purchase.manage")
+      ? { href: "/purchase-orders", label: "Purchase orders", primary: false }
+      : null,
+    session.permissions.has("inventory.view")
+      ? { href: "/inventory", label: "Stock", primary: false }
+      : null,
   ].filter((item) => item !== null);
 
   const output = kgParts(kg(data.output));
@@ -174,32 +196,17 @@ export default async function DashboardPage() {
       {/* ── Header ── */}
       <section className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#16a34a]">{dateLabel}</p>
-          <h1 className="mt-1.5 text-[34px] font-bold tracking-[-0.02em] text-[var(--ink)]">Operations overview</h1>
-          <p className="mt-1 text-[14px] text-[var(--ink-muted)]">
-            Everything happening on your production floor.
-          </p>
-          <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)]">
-            <Clock className="size-3.5 shrink-0" strokeWidth={1.75} />
-            SS Metals · {shiftLabel}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {actions.map((action) => (
-            <Link
-              key={action.href}
-              href={action.href}
-              className={action.primary ? "btn-dashboard-primary" : "btn-dashboard-secondary"}
-            >
-              {action.label}
-            </Link>
-          ))}
+          <h1 className="mt-1.5 text-[34px] font-bold tracking-[-0.02em] text-[var(--ink)]">
+            Operations overview
+          </h1>
         </div>
       </section>
 
       {/* ── Today at a glance ── */}
       <section className="mt-8">
-        <h2 className="text-[13px] font-semibold text-[var(--ink)]">Today at a glance</h2>
+        <h2 className="text-[13px] font-semibold text-[var(--ink)]">
+          Today at a glance
+        </h2>
         <div className={`mt-3 ${kpiGrid}`}>
           {overview.map((row) => (
             <KpiCard
@@ -216,8 +223,10 @@ export default async function DashboardPage() {
       </section>
 
       {/* ── Material & quality ── */}
-      <section className="mt-8">
-        <h2 className="text-[13px] font-semibold text-[var(--ink)]">Material &amp; quality</h2>
+      {/* <section className="mt-8">
+        <h2 className="text-[13px] font-semibold text-[var(--ink)]">
+          Material &amp; quality
+        </h2>
         <div className={`mt-3 ${kpiGrid}`}>
           {materialQuality.map((row) => (
             <KpiCard
@@ -231,7 +240,7 @@ export default async function DashboardPage() {
             />
           ))}
         </div>
-      </section>
+      </section> */}
     </div>
   );
 }

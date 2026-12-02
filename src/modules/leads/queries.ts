@@ -399,7 +399,9 @@ export async function leadDetail(id: string, plantIds: string[]) {
               productCategory: { select: { id: true, code: true, name: true } },
             },
           },
-          parentProduct: { select: { id: true, gstPercent: true } },
+          parentProduct: {
+            select: { id: true, sku: true, name: true, gstPercent: true },
+          },
           productVariant: { select: { id: true, sku: true } },
           unit: { select: { id: true, symbol: true } },
         },

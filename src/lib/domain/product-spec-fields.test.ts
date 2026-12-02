@@ -87,7 +87,7 @@ test("Wire cut length is a pricing key only for cut pieces", () => {
       finishOrCondition: "bright",
       cutLengthMm: "500",
     }),
-    ["productForm", "grade", "wireDiameterMm", "finishOrCondition"],
+    ["productForm", "crossSection", "grade", "wireDiameterMm", "finishOrCondition"],
   );
 
   const cutMissing = missingRequiredSpecFields(config, {
@@ -383,4 +383,62 @@ test("design file type and size rules accept drawings and reject others", () => 
   assert.equal(isAllowedDesignFile({ name: "part.exe", type: "application/octet-stream", size: 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "huge.pdf", type: "application/pdf", size: 11 * 1024 * 1024 }), false);
   assert.deepEqual(extractDesignFileIds({ designFileIds: ["abc"] }), ["abc"]);
+});
+
+test("Round / Square Wire Rod / Pipe / Blank configs resolve for future catalog products", () => {
+  const round = resolveProductFieldConfig({ sku: "ROUND-WIRE-ROD", name: "Round Wire Rod" });
+  assert.ok(round);
+  assert.equal(round.id, "round_rod");
+  assert.deepEqual(
+    round.fields.map((f) => f.key),
+    ["grade", "diameter", "length"],
+  );
+
+  const square = resolveProductFieldConfig({ sku: "SQUARE-WIRE-ROD", name: "Square Wire Rod" });
+  assert.ok(square);
+  assert.equal(square.id, "square_rod");
+  assert.ok(square.fields.some((f) => f.key === "sizeMm"));
+
+  const pipe = resolveProductFieldConfig({ sku: "PIPE", name: "Pipe" });
+  assert.ok(pipe);
+  assert.equal(pipe.id, "pipe");
+  assert.deepEqual(
+    pipe.fields.map((f) => f.key),
+    ["grade", "outerDiameterMm", "thickness", "length"],
+  );
+
+  const blank = resolveProductFieldConfig({ sku: "BLANK", name: "Blank" });
+  assert.ok(blank);
+  assert.equal(blank.id, "blank");
+
+  // Generic Rod still resolves to round brochure formula config id "rod"
+  const rod = resolveProductFieldConfig({ sku: "ROD", name: "Rod" });
+  assert.ok(rod);
+  assert.equal(rod.id, "rod");
+});
+
+test("Wire square cross section requires sizeMm instead of wire diameter", () => {
+  const config = resolveProductFieldConfig({ sku: "WIRE", name: "Wire" });
+  assert.ok(config);
+  assert.deepEqual(
+    missingRequiredSpecFields(config, {
+      productForm: "cut wire piece",
+      crossSection: "square",
+      grade: "304",
+      finishOrCondition: "bright",
+      cutLengthMm: "500",
+    }),
+    ["Size"],
+  );
+  assert.deepEqual(
+    missingRequiredSpecFields(config, {
+      productForm: "cut wire piece",
+      crossSection: "square",
+      grade: "304",
+      sizeMm: "10",
+      finishOrCondition: "bright",
+      cutLengthMm: "500",
+    }),
+    [],
+  );
 });

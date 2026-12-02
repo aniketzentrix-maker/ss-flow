@@ -557,7 +557,6 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <tr><td class="label">Freight</td><td class="num">₹ ${formatInr(quote.freightAmount)}</td></tr>
           <tr><td class="label">Loading</td><td class="num">₹ ${formatInr(quote.loadingCharges)}</td></tr>
           <tr><td class="label">GST</td><td class="num">${gstValue}</td></tr>
-          <tr><td class="label">Advance Amount</td><td class="num">₹ 0.00</td></tr>
           <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(quote.total)}</td></tr>
         </table>
       </div>

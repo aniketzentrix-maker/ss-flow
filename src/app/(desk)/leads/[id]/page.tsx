@@ -17,7 +17,11 @@ import {
 } from "@/components/detail";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { normalizeProductGst } from "@/lib/domain/gst";
-import { ALWAYS_HIDDEN_SPEC_KEYS } from "@/lib/domain/product-spec-fields";
+import {
+  ALWAYS_HIDDEN_SPEC_KEYS,
+  resolveProductFieldConfig,
+} from "@/lib/domain/product-spec-fields";
+import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import { labelFor, when } from "@/lib/format";
 import { computeLineAmount } from "@/modules/leads/quotations/pricing";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
@@ -438,22 +442,65 @@ export default async function LeadDetailPage({
       (typeof specs.thicknessConvertedMm === "string" ? specs.thicknessConvertedMm : "") ||
       (typeof specs.thickness === "string" ? specs.thickness : "") ||
       "";
-    return {
-      id: item.id,
-      category: row.category,
-      description: row.description === "—" ? "" : row.description,
-      sku: row.sku,
+    const diameterEdit =
+      row.diameterPlain && row.diameterPlain !== "—"
+        ? row.diameterPlain
+        : specs.diameter != null && specs.diameter !== ""
+          ? String(specs.diameter)
+          : "";
+    const weightConfig = resolveProductFieldConfig(
+      item.parentProduct ?? {
+        sku:
+          typeof specs.productSku === "string"
+            ? specs.productSku
+            : item.product?.code ?? "",
+        name:
+          typeof specs.productName === "string"
+            ? specs.productName
+            : item.product?.name ?? "",
+      },
+    );
+    const editableFields = {
       grade: row.grade === "—" ? "" : row.grade,
       thickness: thicknessEdit,
       finish: row.finish === "—" ? "" : row.finish,
       width: specs.width != null && specs.width !== "" ? String(specs.width) : "",
       length: specs.length != null && specs.length !== "" ? String(specs.length) : "",
-      diameter:
-        row.diameterPlain && row.diameterPlain !== "—"
-          ? row.diameterPlain
-          : specs.diameter != null && specs.diameter !== ""
-            ? String(specs.diameter)
-            : "",
+      diameter: diameterEdit,
+      sizeMm: specs.sizeMm != null && specs.sizeMm !== "" ? String(specs.sizeMm) : "",
+      breadth: specs.breadth != null && specs.breadth !== "" ? String(specs.breadth) : "",
+      outerDiameterMm:
+        specs.outerDiameterMm != null && specs.outerDiameterMm !== ""
+          ? String(specs.outerDiameterMm)
+          : "",
+      wireDiameterMm:
+        specs.wireDiameterMm != null && specs.wireDiameterMm !== ""
+          ? String(specs.wireDiameterMm)
+          : "",
+      cutLengthMm:
+        specs.cutLengthMm != null && specs.cutLengthMm !== ""
+          ? String(specs.cutLengthMm)
+          : "",
+      crossSection:
+        specs.crossSection != null && specs.crossSection !== ""
+          ? String(specs.crossSection)
+          : "",
+    };
+    const liveWeight =
+      estimateEditedLeadItemWeightKg({
+        configId: weightConfig?.id ?? null,
+        uom: row.uom,
+        quantity: row.quantity,
+        baseSpecs: specs,
+        fields: editableFields,
+      }) ?? (row.weight === "—" ? "" : row.weight);
+
+    return {
+      id: item.id,
+      category: row.category,
+      description: row.description === "—" ? "" : row.description,
+      sku: row.sku,
+      ...editableFields,
       packing: row.packing === "—" ? "" : row.packing,
       quantity: row.quantity,
       uom: row.uom,
@@ -468,7 +515,9 @@ export default async function LeadDetailPage({
       promisedDeliveryDate: item.promisedDeliveryDate
         ? item.promisedDeliveryDate.toISOString().slice(0, 10)
         : "",
-      weight: row.weight === "—" ? "" : row.weight,
+      weight: liveWeight,
+      weightConfigId: weightConfig?.id ?? null,
+      baseSpecs: specs,
       thicknessDisplay: <SpecConversionCell parts={row.thicknessParts} />,
       diameterDisplay: <SpecConversionCell parts={row.diameterParts} />,
       dimensionsDisplay: row.dimensions,

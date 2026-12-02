@@ -679,6 +679,7 @@ function LeadItemFields({
       length: "mm",
       breadth: "mm",
       diameter: "mm",
+      sizeMm: "mm",
       wireDiameterMm: "mm",
       cutLengthMm: "mm",
       innerDiameterMm: "mm",
@@ -687,21 +688,23 @@ function LeadItemFields({
       weightPerPiece: "kg",
     })[key] ?? "";
 
-  const optionsFor = (key: string) =>
-    [
-      ...new Set(
-        variants
-          .map((variant) => variant.specs[key])
-          .filter(
-            (value) =>
-              value !== null &&
-              value !== undefined &&
-              value !== "" &&
-              !isCustomerInputSpecification(key, value),
-          )
-          .map(String),
-      ),
-    ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const optionsFor = (key: string) => {
+    const fromVariants = variants
+      .map((variant) => variant.specs[key])
+      .filter(
+        (value) =>
+          value !== null &&
+          value !== undefined &&
+          value !== "" &&
+          !isCustomerInputSpecification(key, value),
+      )
+      .map(String);
+    const staticDefaults =
+      key === "crossSection" ? ["round", "square"] : [];
+    return [...new Set([...staticDefaults, ...fromVariants])].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    );
+  };
 
   useEffect(() => {
     if (!parentProductId) {
@@ -801,6 +804,19 @@ function LeadItemFields({
     if (config?.id === "wire" && key === "productForm") {
       if (!/cut/i.test(value)) {
         delete nextSpecs.cutLengthMm;
+      }
+    }
+
+    // Wire: round vs square cross-section uses different size fields
+    if (config?.id === "wire" && key === "crossSection") {
+      if (/square|rect/i.test(value)) {
+        delete nextSpecs.wireDiameterMm;
+        delete nextSpecs.wireDiameterMmInputUnit;
+        delete nextSpecs.wireDiameterMmInch;
+        delete nextSpecs.wireDiameterMmConvertedMm;
+      } else {
+        delete nextSpecs.sizeMm;
+        delete nextSpecs.breadth;
       }
     }
 

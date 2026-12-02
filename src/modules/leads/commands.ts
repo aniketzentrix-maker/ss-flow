@@ -46,6 +46,7 @@ import { normalizeProductGst } from "@/lib/domain/gst";
 import { hashPassword } from "@/lib/auth/password";
 import { validateProductUom } from "@/modules/uom/service";
 import { draftPublishClearFields } from "@/modules/leads/draft-commands";
+import { estimateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 
 type Tx = Prisma.TransactionClient;
 
@@ -1324,6 +1325,13 @@ export type LeadItemPatchInput = {
   width?: string | null;
   length?: string | null;
   diameter?: string | null;
+  sizeMm?: string | null;
+  breadth?: string | null;
+  outerDiameterMm?: string | null;
+  wireDiameterMm?: string | null;
+  cutLengthMm?: string | null;
+  crossSection?: string | null;
+  estimatedWeight?: string | null;
   notes?: string | null;
   requiredDeliveryDate?: string | null;
   promisedDeliveryDate?: string | null;
@@ -1367,7 +1375,12 @@ export async function updateLeadItems(
         );
       }
 
-      const existingItems = await tx.leadItem.findMany({ where: { leadId } });
+      const existingItems = await tx.leadItem.findMany({
+        where: { leadId },
+        include: {
+          parentProduct: { select: { id: true, sku: true, name: true } },
+        },
+      });
       const byId = new Map(existingItems.map((row) => [row.id, row]));
       if (!input.items.length) {
         throw new AppError(400, "VALIDATION", "Provide at least one lead item to update.");
@@ -1393,6 +1406,12 @@ export async function updateLeadItems(
         setOrClearSpec(specs, "width", line.width);
         setOrClearSpec(specs, "length", line.length);
         setOrClearSpec(specs, "diameter", line.diameter);
+        setOrClearSpec(specs, "sizeMm", line.sizeMm);
+        setOrClearSpec(specs, "breadth", line.breadth);
+        setOrClearSpec(specs, "outerDiameterMm", line.outerDiameterMm);
+        setOrClearSpec(specs, "wireDiameterMm", line.wireDiameterMm);
+        setOrClearSpec(specs, "cutLengthMm", line.cutLengthMm);
+        setOrClearSpec(specs, "crossSection", line.crossSection);
 
         const requiredDeliveryDate = parseOptionalDate(line.requiredDeliveryDate);
         const promisedDeliveryDate = parseOptionalDate(line.promisedDeliveryDate);
@@ -1412,6 +1431,34 @@ export async function updateLeadItems(
               ? new Decimal(thicknessTrimmed)
               : null;
 
+        const parentProduct =
+          current.parentProduct ??
+          (typeof specs.productSku === "string" || typeof specs.productName === "string"
+            ? {
+                sku: typeof specs.productSku === "string" ? specs.productSku : "",
+                name: typeof specs.productName === "string" ? specs.productName : "",
+              }
+            : null);
+        const weightConfig = resolveProductFieldConfig(parentProduct);
+        const specsForWeight: Record<string, string> = {};
+        for (const [key, value] of Object.entries(specs)) {
+          if (value == null || value === "") continue;
+          if (typeof value === "string" || typeof value === "number") {
+            const trimmed = String(value).trim();
+            if (trimmed) specsForWeight[key] = trimmed;
+          }
+        }
+        const recalculatedWeight = estimateLeadItemWeightKg({
+          configId: weightConfig?.id ?? null,
+          uom,
+          quantity: line.quantity,
+          specs: specsForWeight,
+        });
+        // Prefer server-side brochure recalc; fall back to client-provided value only if needed.
+        const weightToStore =
+          recalculatedWeight ??
+          (line.estimatedWeight?.trim() ? line.estimatedWeight.trim() : null);
+
         await tx.leadItem.update({
           where: { id: line.id },
           data: {
@@ -1428,6 +1475,7 @@ export async function updateLeadItems(
             ...(gaugeThicknessMm !== undefined ? { gaugeThicknessMm } : {}),
             notes: line.notes === undefined ? current.notes : line.notes?.trim() || null,
             specifications: specs as object,
+            estimatedWeight: weightToStore ? new Decimal(weightToStore) : null,
             ...(requiredDeliveryDate !== undefined
               ? {
                   requiredDeliveryDate,
