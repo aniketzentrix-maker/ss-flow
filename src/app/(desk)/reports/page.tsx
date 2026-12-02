@@ -20,7 +20,7 @@ export default async function ReportsPage() {
   ]);
   return (
     <div className="mx-auto max-w-[1280px] space-y-8">
-      <PageHeader title="Reports" detail="Server-side aggregates; export via /api/v1/reports/{name}." />
+      <PageHeader title="Reports" detail="Operational insights across your business modules." />
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {[
           ["Purchase order report", "/reports/purchase-orders", "Supplier, material, ordered, received, and pending quantities."],
