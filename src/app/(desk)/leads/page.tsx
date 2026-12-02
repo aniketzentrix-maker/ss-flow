@@ -8,11 +8,11 @@ import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { when } from "@/lib/format";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
-import { LeadDraftRecoveryBanner } from "@/components/leads/lead-draft-recovery-banner";
+import { LeadDiscardedDraftList, LeadDraftRecoveryBanner } from "@/components/leads/lead-draft-recovery-banner";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
 import { leadSourceLabel, leadStatusLabel, leadStatusTone } from "@/modules/leads/status";
 import { leadDashboardStats, listLeads } from "@/modules/leads/queries";
-import { listMyLeadDrafts } from "@/modules/leads/draft-commands";
+import { listMyDiscardedLeadDrafts, listMyLeadDrafts } from "@/modules/leads/draft-commands";
 import { listEmployees } from "@/lib/queries";
 
 type LeadRow = Awaited<ReturnType<typeof listLeads>>["rows"][number];
@@ -35,7 +35,7 @@ export default async function LeadsPage({
   const plantIds = await plantIdsForSession(session);
   const params = await searchParams;
   const page = Number(params.page ?? "1");
-  const [stats, list, employees, drafts] = await Promise.all([
+  const [stats, list, employees, drafts, discardedDrafts] = await Promise.all([
     leadDashboardStats(plantIds),
     listLeads({
       plantIds,
@@ -50,6 +50,7 @@ export default async function LeadsPage({
     }),
     listEmployees(plantIds),
     listMyLeadDrafts(session).catch(() => []),
+    listMyDiscardedLeadDrafts(session).catch(() => []),
   ]);
 
   return (
@@ -92,6 +93,7 @@ export default async function LeadsPage({
       </Suspense>
 
       {session.permissions.has("lead.manage") ? <LeadDraftRecoveryBanner drafts={drafts} /> : null}
+      {session.permissions.has("lead.manage") ? <LeadDiscardedDraftList drafts={discardedDrafts} /> : null}
 
       <DataTable<LeadRow>
         columns={[

@@ -303,7 +303,7 @@ export async function listLeads(filters: LeadListFilters) {
     plantId: { in: filters.plantIds },
     deletedAt: null,
     // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.
-    ...(filters.status ? { status: filters.status } : { status: { not: "DRAFT" } }),
+    ...(filters.status ? { status: filters.status } : { status: { notIn: ["DRAFT", "DISCARDED"] } }),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
     ...(filters.overdueFollowUp

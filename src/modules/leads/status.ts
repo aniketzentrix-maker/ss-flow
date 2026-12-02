@@ -68,6 +68,7 @@ export { LEAD_ORDER_TYPES, type LeadOrderType, isCustomLeadOrder, leadOrderTypeL
 
 export const LEAD_STATUSES = [
   "DRAFT",
+  "DISCARDED",
   "NEW",
   "CONTACTED",
   "FOLLOW_UP",
@@ -89,6 +90,7 @@ export const DEPRECATED_MANUAL_LEAD_STATUSES: readonly LeadStatus[] = ["VERIFICA
 /** Pipeline order for UI: progress stages first, then hold / closed outcomes. */
 export const LEAD_STATUS_FLOW_ORDER: readonly LeadStatus[] = [
   "DRAFT",
+  "DISCARDED",
   "NEW",
   "CONTACTED",
   "FOLLOW_UP",
@@ -115,6 +117,11 @@ export const LEAD_STATUS_META: Record<
     label: "Draft",
     description: "Incomplete lead — autosaved; not yet submitted",
     kind: "progress",
+  },
+  DISCARDED: {
+    label: "Discarded draft",
+    description: "Draft retained for audit; it is no longer resumable.",
+    kind: "terminal",
   },
   NEW: {
     label: "New enquiry",
@@ -195,7 +202,7 @@ export function leadStatusDescription(status: string) {
 export function leadStatusTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
   const key = status.toUpperCase();
   if (key === "CONVERTED") return "success";
-  if (["LOST", "REJECTED"].includes(key)) return "danger";
+  if (["LOST", "REJECTED", "DISCARDED"].includes(key)) return "danger";
   if (["ON_HOLD", "VERIFICATION_PENDING", "SAMPLE_APPROVAL"].includes(key)) return "warning";
   if (["NEGOTIATION", "QUOTATION_SENT", "FOLLOW_UP"].includes(key)) return "info";
   if (key === "VERIFIED") return "info";
@@ -221,10 +228,11 @@ export function manualLeadStatusOptions(from: string, orderType?: string | null)
   );
 }
 
-const TERMINAL: LeadStatus[] = ["CONVERTED", "LOST", "REJECTED"];
+const TERMINAL: LeadStatus[] = ["CONVERTED", "LOST", "REJECTED", "DISCARDED"];
 
 const TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
   DRAFT: ["NEW"],
+  DISCARDED: [],
   NEW: ["CONTACTED", "FOLLOW_UP", "ON_HOLD", "LOST", "REJECTED"],
   CONTACTED: ["FOLLOW_UP", "QUOTATION_SENT", "ON_HOLD", "LOST", "REJECTED"],
   FOLLOW_UP: ["CONTACTED", "QUOTATION_SENT", "ON_HOLD", "LOST", "REJECTED"],

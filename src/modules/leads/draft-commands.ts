@@ -252,6 +252,36 @@ export async function listMyLeadDrafts(session: SessionUser) {
   }));
 }
 
+export async function listMyDiscardedLeadDrafts(session: SessionUser) {
+  allow(session, "lead.manage");
+  const plantIds = await plantIdsForSession(session);
+  const rows = await prisma.lead.findMany({
+    where: { plantId: { in: plantIds }, deletedAt: null, status: "DISCARDED", createdById: session.userId },
+    orderBy: { updatedAt: "desc" },
+    take: 25,
+    select: {
+      id: true, leadNumber: true, customerName: true, companyName: true, updatedAt: true,
+      statusHistory: {
+        where: { newStatus: "DISCARDED" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { createdAt: true, changedBy: { select: { name: true, email: true } } },
+      },
+    },
+  });
+  return rows.map((row) => {
+    const event = row.statusHistory[0];
+    return {
+      id: row.id,
+      leadNumber: row.leadNumber,
+      customerName: row.customerName,
+      companyName: row.companyName,
+      discardedAt: event?.createdAt?.toISOString() ?? row.updatedAt.toISOString(),
+      discardedBy: event?.changedBy.name || event?.changedBy.email || "Unknown user",
+    };
+  });
+}
+
 export async function getLeadDraft(session: SessionUser, draftId: string) {
   allow(session, "lead.manage");
   const plantIds = await plantIdsForSession(session);
@@ -302,13 +332,25 @@ export async function discardLeadDraft(session: SessionUser, draftId: string, ke
       const draft = await assertDraftOwned(tx, draftId, session, plantIds);
       await tx.lead.update({
         where: { id: draft.id },
-        data: { deletedAt: new Date(), draftFormSnapshot: Prisma.DbNull },
+        data: { status: "DISCARDED", lastActivityAt: new Date() },
+      });
+      await recordLeadStatus(tx, draft.id, session.userId, "DRAFT", "DISCARDED", "Draft lead discarded", {
+        skipLeadUpdate: true,
       });
       await addLeadActivity(tx, {
         leadId: draft.id,
         userId: session.userId,
         activityType: "draft_discarded",
         description: "Draft lead discarded.",
+        skipLeadUpdate: true,
+      });
+      await audit(tx, {
+        userId: session.userId,
+        action: "lead.draft.discard",
+        resource: "lead",
+        resourceId: draft.id,
+        reason: "Draft lead discarded",
+        payload: { status: "DISCARDED" },
       });
       return { id: draft.id };
     },

@@ -2033,6 +2033,25 @@ export function LeadCreateForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Next.js can preserve this client component when only ?draftId changes
+  // (for example, clicking Resume from the draft banner). defaultValues are
+  // mount-only in react-hook-form, so hydrate the new server snapshot explicitly.
+  useEffect(() => {
+    if (!initialDraftId || !initialDraftSnapshot) return;
+    form.reset({
+      ...form.getValues(),
+      ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
+    });
+    draftAutosave.setDraftId(initialDraftId);
+    if (initialDraftLeadNumber) draftAutosave.setLeadNumber(initialDraftLeadNumber);
+    draftAutosave.markSyncedHash({
+      ...form.getValues(),
+      ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
+    });
+    // The route transition is the intentional external change that triggers this reset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDraftId, initialDraftSnapshot]);
+
   async function discardDraft(id: string) {
     try {
       const response = await fetch(`/api/v1/leads/drafts/${id}`, {
