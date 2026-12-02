@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { DeskFormPage } from "@/components/desk";
 import { LeadEditDeliveryForm } from "@/components/leads/lead-edit-delivery-form";
 import { requirePage } from "@/lib/access";
@@ -17,6 +17,7 @@ export default async function EditLeadPage({
   const { id } = await params;
   const lead = await leadDetail(id, session.plantIds);
   if (!lead) notFound();
+  if (lead.status === "DRAFT") redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);
 
   return (
     <DeskFormPage

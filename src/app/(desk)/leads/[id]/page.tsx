@@ -552,7 +552,11 @@ export default async function LeadDetailPage({
         action={
           <div className="flex flex-wrap items-center gap-2">
             {session.permissions.has("lead.manage") && lead.status !== "CONVERTED" ? (
-              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit lead</DetailActionLink>
+              <DetailActionLink
+                href={lead.status === "DRAFT" ? `/leads/new?draftId=${encodeURIComponent(lead.id)}` : `/leads/${lead.id}/edit`}
+              >
+                {lead.status === "DRAFT" ? "Resume lead" : "Edit lead"}
+              </DetailActionLink>
             ) : null}
             {lead.salesOrder ? (
               <DetailActionLink href={`/sales/${lead.salesOrder.id}`}>

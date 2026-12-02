@@ -14,6 +14,15 @@ export type LeadDraftSummary = {
   createdAt: string;
 };
 
+export type LeadDiscardedDraftSummary = {
+  id: string;
+  leadNumber: string;
+  customerName: string;
+  companyName: string | null;
+  discardedAt: string;
+  discardedBy: string;
+};
+
 export function LeadDraftRecoveryBanner({
   drafts,
   onDiscard,
@@ -68,5 +77,26 @@ export function LeadDraftRecoveryBanner({
         ))}
       </ul>
     </AlertCallout>
+  );
+}
+
+export function LeadDiscardedDraftList({ drafts }: { drafts: LeadDiscardedDraftSummary[] }) {
+  if (!drafts.length) return null;
+  return (
+    <section className="mb-4 rounded-xl border border-border bg-muted/20 p-4">
+      <p className="text-sm font-semibold">Discarded drafts</p>
+      <p className="mt-1 text-xs text-muted">These records stay available for audit and are not resumable.</p>
+      <div className="mt-3 space-y-2">
+        {drafts.map((draft) => (
+          <div key={draft.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card px-3 py-2 text-sm">
+            <div>
+              <p className="font-medium">{draft.leadNumber}<span className="ml-2 text-xs font-normal text-danger">Discarded</span></p>
+              <p className="text-xs text-muted">{draft.companyName || draft.customerName || "Untitled"}</p>
+            </div>
+            <p className="text-xs text-muted">By {draft.discardedBy} · {new Date(draft.discardedAt).toLocaleString("en-IN")}</p>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -38,7 +38,7 @@ export default async function LeadReportsPage({
     <div className="mx-auto max-w-[1280px] space-y-6">
       <PageHeader
         title="Lead reports"
-        detail="Pipeline funnel, quote conversion, and win/loss analytics. JSON: /api/v1/reports/leads"
+        detail="Pipeline funnel, quote conversion, and win/loss analytics."
         action={
           <Link className="text-sm text-info hover:underline" href="/leads">
             Back to leads
