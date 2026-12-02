@@ -6,11 +6,13 @@ import { LeadListFilters } from "@/components/leads/lead-list-filters";
 import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
-import { labelFor, when } from "@/lib/format";
+import { when } from "@/lib/format";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
+import { LeadDraftRecoveryBanner } from "@/components/leads/lead-draft-recovery-banner";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
 import { leadSourceLabel, leadStatusLabel, leadStatusTone } from "@/modules/leads/status";
 import { leadDashboardStats, listLeads } from "@/modules/leads/queries";
+import { listMyLeadDrafts } from "@/modules/leads/draft-commands";
 import { listEmployees } from "@/lib/queries";
 
 type LeadRow = Awaited<ReturnType<typeof listLeads>>["rows"][number];
@@ -33,7 +35,7 @@ export default async function LeadsPage({
   const plantIds = await plantIdsForSession(session);
   const params = await searchParams;
   const page = Number(params.page ?? "1");
-  const [stats, list, employees] = await Promise.all([
+  const [stats, list, employees, drafts] = await Promise.all([
     leadDashboardStats(plantIds),
     listLeads({
       plantIds,
@@ -47,6 +49,7 @@ export default async function LeadsPage({
       page,
     }),
     listEmployees(plantIds),
+    listMyLeadDrafts(session).catch(() => []),
   ]);
 
   return (
@@ -87,6 +90,8 @@ export default async function LeadsPage({
       <Suspense fallback={null}>
         <LeadListFilters employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))} />
       </Suspense>
+
+      {session.permissions.has("lead.manage") ? <LeadDraftRecoveryBanner drafts={drafts} /> : null}
 
       <DataTable<LeadRow>
         columns={[

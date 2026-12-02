@@ -112,6 +112,17 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
       }
 
       if (savingRef.current) {
+        if (opts?.beacon && typeof navigator.sendBeacon === "function") {
+          const payload = buildPayload(values, {
+            draftId: draftIdRef.current,
+            contentHash: hash,
+            meaningfulChange,
+          });
+          persistLocal(values, draftIdRef.current);
+          const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+          navigator.sendBeacon("/api/v1/leads/draft", blob);
+          return null;
+        }
         pendingRef.current = true;
         persistLocal(values, draftIdRef.current);
         return null;

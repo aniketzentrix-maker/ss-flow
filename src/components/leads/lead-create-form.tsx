@@ -2025,20 +2025,6 @@ export function LeadCreateForm({
   });
 
   useEffect(() => {
-    if (initialDraftId || initialDraftSnapshot) return;
-    const localDraft = draftAutosave.readLocal();
-    if (!localDraft?.values) return;
-    form.reset({
-      ...form.getValues(),
-      ...normalizeDraftSnapshot(localDraft.values, defaultUom),
-    });
-    if (localDraft.draftId) draftAutosave.setDraftId(localDraft.draftId);
-    toast.info("Recovered the latest local lead draft.");
-    // Local recovery intentionally runs once when opening a fresh lead form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
     if (initialDraftLeadNumber) draftAutosave.setLeadNumber(initialDraftLeadNumber);
     if (initialDraftSnapshot) {
       draftAutosave.markSyncedHash(form.getValues());
