@@ -139,7 +139,6 @@ export const SIDEBAR_BLOCKS: SidebarBlock[] = [
   { type: "link", href: "/sales" },
   { type: "link", href: "/purchase-orders" },
   { type: "link", href: "/requisitions" },
-  { type: "link", href: "/settings" },
   { type: "group", id: "jobs", label: "Jobs", hrefs: ["/jobs", "/job-approvals"] },
   {
     type: "group",
