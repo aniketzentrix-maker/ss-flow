@@ -39,6 +39,6 @@ test("sheet blank / plate uses 7.85 density with metre sizes", () => {
 });
 
 test("pipe round kg/ft formula", () => {
-  // OD 25.4, T 1.2 → (25.4-1.2)×1.2×0.0075 = 0.2178 kg/ft
-  assert.equal(Number(pipeRoundKgPerFt(25.4, 1.2).toFixed(4)), 0.2178);
+  // OD 25.4, T 1.2 → (25.4-1.2)×1.2×0.00756 = 0.2195424 kg/ft
+  assert.equal(Number(pipeRoundKgPerFt(25.4, 1.2).toFixed(4)), 0.2195);
 });

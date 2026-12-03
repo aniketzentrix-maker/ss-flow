@@ -151,8 +151,9 @@ const farmaConfig: ProductSpecConfig = {
     { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
     { key: "finish", label: "Finish", type: "select", required: true, pricing: true },
     { key: "thickness", label: "Thickness", type: "select", required: true, unit: "mm", pricing: true },
-    { key: "length", label: "Length", type: "number", required: true, unit: "mm", pricing: true },
-    { key: "breadth", label: "Breadth", type: "number", required: true, unit: "mm", pricing: true },
+    // Farma L×B are industry inch sizes (e.g. 11.5 × 7); blank formula converts to metres.
+    { key: "length", label: "Length", type: "number", required: true, unit: "inch", pricing: true },
+    { key: "breadth", label: "Breadth", type: "number", required: true, unit: "inch", pricing: true },
     { key: "productionRemarks", label: "Production Remarks", type: "select", pricing: false },
   ],
 };
