@@ -55,6 +55,7 @@ import { usePost } from "@/components/use-post";
 import { deriveLeadOrderTypeFromBusinessCategories, LEAD_GRADE_OPTIONS } from "@/modules/leads/order-type";
 import {
   calculateLeadItemWeightKg,
+  formatPerPieceWeightLabel,
   requiresDimensionsForPieceWeight,
 } from "@/modules/leads/estimate-item-weight";
 import {
@@ -579,6 +580,10 @@ function LeadItemFields({
   }, [config?.id, uom, quantity, selectedSpecs]);
   const autoEstimatedWeight =
     weightCalculation.status === "calculated" ? weightCalculation.totalWeightKg : "";
+  const perPieceWeightLabel =
+    weightCalculation.status === "calculated" && normalizeUom(uom || "") === "PCS"
+      ? formatPerPieceWeightLabel(weightCalculation.unitWeightKg)
+      : null;
 
   // Fallback for unconfigured products
   const hiddenKeys = new Set([
@@ -1321,6 +1326,12 @@ function LeadItemFields({
             disabled={!selectedParent || weightCalculation.status !== "calculated"}
             value={autoEstimatedWeight}
           />
+          {perPieceWeightLabel ? (
+            <span className="mt-1 block text-xs text-muted">
+              Per piece: <span className="font-medium text-foreground">{perPieceWeightLabel}</span>
+              {autoEstimatedWeight ? ` · Total ${autoEstimatedWeight} kg` : ""}
+            </span>
+          ) : null}
           {weightCalculation.status === "incomplete" && normalizeUom(uom || "") === "PCS" && requiresDimensionsForPieceWeight(config?.id ?? null) ? (
             <span className="mt-1 block text-xs text-danger">{weightCalculation.message}</span>
           ) : null}

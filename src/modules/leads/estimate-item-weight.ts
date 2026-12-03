@@ -2,6 +2,7 @@ import { gaugeInputToThicknessMm } from "@/lib/domain/sheet-gauge";
 import { inchInputToMm } from "@/lib/domain/dimension-units";
 import { normalizeUom } from "@/lib/domain/uom";
 import {
+  MM_PER_INCH,
   circleWeightKg,
   kgFromPerFt,
   pipeRoundKgPerFt,
@@ -118,8 +119,30 @@ export type EstimateLeadItemWeightInput = {
 };
 
 export type LeadItemWeightCalculation =
-  | { status: "calculated"; totalWeightKg: string }
-  | { status: "incomplete"; totalWeightKg: null; message: string };
+  | {
+      status: "calculated";
+      totalWeightKg: string;
+      /** Per-piece (or per-ft for FT wire) weight in kg when formula-based. */
+      unitWeightKg?: string | null;
+    }
+  | {
+      status: "incomplete";
+      totalWeightKg: null;
+      unitWeightKg?: null;
+      message: string;
+    };
+
+/** Human label for per-piece weight (grams when under 1 kg). */
+export function formatPerPieceWeightLabel(unitWeightKg: string | null | undefined): string | null {
+  if (unitWeightKg == null || !String(unitWeightKg).trim()) return null;
+  const kg = Number(unitWeightKg);
+  if (!Number.isFinite(kg) || kg <= 0) return null;
+  if (kg < 1) {
+    const grams = Math.round(kg * 1000);
+    return `${grams} g / pc`;
+  }
+  return `${formatKg(kg)} kg / pc`;
+}
 
 export function requiresDimensionsForPieceWeight(configId: string | null) {
   return [
@@ -173,18 +196,31 @@ export function calculateLeadItemWeightKg(
       return {
         status: "incomplete",
         totalWeightKg: null,
+        unitWeightKg: null,
         message: "Enter positive, finite thickness, width, and length to calculate sheet weight.",
       };
     }
+    const unitKg = sheetPlateWeightKg(dims.width, dims.length, dims.thickness);
     return {
       status: "calculated",
-      totalWeightKg: formatKg(sheetPlateWeightKg(dims.width, dims.length, dims.thickness) * qty),
+      unitWeightKg: formatKg(unitKg),
+      totalWeightKg: formatKg(unitKg * qty),
     };
   }
   const weight = estimateWithDimensions(input, qty, uom);
-  return weight == null || !Number.isFinite(Number(weight))
-    ? { status: "incomplete", totalWeightKg: null, message: "Complete valid product dimensions to calculate weight." }
-    : { status: "calculated", totalWeightKg: weight };
+  if (weight == null || !Number.isFinite(Number(weight.totalWeightKg))) {
+    return {
+      status: "incomplete",
+      totalWeightKg: null,
+      unitWeightKg: null,
+      message: "Complete valid product dimensions to calculate weight.",
+    };
+  }
+  return {
+    status: "calculated",
+    totalWeightKg: weight.totalWeightKg,
+    unitWeightKg: weight.unitWeightKg,
+  };
 }
 
 /**
@@ -200,7 +236,7 @@ function estimateWithDimensions(
   input: EstimateLeadItemWeightInput,
   qty: number,
   uom: string,
-): string | null {
+): { totalWeightKg: string; unitWeightKg: string | null } | null {
   const specs = input.specs;
   const config = input.configId;
 
@@ -231,8 +267,11 @@ function estimateWithDimensions(
         unitKg = kgFromPerFt(roundWireRodKgPerFt(wireD), cutL);
         usedBrochureFormula = true;
       } else if (wireD != null && isFtUom(uom)) {
-        // Quantity is feet of wire
-        return formatKg(roundWireRodKgPerFt(wireD) * qty);
+        const perFt = roundWireRodKgPerFt(wireD);
+        return {
+          unitWeightKg: formatKg(perFt),
+          totalWeightKg: formatKg(perFt * qty),
+        };
       }
     }
   } else if (config === "blank") {
@@ -267,23 +306,30 @@ function estimateWithDimensions(
     const w = widthMm(specs);
     const l = parsePositive(specs.length);
     const b = parsePositive(specs.breadth);
+    // Farma L×B are entered in inches; Sheet Blank formula needs sizes in metres (via mm).
     if (t != null && l != null && b != null) {
-      unitKg = sheetPlateWeightKg(b, l, t);
+      unitKg = sheetBlankWeightKg(b * MM_PER_INCH, l * MM_PER_INCH, t);
       usedBrochureFormula = true;
     } else if (t != null && w != null && l != null) {
-      unitKg = sheetPlateWeightKg(w, l, t);
+      unitKg = sheetBlankWeightKg(w * MM_PER_INCH, l * MM_PER_INCH, t);
       usedBrochureFormula = true;
     }
   }
 
   if (usedBrochureFormula && unitKg != null) {
-    return formatKg(unitKg * qty);
+    return {
+      unitWeightKg: formatKg(unitKg),
+      totalWeightKg: formatKg(unitKg * qty),
+    };
   }
 
   // Fallbacks when brochure formula inputs are incomplete
   const perPieceKg = parsePositive(specs.weightPerPiece);
   if (perPieceKg != null && isPcsUom(uom)) {
-    return formatKg(qty * perPieceKg);
+    return {
+      unitWeightKg: formatKg(perPieceKg),
+      totalWeightKg: formatKg(qty * perPieceKg),
+    };
   }
 
   return null;

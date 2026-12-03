@@ -10,6 +10,7 @@ import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import {
   buildWeightSpecsFromEditableFields,
   calculateLeadItemWeightKg,
+  formatPerPieceWeightLabel,
   requiresDimensionsForPieceWeight,
 } from "@/modules/leads/estimate-item-weight";
 
@@ -149,6 +150,10 @@ export function LeadRequestedItemsPanel({
   }, [draft]);
   const autoEstimatedWeight =
     weightCalculation?.status === "calculated" ? weightCalculation.totalWeightKg : "";
+  const perPieceWeightLabel =
+    weightCalculation?.status === "calculated" && normalizeUom(draft?.uom || "") === "PCS"
+      ? formatPerPieceWeightLabel(weightCalculation.unitWeightKg)
+      : null;
 
   const columns = canEdit
     ? [...baseColumns, { key: "actions", label: "Action", align: "center" as const, minWidth: 64 }]
@@ -432,7 +437,13 @@ export function LeadRequestedItemsPanel({
                   onChange={(event) => patchDraft({ width: event.target.value })}
                 />
               </Field>
-              <Field label="Length">
+              <Field
+                label={
+                  draft.weightConfigId === "farma" || draft.weightConfigId === "laser_cut_farma"
+                    ? "Length (inch)"
+                    : "Length"
+                }
+              >
                 <input
                   className={fieldClass}
                   value={draft.length}
@@ -474,7 +485,13 @@ export function LeadRequestedItemsPanel({
                 </Field>
               ) : null}
               {showBreadth ? (
-                <Field label="Breadth">
+                <Field
+                  label={
+                    draft.weightConfigId === "farma" || draft.weightConfigId === "laser_cut_farma"
+                      ? "Breadth (inch)"
+                      : "Breadth"
+                  }
+                >
                   <input
                     className={fieldClass}
                     value={draft.breadth}
@@ -533,6 +550,12 @@ export function LeadRequestedItemsPanel({
                     autoEstimatedWeight ? undefined : "Complete dimensions to calculate"
                   }
                 />
+                {perPieceWeightLabel ? (
+                  <span className="mt-1 block text-xs text-muted">
+                    Per piece: <span className="font-medium text-foreground">{perPieceWeightLabel}</span>
+                    {autoEstimatedWeight ? ` · Total ${autoEstimatedWeight} kg` : ""}
+                  </span>
+                ) : null}
                 {weightCalculation?.status === "incomplete" && normalizeUom(draft.uom) === "PCS" && requiresDimensionsForPieceWeight(draft.weightConfigId) ? (
                   <span className="mt-1 block text-xs text-danger">{weightCalculation.message}</span>
                 ) : null}

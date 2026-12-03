@@ -5,6 +5,7 @@ import {
   calculateLeadItemWeightKg,
   estimateEditedLeadItemWeightKg,
   estimateLeadItemWeightKg,
+  formatPerPieceWeightLabel,
 } from "@/modules/leads/estimate-item-weight";
 
 test("kg uom without formula dims uses quantity as weight", () => {
@@ -65,6 +66,7 @@ test("PCS sheet uses dimensions and reports incomplete or invalid dimensions", (
   };
   assert.deepEqual(calculateLeadItemWeightKg(input), {
     status: "calculated",
+    unitWeightKg: "0.004",
     totalWeightKg: "3.925",
   });
   const invalidSpecs: Record<string, string>[] = [
@@ -166,8 +168,8 @@ test("square_rod uses L×B×0.0024", () => {
   assert.equal(kg, "2.88");
 });
 
-test("pipe uses (OD-T)×T×0.0075 per ft", () => {
-  // (25.4-1.2)×1.2×0.0075 × 20 ft = 0.2178 × 20 = 4.356 → 4.356
+test("pipe uses (OD-T)×T×0.00756 per ft", () => {
+  // (25.4-1.2)×1.2×0.00756 × 20 ft = 0.2195424 × 20 = 4.390848 → 4.391
   const kg = estimateLeadItemWeightKg({
     configId: "pipe",
     uom: "PCS",
@@ -178,7 +180,22 @@ test("pipe uses (OD-T)×T×0.0075 per ft", () => {
       length: String(20 * MM_PER_FT),
     },
   });
-  assert.equal(kg, "4.356");
+  assert.equal(kg, "4.391");
+});
+
+test("farma PCS uses sheet-blank formula with L×B in inches", () => {
+  // 11.5" × 7" × 0.9 mm × 100 pcs → (0.2921×0.1778×7.85×0.9)×100 ≈ 36.692
+  const result = calculateLeadItemWeightKg({
+    configId: "farma",
+    uom: "PCS",
+    quantity: "100",
+    specs: { thickness: "0.9", length: "11.5", breadth: "7" },
+  });
+  assert.equal(result.status, "calculated");
+  if (result.status !== "calculated") return;
+  assert.equal(result.totalWeightKg, "36.692");
+  assert.equal(result.unitWeightKg, "0.367");
+  assert.equal(formatPerPieceWeightLabel(result.unitWeightKg), "367 g / pc");
 });
 
 test("blank uses sheet blank formula", () => {
@@ -296,7 +313,7 @@ test("edit helper: circle, pipe, blank/sheet, quantity and UOM parity with creat
       length: String(20 * MM_PER_FT),
     },
   });
-  assert.equal(pipe, "4.356");
+  assert.equal(pipe, "4.391");
 
   const sheet = estimateEditedLeadItemWeightKg({
     configId: "sheet",

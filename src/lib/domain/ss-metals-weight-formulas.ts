@@ -1,26 +1,34 @@
 /**
  * SS Metals brochure weight formulas (weight chart constants).
- * Source: Brochure_ss_metals.pdf — Round/Square wire-rod, Circle, Blank, Pipe, Sheet.
+ * Source: Brochure_ss_metals.pdf — used for Est. weight when UOM = PCS.
+ *
+ * | Product | Formula | Result | Inputs |
+ * |---------|---------|--------|--------|
+ * | Sheet Circle | Size² × 3.976 × T | g/piece | Size inches, T mm |
+ * | Sheet Blank / Sheet / Farma | S1 × S2 × 7.85 × T | kg/piece | S1,S2 metres, T mm |
+ * | Round Wire/Rod | D² × 0.0019 | kg/ft | D mm |
+ * | Rect/Square Wire/Rod | L × B × 0.0024 | kg/ft | L,B mm cross-section |
+ * | Pipe Round | (OD − T) × T × 0.00756 | kg/ft | OD,T mm |
  */
 
 export const MM_PER_FT = 304.8;
 export const MM_PER_INCH = 25.4;
 export const MM_PER_METRE = 1000;
 
-/** Round wire/rod: Diameter² × 0.0019 → kg per ft (D in mm). */
+/** Round wire/rod: Diameter × Diameter × 0.0019 → kg per ft (D in mm). */
 export const ROUND_WIRE_ROD_KG_PER_FT_FACTOR = 0.0019;
 
-/** Rectangle/square wire/rod: L × B × 0.0024 → kg per ft (cross-section mm). */
+/** Rectangle/square wire/rod: Length × Breadth × 0.0024 → kg per ft (cross-section mm). */
 export const SQUARE_WIRE_ROD_KG_PER_FT_FACTOR = 0.0024;
 
-/** Sheet circle: Size² × 3.976 × T → grams per piece (Size inches, T mm). */
+/** Sheet circle: Size × Size × 3.976 × Thickness → grams per piece (Size inches, T mm). */
 export const CIRCLE_GM_FACTOR = 3.976;
 
-/** Sheet blank / plate density factor (sizes in metres, T in mm → kg). */
+/** Sheet blank / plate / farma: Size1 × Size2 × 7.85 × thickness (sizes metres, T mm → kg). */
 export const STEEL_DENSITY_FACTOR = 7.85;
 
-/** Pipe round: (OD − T) × T × 0.0075 → kg per ft (OD, T in mm). */
-export const PIPE_ROUND_KG_PER_FT_FACTOR = 0.0075;
+/** Pipe round: (OD − Thickness) × Thickness × 0.00756 → kg per ft (OD, T in mm). */
+export const PIPE_ROUND_KG_PER_FT_FACTOR = 0.00756;
 
 export function lengthMmToFt(lengthMm: number): number {
   return lengthMm / MM_PER_FT;
