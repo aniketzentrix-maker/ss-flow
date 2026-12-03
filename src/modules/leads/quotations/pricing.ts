@@ -1,4 +1,5 @@
 import { quotationMaxDiscountPct } from "@/modules/leads/quotations/config";
+import { quantityInRateUom } from "@/lib/domain/uom";
 
 export type QuotationLineInput = {
   listRate?: string | null;
@@ -39,6 +40,30 @@ export function computeLineAmount(qty: string, rate: string) {
   const r = Number(rate);
   if (!Number.isFinite(q) || !Number.isFinite(r)) return "0";
   return (q * r).toFixed(2);
+}
+
+export function computeLineAmountForUom(input: {
+  qty: string;
+  rate: string;
+  quantityUom: string;
+  pricingBasis?: string | null;
+  totalWeightKg?: string | null;
+}) {
+  const rateUom =
+    input.pricingBasis?.toUpperCase() === "PER_KG"
+      ? "KG"
+      : input.pricingBasis?.toUpperCase() === "PER_PIECE"
+        ? "PCS"
+        : input.quantityUom;
+  const rateQuantity = quantityInRateUom(
+    input.qty,
+    input.quantityUom,
+    rateUom,
+    input.totalWeightKg,
+  );
+  const rate = Number(input.rate);
+  if (rateQuantity == null || !Number.isFinite(rate)) return null;
+  return (rateQuantity * rate).toFixed(2);
 }
 
 export function computeQuotationTotals(input: {

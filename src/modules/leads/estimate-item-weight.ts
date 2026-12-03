@@ -1,5 +1,6 @@
 import { gaugeInputToThicknessMm } from "@/lib/domain/sheet-gauge";
 import { inchInputToMm } from "@/lib/domain/dimension-units";
+import { normalizeUom } from "@/lib/domain/uom";
 import {
   circleWeightKg,
   kgFromPerFt,
@@ -70,10 +71,6 @@ function isPcsUom(uom: string) {
   return uom === "PCS" || uom === "PC" || uom === "PIECE" || uom === "PIECES";
 }
 
-function isKgUom(uom: string) {
-  return uom === "KG" || uom === "KGS";
-}
-
 function isFtUom(uom: string) {
   return uom === "FT" || uom === "FEET" || uom === "FOOT";
 }
@@ -120,16 +117,90 @@ export type EstimateLeadItemWeightInput = {
   specs: Record<string, string>;
 };
 
+export type LeadItemWeightCalculation =
+  | { status: "calculated"; totalWeightKg: string }
+  | { status: "incomplete"; totalWeightKg: null; message: string };
+
+export function requiresDimensionsForPieceWeight(configId: string | null) {
+  return [
+    "sheet",
+    "blank",
+    "farma",
+    "laser_cut_farma",
+    "circle",
+    "rod",
+    "round_rod",
+    "square_rod",
+    "wire",
+    "pipe",
+  ].includes(configId ?? "");
+}
+
+function sheetDimensions(specs: Record<string, string>) {
+  const thickness = thicknessMm(specs);
+  const width = widthMm(specs);
+  const length = parsePositive(specs.length);
+  if (thickness != null && width != null && length != null) {
+    return { thickness, width, length };
+  }
+  return null;
+}
+
+/** Central UOM-aware conversion to total kilograms. */
+export function calculateLeadItemWeightKg(
+  input: EstimateLeadItemWeightInput,
+): LeadItemWeightCalculation {
+  const qty = parsePositive(input.quantity);
+  if (qty == null) {
+    return { status: "incomplete", totalWeightKg: null, message: "Enter a valid quantity greater than zero." };
+  }
+
+  const uom = normalizeUom(input.uom);
+  if (uom === "KG") return { status: "calculated", totalWeightKg: formatKg(qty) };
+  if (uom === "MT") {
+    const totalWeightKg = qty * 1000;
+    if (!Number.isFinite(totalWeightKg)) {
+      return { status: "incomplete", totalWeightKg: null, message: "The total weight is outside the supported range." };
+    }
+    return { status: "calculated", totalWeightKg: formatKg(totalWeightKg) };
+  }
+
+  const config = input.configId;
+  const specs = input.specs;
+  if (uom === "PCS" && ["sheet", "blank"].includes(config ?? "")) {
+    const dims = sheetDimensions(specs);
+    if (!dims) {
+      return {
+        status: "incomplete",
+        totalWeightKg: null,
+        message: "Enter positive, finite thickness, width, and length to calculate sheet weight.",
+      };
+    }
+    return {
+      status: "calculated",
+      totalWeightKg: formatKg(sheetPlateWeightKg(dims.width, dims.length, dims.thickness) * qty),
+    };
+  }
+  const weight = estimateWithDimensions(input, qty, uom);
+  return weight == null || !Number.isFinite(Number(weight))
+    ? { status: "incomplete", totalWeightKg: null, message: "Complete valid product dimensions to calculate weight." }
+    : { status: "calculated", totalWeightKg: weight };
+}
+
 /**
  * Estimated line weight in kg for CRM / logistics hints.
- * Brochure formulas win whenever product dims are complete (even if UOM is KG).
- * Returns null when dimensions are insufficient.
+ * Returns the calculated line weight in kg, or null when required dimensions are incomplete.
  */
 export function estimateLeadItemWeightKg(input: EstimateLeadItemWeightInput): string | null {
-  const qty = parsePositive(input.quantity);
-  if (qty == null) return null;
+  const result = calculateLeadItemWeightKg(input);
+  return result.status === "calculated" ? result.totalWeightKg : null;
+}
 
-  const uom = input.uom.trim().toUpperCase();
+function estimateWithDimensions(
+  input: EstimateLeadItemWeightInput,
+  qty: number,
+  uom: string,
+): string | null {
   const specs = input.specs;
   const config = input.configId;
 
@@ -215,10 +286,6 @@ export function estimateLeadItemWeightKg(input: EstimateLeadItemWeightInput): st
     return formatKg(qty * perPieceKg);
   }
 
-  if (isKgUom(uom)) {
-    return formatKg(qty);
-  }
-
   return null;
 }
 
@@ -268,6 +335,14 @@ export function buildWeightSpecsFromEditableFields(
     // undefined = field not part of this patch; leave baseSpecs value alone
     if (raw === undefined) return;
     const trimmed = raw == null ? "" : String(raw).trim();
+    const derivedKeys: Partial<Record<keyof LeadItemWeightEditableFields, string[]>> = {
+      thickness: ["thicknessConvertedMm", "thicknessInputUnit", "thicknessGauge"],
+      width: ["widthConvertedMm", "widthInputUnit", "widthGauge"],
+      length: ["lengthConvertedMm", "lengthInputUnit", "lengthInch"],
+    };
+    if (!trimmed || trimmed !== asSpecString(baseSpecs?.[specKey])) {
+      for (const derivedKey of derivedKeys[key] ?? []) delete specs[derivedKey];
+    }
     if (!trimmed) delete specs[specKey];
     else specs[specKey] = trimmed;
   };

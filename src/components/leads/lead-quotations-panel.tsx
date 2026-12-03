@@ -23,6 +23,7 @@ import {
   parseValidityHoursInput,
   validUntilIsoFromHours,
 } from "@/modules/leads/quotations/validity-hours";
+import { formatDate } from "@/lib/format";
 
 type QuotationSummary = {
   id: string;
@@ -244,7 +245,7 @@ export function LeadQuotationsPanel({
                             </div>
                             <p className="mt-0.5 text-xs text-muted">
                               Total ₹{row.total} · {row.itemCount} line(s)
-                              {row.sentAt ? ` · Sent ${new Date(row.sentAt).toLocaleDateString("en-IN")}` : ""}
+                              {row.sentAt ? ` · Sent ${formatDate(row.sentAt)}` : ""}
                               {row.hasSentCopy ? " · Copy saved" : ""}
                             </p>
                             {!row.approvedAt && row.status === "DRAFT" ? (

@@ -6,8 +6,12 @@ import { Pencil, X } from "lucide-react";
 import { toast } from "@/components/toast";
 import { DataTable } from "@/components/detail";
 import { Field } from "@/components/ui";
-import { formatUomLabel } from "@/lib/domain/uom";
-import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
+import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
+import {
+  buildWeightSpecsFromEditableFields,
+  calculateLeadItemWeightKg,
+  requiresDimensionsForPieceWeight,
+} from "@/modules/leads/estimate-item-weight";
 
 export type LeadRequestedItemDraft = {
   id: string;
@@ -129,29 +133,22 @@ export function LeadRequestedItemsPanel({
   useEffect(() => {
     if (!draft) return;
     const latest = items.find((item) => item.id === draft.id);
+    // Close the editor if a refresh removes the row being edited.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!latest) setDraft(null);
   }, [items, draft]);
 
-  const autoEstimatedWeight = useMemo(() => {
-    if (!draft) return "";
-    return (
-      estimateEditedLeadItemWeightKg({
+  const weightCalculation = useMemo(() => {
+    if (!draft) return null;
+    return calculateLeadItemWeightKg({
         configId: draft.weightConfigId,
         uom: draft.uom || "PCS",
         quantity: draft.quantity || "1",
-        baseSpecs: draft.baseSpecs,
-        fields: draftWeightFields(draft),
-      }) ?? ""
-    );
+        specs: buildWeightSpecsFromEditableFields(draft.baseSpecs, draftWeightFields(draft)),
+      });
   }, [draft]);
-
-  useEffect(() => {
-    setDraft((current) => {
-      if (!current) return current;
-      if (current.weight === autoEstimatedWeight) return current;
-      return { ...current, weight: autoEstimatedWeight };
-    });
-  }, [autoEstimatedWeight]);
+  const autoEstimatedWeight =
+    weightCalculation?.status === "calculated" ? weightCalculation.totalWeightKg : "";
 
   const columns = canEdit
     ? [...baseColumns, { key: "actions", label: "Action", align: "center" as const, minWidth: 64 }]
@@ -199,14 +196,6 @@ export function LeadRequestedItemsPanel({
           title="Edit item"
           onClick={() => {
             const next = { ...row };
-            next.weight =
-              estimateEditedLeadItemWeightKg({
-                configId: next.weightConfigId,
-                uom: next.uom || "PCS",
-                quantity: next.quantity || "1",
-                baseSpecs: next.baseSpecs,
-                fields: draftWeightFields(next),
-              }) ?? next.weight;
             setDraft(next);
           }}
         >
@@ -233,14 +222,17 @@ export function LeadRequestedItemsPanel({
     }
     setSaving(true);
     try {
-      const estimatedWeight =
-        estimateEditedLeadItemWeightKg({
+      const calculation = calculateLeadItemWeightKg({
           configId: draft.weightConfigId,
           uom: draft.uom || "PCS",
           quantity: draft.quantity || "1",
-          baseSpecs: draft.baseSpecs,
-          fields: draftWeightFields(draft),
-        }) ?? "";
+          specs: buildWeightSpecsFromEditableFields(draft.baseSpecs, draftWeightFields(draft)),
+        });
+      if (calculation.status === "incomplete" && normalizeUom(draft.uom) === "PCS" && requiresDimensionsForPieceWeight(draft.weightConfigId)) {
+        toast.error(calculation.message);
+        return;
+      }
+      const estimatedWeight = calculation.status === "calculated" ? calculation.totalWeightKg : "";
 
       const response = await fetch(`/api/v1/leads/${leadId}/items`, {
         method: "POST",
@@ -520,6 +512,9 @@ export function LeadRequestedItemsPanel({
                     autoEstimatedWeight ? undefined : "Complete dimensions to calculate"
                   }
                 />
+                {weightCalculation?.status === "incomplete" && normalizeUom(draft.uom) === "PCS" && requiresDimensionsForPieceWeight(draft.weightConfigId) ? (
+                  <span className="mt-1 block text-xs text-danger">{weightCalculation.message}</span>
+                ) : null}
               </Field>
               <Field label="Required delivery">
                 <input

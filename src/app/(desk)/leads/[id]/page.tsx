@@ -23,7 +23,7 @@ import {
 } from "@/lib/domain/product-spec-fields";
 import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import { labelFor, when } from "@/lib/format";
-import { computeLineAmount } from "@/modules/leads/quotations/pricing";
+import { computeLineAmountForUom } from "@/modules/leads/quotations/pricing";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
 import { LeadQuotationsPanel } from "@/components/leads/lead-quotations-panel";
@@ -325,7 +325,6 @@ export default async function LeadDetailPage({
 
   const rows = lead.items.map((item) => {
     const specs = parseSpecifications(item.specifications);
-    const mfgWeightGrams = item.weightPerPieceGrams?.toString();
     const categoryId =
       typeof specs.categoryId === "string" ? specs.categoryId : "";
     const dimensions = formatItemDimensions(specs, item);
@@ -400,11 +399,15 @@ export default async function LeadDetailPage({
       quantity: item.quantity.toString(),
       uom: item.uom,
       weight: cleanValue(
-        item.estimatedWeight?.toString() ??
-          mfgWeightGrams ??
-          specs.unitWeight ??
-          item.product?.weightPerPiece?.toString(),
+        estimateEditedLeadItemWeightKg({
+          configId: resolveProductFieldConfig(item.parentProduct ?? item.product)?.id ?? null,
+          uom: item.uom,
+          quantity: item.quantity.toString(),
+          baseSpecs: specs,
+          fields: {},
+        }) ?? "",
       ),
+      pricingBasis: item.pricingBasis,
       priceOffered: item.priceOffered?.toString() ?? "",
       gstPercent: normalizeProductGst(
         item.parentProduct?.gstPercent?.toString() ?? item.product?.taxRate?.toString(),
@@ -420,9 +423,18 @@ export default async function LeadDetailPage({
     };
   });
   const formatPrice = (value: string) => (value ? `₹${value}` : "—");
-  const formatAmountInclGst = (qty: string, rate: string, gstPercent: string) => {
+  const formatAmountInclGst = (
+    qty: string,
+    rate: string,
+    gstPercent: string,
+    uom: string,
+    pricingBasis?: string | null,
+    totalWeightKg?: string,
+  ) => {
     if (!rate.trim()) return "—";
-    const taxable = Number(computeLineAmount(qty, rate));
+    const amount = computeLineAmountForUom({ qty, rate, quantityUom: uom, pricingBasis, totalWeightKg });
+    if (amount == null) return "—";
+    const taxable = Number(amount);
     const pct = Number(gstPercent);
     if (!Number.isFinite(taxable)) return "—";
     if (!Number.isFinite(pct) || pct <= 0) return formatPrice(taxable.toFixed(2));
@@ -493,7 +505,7 @@ export default async function LeadDetailPage({
         quantity: row.quantity,
         baseSpecs: specs,
         fields: editableFields,
-      }) ?? (row.weight === "—" ? "" : row.weight);
+        }) ?? "";
 
     return {
       id: item.id,
@@ -506,7 +518,14 @@ export default async function LeadDetailPage({
       uom: row.uom,
       offerRate: formatPrice(row.priceOffered),
       gstPercent: `${row.gstPercent}%`,
-      amountInclGst: formatAmountInclGst(row.quantity, row.priceOffered, row.gstPercent),
+      amountInclGst: formatAmountInclGst(
+        row.quantity,
+        row.priceOffered,
+        row.gstPercent,
+        row.uom,
+        row.pricingBasis,
+        row.weight === "—" ? undefined : row.weight,
+      ),
       requiredDeliveryDate: item.requiredDeliveryDate
         ? item.requiredDeliveryDate.toISOString().slice(0, 10)
         : item.expectedDeliveryDate
@@ -527,7 +546,6 @@ export default async function LeadDetailPage({
     };
   });
 
-  const sourceText = labelFor(lead.source);
   const contactName = lead.contactPerson || lead.customerName;
   const companyName =
     lead.companyName || lead.customer?.name || lead.customerName;

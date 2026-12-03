@@ -43,10 +43,14 @@ import { normalizeLeadOrderType } from "@/modules/leads/order-type";
 import { resolveOrCreateCustomerForLead } from "@/modules/leads/resolve-customer";
 import { normalizeLeadPriority } from "@/modules/leads/status";
 import { normalizeProductGst } from "@/lib/domain/gst";
+import { normalizeUom } from "@/lib/domain/uom";
 import { hashPassword } from "@/lib/auth/password";
 import { validateProductUom } from "@/modules/uom/service";
 import { draftPublishClearFields } from "@/modules/leads/draft-commands";
-import { estimateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
+import {
+  calculateLeadItemWeightKg,
+  requiresDimensionsForPieceWeight,
+} from "@/modules/leads/estimate-item-weight";
 
 type Tx = Prisma.TransactionClient;
 
@@ -353,6 +357,26 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
         uomCache.set(cacheKey, { unitId, uom });
       }
     }
+    const resolvedProduct = line.productVariantId
+      ? variantById.get(line.productVariantId)?.product
+      : parentProductId
+        ? parentById.get(parentProductId)
+        : null;
+    const weightCalculation = calculateLeadItemWeightKg({
+      configId: resolveProductFieldConfig(resolvedProduct)?.id ?? null,
+      uom,
+      quantity: line.quantity,
+      specs: Object.fromEntries(
+        Object.entries(specs).map(([key, value]) => [key, String(value ?? "")]),
+      ),
+    });
+    if (
+      weightCalculation.status === "incomplete" &&
+      normalizeUom(uom) === "PCS" &&
+      requiresDimensionsForPieceWeight(resolveProductFieldConfig(resolvedProduct)?.id ?? null)
+    ) {
+      throw new AppError(400, "VALIDATION", weightCalculation.message);
+    }
     const createdItem = await tx.leadItem.create({
       data: {
         id: uuidv7(),
@@ -372,7 +396,10 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
             : null,
         priceOffered: line.priceOffered ? new Decimal(line.priceOffered) : null,
         priceFinalised: line.priceFinalised ? new Decimal(line.priceFinalised) : null,
-        estimatedWeight: line.estimatedWeight ? new Decimal(line.estimatedWeight) : null,
+        estimatedWeight:
+          weightCalculation.status === "calculated"
+            ? new Decimal(weightCalculation.totalWeightKg)
+            : null,
         ...leadItemMfgData(line),
         requiredDeliveryDate: line.requiredDeliveryDate?.trim()
           ? new Date(line.requiredDeliveryDate.trim())
@@ -423,6 +450,7 @@ export async function createLeadManual(
     result?: string;
     resultReason?: string;
     officeRemarks?: string;
+    advancePayment?: string;
     gstin?: string;
     orderType?: string;
     items: LeadItemInput[];
@@ -540,6 +568,7 @@ export async function createLeadManual(
         address: input.address?.trim() || null,
         attendedById: input.attendedById ?? null,
         officeRemarks: input.officeRemarks ?? null,
+        advancePayment: input.advancePayment || "0",
         requiredDeliveryDate: requiredDeliveryDate ? new Date(requiredDeliveryDate) : null,
         promisedDeliveryDate: promisedDeliveryDate ? new Date(promisedDeliveryDate) : null,
         result: input.result ?? "PENDING",
@@ -1346,6 +1375,14 @@ function parseOptionalDate(value: string | null | undefined) {
 function setOrClearSpec(specs: Record<string, unknown>, key: string, value: string | null | undefined) {
   if (value === undefined) return;
   const trimmed = value?.trim() ?? "";
+  const convertedKeys: Record<string, string[]> = {
+    thickness: ["thicknessConvertedMm", "thicknessInputUnit", "thicknessGauge"],
+    width: ["widthConvertedMm", "widthInputUnit", "widthGauge"],
+    length: ["lengthConvertedMm", "lengthInputUnit", "lengthInch"],
+  };
+  if (!trimmed || trimmed !== String(specs[key] ?? "").trim()) {
+    for (const convertedKey of convertedKeys[key] ?? []) delete specs[convertedKey];
+  }
   if (!trimmed) delete specs[key];
   else specs[key] = trimmed;
 }
@@ -1448,16 +1485,21 @@ export async function updateLeadItems(
             if (trimmed) specsForWeight[key] = trimmed;
           }
         }
-        const recalculatedWeight = estimateLeadItemWeightKg({
+        const weightCalculation = calculateLeadItemWeightKg({
           configId: weightConfig?.id ?? null,
           uom,
           quantity: line.quantity,
           specs: specsForWeight,
         });
-        // Prefer server-side brochure recalc; fall back to client-provided value only if needed.
+        if (
+          weightCalculation.status === "incomplete" &&
+          normalizeUom(uom) === "PCS" &&
+          requiresDimensionsForPieceWeight(weightConfig?.id ?? null)
+        ) {
+          throw new AppError(400, "VALIDATION", weightCalculation.message);
+        }
         const weightToStore =
-          recalculatedWeight ??
-          (line.estimatedWeight?.trim() ? line.estimatedWeight.trim() : null);
+          weightCalculation.status === "calculated" ? weightCalculation.totalWeightKg : null;
 
         await tx.leadItem.update({
           where: { id: line.id },

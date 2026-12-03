@@ -1,5 +1,15 @@
 import { formatUomLabel } from "@/lib/domain/uom";
 
+/** App-wide display timezone — all user-facing dates/times use IST. */
+export const APP_TIME_ZONE = "Asia/Kolkata";
+export const APP_LOCALE = "en-IN";
+
+function toValidDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function qtyNumber(value: { toString(): string } | string | number | null | undefined) {
   return Number(value?.toString() ?? 0);
 }
@@ -14,7 +24,7 @@ export function formatQty(
   uom?: string | null,
 ) {
   const number = qtyNumber(value);
-  return `${number.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 3 })} ${uomLabel(uom)}`;
+  return `${number.toLocaleString(APP_LOCALE, { minimumFractionDigits: 0, maximumFractionDigits: 3 })} ${uomLabel(uom)}`;
 }
 
 /** Mass / inventory quantities (always kilograms). */
@@ -23,22 +33,51 @@ export function kg(value: { toString(): string } | string | number | null | unde
 }
 
 export function money(value: { toString(): string } | string | number) {
-  return `₹${Number(value.toString()).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  return `₹${Number(value.toString()).toLocaleString(APP_LOCALE, { maximumFractionDigits: 2 })}`;
 }
 
+/** Date + time in IST (e.g. status history, created timestamps). */
 export function when(value: Date | string | null | undefined) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  const date = toValidDate(value);
+  if (!date) return "—";
+  return new Intl.DateTimeFormat(APP_LOCALE, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: APP_TIME_ZONE,
+  }).format(date);
+}
+
+/** Date only in IST (e.g. order dates, delivery dates). */
+export function formatDate(value: Date | string | null | undefined) {
+  const date = toValidDate(value);
+  if (!date) return "—";
+  return new Intl.DateTimeFormat(APP_LOCALE, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: APP_TIME_ZONE,
+  }).format(date);
+}
+
+/** Full locale date+time string in IST. */
+export function formatDateTime(value: Date | string | null | undefined) {
+  const date = toValidDate(value);
+  if (!date) return "—";
+  return new Intl.DateTimeFormat(APP_LOCALE, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+    timeZone: APP_TIME_ZONE,
+  }).format(date);
 }
 
 /** Fixed locale/timezone so SSR and client nav greeting match (avoids hydration mismatch). */
 export function formatDeskNavDate(date = new Date()) {
-  return new Intl.DateTimeFormat("en-IN", {
+  return new Intl.DateTimeFormat(APP_LOCALE, {
     weekday: "long",
     year: "numeric",
     month: "long",
     day: "numeric",
-    timeZone: "Asia/Kolkata",
+    timeZone: APP_TIME_ZONE,
   }).format(date);
 }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MM_PER_FT } from "@/lib/domain/ss-metals-weight-formulas";
 import {
+  calculateLeadItemWeightKg,
   estimateEditedLeadItemWeightKg,
   estimateLeadItemWeightKg,
 } from "@/modules/leads/estimate-item-weight";
@@ -13,15 +14,14 @@ test("kg uom without formula dims uses quantity as weight", () => {
   );
 });
 
-test("rod with dims uses brochure formula even when UOM is KG", () => {
-  // 10 mm × 12 ft = 2.28 kg/piece × qty 1 → 2.28 (not quantity passthrough of "10")
+test("KG quantity remains total weight even when dimensions are present", () => {
   const one = estimateLeadItemWeightKg({
     configId: "rod",
     uom: "KG",
     quantity: "1",
     specs: { diameter: "10", length: String(12 * MM_PER_FT) },
   });
-  assert.equal(one, "2.28");
+  assert.equal(one, "1");
 
   const ten = estimateLeadItemWeightKg({
     configId: "rod",
@@ -29,8 +29,95 @@ test("rod with dims uses brochure formula even when UOM is KG", () => {
     quantity: "10",
     specs: { diameter: "10", length: String(12 * MM_PER_FT) },
   });
-  assert.equal(ten, "22.8");
-  assert.notEqual(ten, "10");
+  assert.equal(ten, "10");
+});
+
+test("KG with quantity 1000 uses quantity with or without dimensions", () => {
+  const withDimensions = calculateLeadItemWeightKg({
+    configId: "sheet",
+    uom: "KG",
+    quantity: "1000",
+    specs: { thickness: "0.4", width: "0.5", length: "2500" },
+  });
+  const withoutDimensions = calculateLeadItemWeightKg({
+    configId: "sheet",
+    uom: "KG",
+    quantity: "1000",
+    specs: {},
+  });
+  assert.deepEqual(withDimensions, { status: "calculated", totalWeightKg: "1000" });
+  assert.deepEqual(withoutDimensions, withDimensions);
+});
+
+test("MT quantity converts to kilograms", () => {
+  assert.deepEqual(
+    calculateLeadItemWeightKg({ configId: "sheet", uom: "MT", quantity: "1", specs: {} }),
+    { status: "calculated", totalWeightKg: "1000" },
+  );
+});
+
+test("PCS sheet uses dimensions and reports incomplete or invalid dimensions", () => {
+  const input = {
+    configId: "sheet",
+    uom: "PCS",
+    quantity: "1000",
+    specs: { thickness: "0.4", width: "0.5", length: "2500" },
+  };
+  assert.deepEqual(calculateLeadItemWeightKg(input), {
+    status: "calculated",
+    totalWeightKg: "3.925",
+  });
+  const invalidSpecs: Record<string, string>[] = [
+    {},
+    { thickness: "0.4", width: "0.5" },
+    { thickness: "0", width: "0.5", length: "2500" },
+    { thickness: "-0.4", width: "0.5", length: "2500" },
+    { thickness: "NaN", width: "0.5", length: "2500" },
+    { thickness: "Infinity", width: "0.5", length: "2500" },
+    { thickness: "0.4", width: "-0.5", length: "2500" },
+    { thickness: "0.4", width: "NaN", length: "2500" },
+    { thickness: "0.4", width: "Infinity", length: "2500" },
+    { thickness: "0.4", width: "0.5", length: "-2500" },
+    { thickness: "0.4", width: "0.5", length: "NaN" },
+    { thickness: "0.4", width: "0.5", length: "Infinity" },
+  ];
+  for (const specs of invalidSpecs) {
+    assert.equal(calculateLeadItemWeightKg({ ...input, specs }).status, "incomplete");
+  }
+});
+
+test("editing sheet dimensions recalculates weight using the changed values", () => {
+  const weight = estimateEditedLeadItemWeightKg({
+    configId: "sheet",
+    uom: "PCS",
+    quantity: "1000",
+    baseSpecs: { thickness: "0.4", width: "0.5", length: "2500" },
+    fields: { width: "1000" },
+  });
+  assert.equal(weight, "7850");
+});
+
+test("edited raw dimensions invalidate stale converted thickness and width values", () => {
+  const weight = estimateEditedLeadItemWeightKg({
+    configId: "sheet",
+    uom: "PCS",
+    quantity: "1000",
+    baseSpecs: {
+      thickness: "0.8",
+      thicknessConvertedMm: "0.8",
+      width: "0.5",
+      widthConvertedMm: "1000",
+      length: "2500",
+    },
+    fields: { thickness: "0.4", width: "0.5", length: "2500" },
+  });
+  assert.equal(weight, "7850");
+});
+
+test("changing from PCS to KG recalculates without retaining piece weight", () => {
+  const specs = { thickness: "0.4", width: "0.5", length: "2500" };
+  assert.equal(estimateLeadItemWeightKg({ configId: "sheet", uom: "PCS", quantity: "1000", specs }), "3.925");
+  assert.equal(estimateLeadItemWeightKg({ configId: "sheet", uom: "KG", quantity: "1000", specs }), "1000");
 });
 
 test("round rod 0.3 mm × 230 mm × qty 10 is formula based", () => {
@@ -230,7 +317,7 @@ test("edit helper: circle, pipe, blank/sheet, quantity and UOM parity with creat
   assert.equal(blank, "37.68");
 });
 
-test("edit helper: quantity change scales formula weight; UOM KG still uses formula when dims present", () => {
+test("edit helper: quantity changes recalculate; KG UOM remains quantity-based", () => {
   const one = estimateEditedLeadItemWeightKg({
     configId: "rod",
     uom: "PCS",
@@ -255,8 +342,7 @@ test("edit helper: quantity change scales formula weight; UOM KG still uses form
     baseSpecs: {},
     fields: { diameter: "10", length: String(12 * MM_PER_FT) },
   });
-  assert.equal(kgUom, "11.4");
-  assert.notEqual(kgUom, "5");
+  assert.equal(kgUom, "5");
 
   const pcsAgain = estimateEditedLeadItemWeightKg({
     configId: "rod",
@@ -265,7 +351,8 @@ test("edit helper: quantity change scales formula weight; UOM KG still uses form
     baseSpecs: {},
     fields: { diameter: "10", length: String(12 * MM_PER_FT) },
   });
-  assert.equal(pcsAgain, kgUom);
+  assert.equal(pcsAgain, "11.4");
+  assert.notEqual(pcsAgain, kgUom);
 });
 
 test("edit helper: incomplete dims and coil fallback match create", () => {

@@ -1,0 +1,2 @@
+ALTER TABLE "leads"
+  ADD COLUMN IF NOT EXISTS "advance_payment" DECIMAL(18, 2) NOT NULL DEFAULT 0;

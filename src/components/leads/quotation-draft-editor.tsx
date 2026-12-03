@@ -6,7 +6,7 @@ import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { toast } from "@/components/toast";
 import {
-  computeLineAmount,
+  computeLineAmountForUom,
   computeQuotationTotals,
   lineDiscountPct,
   quotationNeedsDiscountApproval,
@@ -15,6 +15,8 @@ import {
 import { quotationMaxDiscountPct } from "@/modules/leads/quotations/config";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
 import { formatRateLabel, formatUomLabel, normalizeUom } from "@/lib/domain/uom";
+import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
+import { calculateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 
 type FreightOption = "EXTRA" | "NO_FREIGHT";
 
@@ -55,6 +57,8 @@ type QuotationDetail = {
       parentProduct?: { name?: string | null; sku?: string | null } | null;
       productVariant?: { displayName?: string | null; sku?: string | null } | null;
       expectedDeliveryDate?: string | null;
+      weightConfigId?: string | null;
+      weightSpecs?: Record<string, string>;
     } | null;
     qty: string;
     uom: string;
@@ -95,6 +99,8 @@ type LineDraft = {
   pricingBasis: "" | "PER_KG" | "PER_PIECE";
   gstPercent: "5" | "18";
   expectedDeliveryDate: string;
+  weightConfigId: string | null;
+  weightSpecs: Record<string, string>;
 };
 
 function toDatetimeLocalValue(iso: string) {
@@ -114,6 +120,16 @@ function fromDatetimeLocalValue(value: string) {
 function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
   return items.map((item) => {
     const presentation = quotationLinePresentation(item);
+    const leadSpecs = item.leadItem?.specifications;
+    const weightSpecs =
+      leadSpecs && typeof leadSpecs === "object" && !Array.isArray(leadSpecs)
+        ? Object.fromEntries(
+            Object.entries(leadSpecs).map(([key, value]) => [key, String(value ?? "")]),
+          )
+        : {};
+    const weightProduct = item.leadItem?.parentProduct ?? (item.leadItem?.product
+      ? { name: item.leadItem.product.name, sku: item.leadItem.product.code }
+      : null);
     return {
     key: item.id,
     leadItemId: item.leadItemId ?? undefined,
@@ -132,6 +148,8 @@ function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
         : "",
     gstPercent: Number(item.gstPercent) === 5 ? "5" : "18",
     expectedDeliveryDate: item.expectedDeliveryDate ?? item.leadItem?.expectedDeliveryDate ?? "",
+    weightConfigId: resolveProductFieldConfig(weightProduct)?.id ?? null,
+    weightSpecs,
   };
   });
 }
@@ -192,14 +210,31 @@ export function QuotationDraftEditor({
   }, [quotationId]);
 
   useEffect(() => {
+    // loadDetail performs an asynchronous fetch and updates the editor from its response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadDetail();
   }, [loadDetail]);
 
   const previewTotals = useMemo(() => {
-    const amounts = lines.map((line) => ({
-      amount: computeLineAmount(line.qty, line.offerRate),
-      gstPercent: line.gstPercent,
-    }));
+    const amounts = lines.map((line) => {
+      const weight = calculateLeadItemWeightKg({
+        configId: line.weightConfigId,
+        uom: line.uom,
+        quantity: line.qty,
+        specs: line.weightSpecs,
+      });
+      return {
+        amount:
+          computeLineAmountForUom({
+            qty: line.qty,
+            rate: line.offerRate,
+            quantityUom: line.uom,
+            pricingBasis: line.pricingBasis,
+            totalWeightKg: weight.status === "calculated" ? weight.totalWeightKg : null,
+          }) ?? "0",
+        gstPercent: line.gstPercent,
+      };
+    });
     const dominant =
       lines.length && lines.every((line) => line.gstPercent === lines[0]?.gstPercent)
         ? lines[0]!.gstPercent
@@ -343,7 +378,19 @@ export function QuotationDraftEditor({
           const market = Number(line.marketRate || 0);
           const offer = Number(line.offerRate || 0);
           const disc = market > 0 && offer > 0 ? lineDiscountPct(market, offer) : 0;
-          const lineTotal = computeLineAmount(line.qty, line.offerRate || "0");
+          const weight = calculateLeadItemWeightKg({
+            configId: line.weightConfigId,
+            uom: line.uom,
+            quantity: line.qty,
+            specs: line.weightSpecs,
+          });
+          const lineTotal = computeLineAmountForUom({
+            qty: line.qty,
+            rate: line.offerRate || "0",
+            quantityUom: line.uom,
+            pricingBasis: line.pricingBasis,
+            totalWeightKg: weight.status === "calculated" ? weight.totalWeightKg : null,
+          }) ?? "—";
           // Rate unit follows pricing basis (₹/kg vs ₹/pcs), not demand qty UOM.
           const rateUnit = formatRateLabel({
             pricingBasis: line.pricingBasis,

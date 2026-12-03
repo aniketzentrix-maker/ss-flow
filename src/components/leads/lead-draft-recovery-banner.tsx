@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AlertCallout } from "@/components/alert-callout";
 import { Button } from "@/components/ui";
+import { when } from "@/lib/format";
 
 export type LeadDraftSummary = {
   id: string;
@@ -53,7 +54,7 @@ export function LeadDraftRecoveryBanner({
               <p className="text-xs text-muted">
                 {draft.companyName || draft.customerName || "Untitled"}
                 {draft.draftAutosavedAt
-                  ? ` · saved ${new Date(draft.draftAutosavedAt).toLocaleString("en-IN")}`
+                  ? ` · saved ${when(draft.draftAutosavedAt)}`
                   : null}
                 {draft.draftReminderCount
                   ? ` · reminders: ${draft.draftReminderCount}`
@@ -93,7 +94,7 @@ export function LeadDiscardedDraftList({ drafts }: { drafts: LeadDiscardedDraftS
               <p className="font-medium">{draft.leadNumber}<span className="ml-2 text-xs font-normal text-danger">Discarded</span></p>
               <p className="text-xs text-muted">{draft.companyName || draft.customerName || "Untitled"}</p>
             </div>
-            <p className="text-xs text-muted">By {draft.discardedBy} · {new Date(draft.discardedAt).toLocaleString("en-IN")}</p>
+            <p className="text-xs text-muted">By {draft.discardedBy} · {when(draft.discardedAt)}</p>
           </div>
         ))}
       </div>

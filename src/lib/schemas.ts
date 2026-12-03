@@ -850,6 +850,7 @@ export const leadCreateSchema = z.object({
   result: z.enum(["PENDING", "SUCCESS", "FAILURE"]).optional(),
   resultReason: z.string().max(200).optional(),
   officeRemarks: z.string().max(2000).optional(),
+  advancePayment: z.string().regex(/^\d+(\.\d{1,2})?$/, "Enter a valid amount.").optional(),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
   items: z.array(leadItemSchema).min(1),
   /** When submitting from an autosaved draft, promote that draft instead of creating a duplicate. */
@@ -881,6 +882,7 @@ export const leadDraftUpsertSchema = z.object({
   result: z.enum(["PENDING", "SUCCESS", "FAILURE"]).optional(),
   resultReason: z.string().optional().or(z.literal("")),
   officeRemarks: z.string().optional().or(z.literal("")),
+  advancePayment: z.string().optional().or(z.literal("")),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
 });
 

@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/ui";
 import { requirePage } from "@/lib/access";
+import { when } from "@/lib/format";
 import { reportAuditTrail } from "@/modules/reports/queries";
 
 function displayAction(value: string) {
@@ -58,7 +59,7 @@ export default async function AuditTrailPage({
           <tbody className="divide-y divide-border">
             {rows.map((row) => (
               <tr key={row.id} className="align-top hover:bg-muted/10">
-                <td className="whitespace-nowrap px-4 py-3 text-muted">{row.createdAt.toLocaleString("en-IN")}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-muted">{when(row.createdAt)}</td>
                 <td className="px-4 py-3"><span className="font-medium">{row.employee}</span>{row.employeeEmail ? <span className="block text-xs text-muted">{row.employeeEmail}</span> : null}</td>
                 <td className="px-4 py-3 font-medium">{displayAction(row.action)}</td>
                 <td className="px-4 py-3 capitalize">{row.resource.replace(/[_-]+/g, " ")}</td>

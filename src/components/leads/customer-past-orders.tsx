@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Package } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
-import { formatQty, labelFor, money, toneFor } from "@/lib/format";
+import { formatDate, formatQty, labelFor, money, toneFor } from "@/lib/format";
 
 type PastOrderItem = {
   id: string;
@@ -30,8 +30,7 @@ type PastOrder = {
 };
 
 function formatDateOnly(value: string | null | undefined) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(value));
+  return formatDate(value);
 }
 
 function lineAmount(item: PastOrderItem) {

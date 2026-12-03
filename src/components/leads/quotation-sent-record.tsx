@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { when } from "@/lib/format";
 import { formatUomLabel } from "@/lib/domain/uom";
 
 type QuotationRecord = {
@@ -60,7 +61,7 @@ export function QuotationSentRecord({ quotationId }: { quotationId: string }) {
             ? "Frozen snapshot saved when this version was marked sent."
             : "Pricing from this version (sent before snapshot feature)."}
           {record.sentAt
-            ? ` · ${new Date(record.sentAt).toLocaleString("en-IN")}${
+            ? ` · ${when(record.sentAt)}${
                 record.sentVia ? ` · ${record.sentVia.replaceAll("_", " ")}` : ""
               }`
             : null}

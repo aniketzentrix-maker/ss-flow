@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { KpiCard } from "@/components/kpi-card";
 import { requirePage } from "@/lib/access";
-import { kg } from "@/lib/format";
+import { APP_LOCALE, APP_TIME_ZONE, kg } from "@/lib/format";
 import { dashboardData, listShifts } from "@/lib/queries";
 
 function kgParts(formatted: string) {
@@ -36,10 +36,11 @@ export default async function DashboardPage() {
   const down = Number(data.machines.down ?? 0);
   const idle = Number(data.machines.idle ?? 0);
   const machineTotal = running + down + idle;
-  const dateLabel = new Intl.DateTimeFormat("en-IN", {
+  const dateLabel = new Intl.DateTimeFormat(APP_LOCALE, {
     weekday: "long",
     day: "numeric",
     month: "long",
+    timeZone: APP_TIME_ZONE,
   }).format(new Date());
   const shiftLabel =
     shifts

@@ -1535,6 +1535,7 @@ model Lead {
   address           String?
   attendedById      String?   @map("attended_by_id") @db.Uuid
   officeRemarks     String?   @map("office_remarks")
+  advancePayment    Decimal   @default(0) @map("advance_payment") @db.Decimal(18, 2)
   requiredDeliveryDate DateTime? @map("required_delivery_date") @db.Date
   promisedDeliveryDate DateTime? @map("promised_delivery_date") @db.Date
   result            String    @default("PENDING")

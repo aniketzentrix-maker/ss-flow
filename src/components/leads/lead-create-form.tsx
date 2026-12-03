@@ -41,6 +41,7 @@ import {
   specFieldLabel,
 } from "@/lib/domain/product-spec-fields";
 import { normalizeProductGst } from "@/lib/domain/gst";
+import { normalizeUom, quantityInRateUom } from "@/lib/domain/uom";
 import {
   useFieldArray,
   useForm,
@@ -52,7 +53,10 @@ import {
 import { FormFeedback } from "@/components/form-feedback";
 import { usePost } from "@/components/use-post";
 import { deriveLeadOrderTypeFromBusinessCategories, LEAD_GRADE_OPTIONS } from "@/modules/leads/order-type";
-import { estimateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
+import {
+  calculateLeadItemWeightKg,
+  requiresDimensionsForPieceWeight,
+} from "@/modules/leads/estimate-item-weight";
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
@@ -107,6 +111,7 @@ const NUMERIC_SPEC_KEYS = new Set([
 ]);
 const CONFIGURABLE_SPEC_VALUE =
   /^(confirm|configure|customer specified|customer supplied|customer drawing|optional\b|per approved)/i;
+const EMPTY_SPECIFICATIONS: Record<string, string> = {};
 
 function isCustomerInputSpecification(key: string, value: unknown) {
   return (
@@ -127,7 +132,6 @@ type LeadItemValues = {
   uom: string;
   /** Catalog list rate for the matched variant (₹ per price UOM). */
   unitPrice: string;
-  estimatedWeight: string;
   description: string;
   remarks: string;
   mfgGrade: string;
@@ -163,6 +167,7 @@ type FormValues = {
   result: "PENDING" | "SUCCESS" | "FAILURE";
   resultReason: string;
   officeRemarks: string;
+  advancePayment: string;
 };
 
 const fieldClass =
@@ -193,7 +198,6 @@ function emptyItem(uom: string): LeadItemValues {
     quantity: "1",
     uom,
     unitPrice: "",
-    estimatedWeight: "",
     description: "",
     remarks: "",
     mfgGrade: "",
@@ -255,35 +259,22 @@ function leadLineAmount(
 ): LineAmountResult | null {
   const rate = Number(unitPrice);
   if (!Number.isFinite(rate) || rate <= 0) return null;
-  const qty = Number(quantity);
-  const demand = demandUom.trim().toUpperCase();
-  const priceUnit = (rateUom || demandUom).trim().toUpperCase();
-  const isKg = (symbol: string) => symbol === "KG" || symbol === "KGS";
-  const isPiece = (symbol: string) =>
-    ["PCS", "PC", "NOS", "NO", "PIECE", "PIECES"].includes(symbol);
-
-  if (isKg(priceUnit)) {
-    if (isKg(demand) && Number.isFinite(qty) && qty > 0) {
-      return { amount: qty * rate, basis: "quantity" };
-    }
-    const weight = Number(estimatedWeightKg);
-    if (Number.isFinite(weight) && weight > 0) {
-      return { amount: weight * rate, basis: "weight" };
-    }
+  const rateQuantity = quantityInRateUom(
+    quantity,
+    demandUom,
+    rateUom || demandUom,
+    estimatedWeightKg,
+  );
+  if (rateQuantity == null) {
     return {
       missing:
-        "Estimated weight (kg) is required for the amount — complete dimensions / quantity so weight can calculate automatically.",
+        "The quantity cannot be converted to the price unit. Complete dimensions or select a compatible unit.",
     };
   }
-
-  if (isPiece(priceUnit) || !isKg(priceUnit)) {
-    if (Number.isFinite(qty) && qty > 0) {
-      return { amount: qty * rate, basis: "quantity" };
-    }
-    return { missing: "Demand quantity is required for the amount." };
-  }
-
-  return null;
+  const basis = rateUom.trim().toUpperCase() === "KG" && demandUom.trim().toUpperCase() === "PCS"
+    ? "weight"
+    : "quantity";
+  return { amount: rateQuantity * rate, basis };
 }
 
 function LeadField({
@@ -533,7 +524,8 @@ function LeadItemFields({
     name: `items.${index}.productVariantId`,
   });
   const selectedSpecs =
-    (useWatch({ control, name: `items.${index}.specifications` }) as Record<string, string>) ?? {};
+    (useWatch({ control, name: `items.${index}.specifications` }) as Record<string, string> | undefined) ??
+    EMPTY_SPECIFICATIONS;
   const uom = useWatch({ control, name: `items.${index}.uom` });
   const quantity = useWatch({ control, name: `items.${index}.quantity` }) ?? "";
   const unitPrice = useWatch({ control, name: `items.${index}.unitPrice` }) ?? "";
@@ -577,22 +569,16 @@ function LeadItemFields({
         : selectedVariantId),
   );
 
-  const specsKey = useMemo(() => JSON.stringify(selectedSpecs), [selectedSpecs]);
-  const autoEstimatedWeight = useMemo(() => {
-    if (!isSpecComplete) return "";
-    return (
-      estimateLeadItemWeightKg({
+  const weightCalculation = useMemo(() => {
+    return calculateLeadItemWeightKg({
         configId: config?.id ?? null,
         uom: uom || "",
         quantity: quantity || "1",
         specs: selectedSpecs,
-      }) ?? ""
-    );
-  }, [config?.id, uom, quantity, specsKey, isSpecComplete, selectedSpecs]);
-
-  useEffect(() => {
-    setValue(`items.${index}.estimatedWeight`, autoEstimatedWeight);
-  }, [autoEstimatedWeight, index, setValue]);
+      });
+  }, [config?.id, uom, quantity, selectedSpecs]);
+  const autoEstimatedWeight =
+    weightCalculation.status === "calculated" ? weightCalculation.totalWeightKg : "";
 
   // Fallback for unconfigured products
   const hiddenKeys = new Set([
@@ -1330,11 +1316,14 @@ function LeadItemFields({
         <LeadField label="Est. weight (kg)">
           <input
             className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
-            placeholder={isSpecComplete ? "Calculating…" : "Complete specification first"}
+            placeholder={weightCalculation.status === "incomplete" ? weightCalculation.message : ""}
             readOnly
-            disabled={!isSpecComplete}
+            disabled={!selectedParent || weightCalculation.status !== "calculated"}
             value={autoEstimatedWeight}
           />
+          {weightCalculation.status === "incomplete" && normalizeUom(uom || "") === "PCS" && requiresDimensionsForPieceWeight(config?.id ?? null) ? (
+            <span className="mt-1 block text-xs text-danger">{weightCalculation.message}</span>
+          ) : null}
         </LeadField>
 
         {selectedParent &&
@@ -1937,14 +1926,6 @@ export function LeadCreateForm({
   const [draftList, setDraftList] = useState(myDrafts);
   const router = useRouter();
 
-  useEffect(() => {
-    setProducts(initialProducts);
-  }, [initialProducts]);
-
-  useEffect(() => {
-    setDraftList(myDrafts);
-  }, [myDrafts]);
-
   function handleCatalogVariantApplied(
     productId: string,
     variant: LeadCatalogProduct["variants"][number],
@@ -1988,6 +1969,7 @@ export function LeadCreateForm({
       result: "PENDING",
       resultReason: "",
       officeRemarks: "",
+      advancePayment: "0",
       ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
     },
   });
@@ -2028,6 +2010,7 @@ export function LeadCreateForm({
       result: values.result,
       resultReason: values.resultReason || undefined,
       officeRemarks: values.officeRemarks || undefined,
+      advancePayment: values.advancePayment || "0",
     }),
     [],
   );
@@ -2190,6 +2173,21 @@ export function LeadCreateForm({
           toast.error("Enter a valid 15-character GSTIN or leave blank.");
           return;
         }
+        const invalidPieceWeight = values.items.find((line) => {
+          const product = products.find((row) => row.id === line.parentProductId);
+          const config = resolveProductFieldConfig(product);
+          if (!requiresDimensionsForPieceWeight(config?.id ?? null) || normalizeUom(line.uom) !== "PCS") return false;
+          return calculateLeadItemWeightKg({
+            configId: config.id,
+            uom: line.uom,
+            quantity: normalizeQty(line.quantity),
+            specs: line.specifications,
+          }).status !== "calculated";
+        });
+        if (invalidPieceWeight) {
+          toast.error("For piece quantities, complete valid positive dimensions to calculate total weight.");
+          return;
+        }
         const mappedItems = values.items.map((line) => {
           const ratePendingLine =
             Boolean(line.parentProductId) &&
@@ -2199,6 +2197,13 @@ export function LeadCreateForm({
             line.unitPrice?.trim() && Number(line.unitPrice) > 0
               ? line.unitPrice.trim()
               : undefined;
+          const product = products.find((row) => row.id === line.parentProductId);
+          const weight = calculateLeadItemWeightKg({
+            configId: resolveProductFieldConfig(product)?.id ?? null,
+            uom: line.uom?.trim() || defaultUom,
+            quantity: normalizeQty(line.quantity),
+            specs: line.specifications,
+          });
           return {
             categoryId: line.categoryId || undefined,
             productId: ratePendingLine ? undefined : line.productId || undefined,
@@ -2210,7 +2215,7 @@ export function LeadCreateForm({
             size: line.size || undefined,
             quantity: normalizeQty(line.quantity),
             uom: line.uom?.trim() || defaultUom,
-            estimatedWeight: line.estimatedWeight || undefined,
+            estimatedWeight: weight.status === "calculated" ? weight.totalWeightKg : undefined,
             itemDescription: line.description || undefined,
             notes: line.remarks || undefined,
             mfgGrade: line.mfgGrade || undefined,
@@ -2267,6 +2272,7 @@ export function LeadCreateForm({
           result: values.result,
           resultReason: values.resultReason || undefined,
           officeRemarks: values.officeRemarks || undefined,
+          advancePayment: values.advancePayment || "0",
           draftId: draftAutosave.draftId || undefined,
           items:
             filledItems.length > 0
@@ -2648,6 +2654,18 @@ export function LeadCreateForm({
               />
             </LeadField>
           ) : null}
+        </div>
+        <div className="mt-4">
+          <LeadField label="Advance payment">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              className={fieldClass}
+              placeholder="0"
+              {...form.register("advancePayment")}
+            />
+          </LeadField>
         </div>
         <div className="mt-4">
           <LeadField label="Office remarks">

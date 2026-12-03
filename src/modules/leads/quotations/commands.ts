@@ -13,7 +13,7 @@ import { queueCustomerNotification } from "@/modules/leads/customer-notify";
 import { deliverCustomerNotificationById } from "@/modules/leads/deliver-customer-email";
 import { defaultValidUntil } from "@/modules/leads/quotations/config";
 import {
-  computeLineAmount,
+  computeLineAmountForUom,
   computeQuotationTotals,
   lineDiscountPct,
   quotationNeedsPricingApproval,
@@ -37,6 +37,8 @@ import {
   leadItemHasSavedQuotationRate,
 } from "@/modules/leads/quotations/pending-rates";
 import { normalizeProductGst } from "@/lib/domain/gst";
+import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
+import { calculateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 
 type Tx = Prisma.TransactionClient;
 
@@ -303,7 +305,37 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
     if (!Number.isFinite(rateNum) || rateNum < 0) {
       throw new AppError(400, "VALIDATION", "Each line needs a valid rate.");
     }
-    const amount = computeLineAmount(line.qty, line.rate);
+    const quantityUom = line.uom?.trim() || leadItemById.get(line.leadItemId ?? "")?.uom || "PCS";
+    const relatedLeadItem = line.leadItemId ? leadItemById.get(line.leadItemId) : null;
+    const weightConfig = resolveProductFieldConfig(
+      relatedLeadItem?.parentProduct ?? (relatedLeadItem?.product
+        ? { name: relatedLeadItem.product.name, sku: relatedLeadItem.product.code }
+        : null),
+    );
+    const weightCalculation = relatedLeadItem
+      ? calculateLeadItemWeightKg({
+          configId: weightConfig?.id ?? null,
+          uom: quantityUom,
+          quantity: line.qty,
+          specs: Object.fromEntries(
+            Object.entries(parseSpecs(relatedLeadItem.specifications)).map(([key, value]) => [
+              key,
+              String(value ?? ""),
+            ]),
+          ),
+        })
+      : null;
+    const amount = computeLineAmountForUom({
+      qty: line.qty,
+      rate: line.rate,
+      quantityUom,
+      pricingBasis: line.pricingBasis,
+      totalWeightKg:
+        weightCalculation?.status === "calculated" ? weightCalculation.totalWeightKg : null,
+    });
+    if (amount == null) {
+      throw new AppError(400, "VALIDATION", "Cannot calculate this line amount from the selected quantity and price units.");
+    }
     const resolvedGst = normalizeProductGst(gstPercent);
     rows.push({
       id: uuidv7(),
@@ -314,7 +346,7 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
       grade,
       size,
       qty: new Decimal(line.qty),
-      uom: line.uom?.trim() || "PCS",
+      uom: quantityUom,
       listRate: line.listRate ? new Decimal(line.listRate) : null,
       rate: new Decimal(line.rate),
       pricingBasis: line.pricingBasis?.trim().toUpperCase() || null,
@@ -409,9 +441,9 @@ export async function createQuotationDraft(
       const lead = await loadLeadForQuote(tx, leadId, plantIds);
       const plantId = lead.plantId;
 
-      let version = 1;
-      let groupId = uuidv7();
-      let parentQuotationId: string | null = null;
+      const version = 1;
+      const groupId = uuidv7();
+      const parentQuotationId: string | null = null;
       const sourcingFromLeadItems = !input.items?.length && !input.fromQuotationId;
       // Final quotation from lead: block entirely when any line is rate-pending.
       // Do this before writing quotation header/lines. Draft-lead saves stay untouched.

@@ -1,4 +1,5 @@
 import { prisma } from "@/db";
+import { when } from "@/lib/format";
 import { notifyUsers } from "@/lib/inventory/post";
 import { sendEmail } from "@/lib/mail/send-email";
 import { addLeadActivity } from "@/modules/leads/record";
@@ -222,7 +223,7 @@ export async function runLeadDraftReminderJob(now = new Date()) {
 
       const commonBody = [
         `Lead ID: ${lead.leadNumber}`,
-        `Lead creation date: ${lead.createdAt.toLocaleString("en-IN")}`,
+        `Lead creation date: ${when(lead.createdAt)}`,
         `Original employee: ${employeeName}`,
         `Employee contact: ${employeeContact}`,
         `Current status: Draft`,

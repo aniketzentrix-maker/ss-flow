@@ -131,3 +131,25 @@ export function convertQuantity(value: string, fromUom: string, toUom: string): 
 export function isMassUom(value: string) {
   return MASS_IN_KG[normalizeUom(value)] !== undefined;
 }
+
+/** Convert a demand quantity to the price UOM without guessing cross-dimension conversions. */
+export function quantityInRateUom(
+  quantity: string,
+  quantityUom: string,
+  rateUom: string,
+  totalWeightKg?: string | null,
+): number | null {
+  const qty = Number(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) return null;
+  const from = normalizeUom(quantityUom);
+  const to = normalizeUom(rateUom);
+  if (from === to) return qty;
+  const fromKg = MASS_IN_KG[from];
+  const toKg = MASS_IN_KG[to];
+  if (fromKg && toKg) return (qty * Number(fromKg)) / Number(toKg);
+  if (from === "PCS" && to === "KG") {
+    const weight = Number(totalWeightKg);
+    return Number.isFinite(weight) && weight > 0 ? weight : null;
+  }
+  return null;
+}

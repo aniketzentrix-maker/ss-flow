@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { quotationDetail } from "@/modules/leads/quotations/queries";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
+import { formatDate as formatDateIst, formatDateTime as formatDateTimeIst } from "@/lib/format";
 import { formatUomLabel } from "@/lib/domain/uom";
 import { SS_METALS_LETTERHEAD } from "@/modules/leads/quotations/company-letterhead";
 import {
@@ -42,15 +43,11 @@ export function quotationDocumentFilename(quotationNumber: string, version: numb
 }
 
 function formatDate(value: Date | string) {
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return formatDateIst(value);
 }
 
 function formatDateTime(value: Date | string) {
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-IN");
+  return formatDateTimeIst(value);
 }
 
 function formatInr(value: string | { toString(): string }) {
@@ -557,6 +554,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <tr><td class="label">Freight</td><td class="num">₹ ${formatInr(quote.freightAmount)}</td></tr>
           <tr><td class="label">Loading</td><td class="num">₹ ${formatInr(quote.loadingCharges)}</td></tr>
           <tr><td class="label">GST</td><td class="num">${gstValue}</td></tr>
+          <tr><td class="label">Advance Payment</td><td class="num">₹ ${formatInr(quote.lead.advancePayment ?? "0")}</td></tr>
           <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(quote.total)}</td></tr>
         </table>
       </div>
@@ -570,7 +568,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
 
     ${
       options?.archived && options.sentAt
-        ? `<p class="footnote">Sent to customer on ${options.sentAt.toLocaleString("en-IN")}${
+        ? `<p class="footnote">Sent to customer on ${formatDateTime(options.sentAt)}${
             options.sentVia ? ` via ${escapeHtml(options.sentVia.replaceAll("_", " "))}` : ""
           }. This copy is stored on the lead for your records.</p>`
         : `<p class="footnote">Computer-generated SS METALS quotation. Use Print → Save as PDF to download.</p>`

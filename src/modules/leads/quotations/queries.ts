@@ -15,6 +15,7 @@ export const quotationDetailInclude = {
       gstin: true,
       status: true,
       orderType: true,
+      advancePayment: true,
     },
   },
   plant: { select: { id: true, name: true, code: true } },

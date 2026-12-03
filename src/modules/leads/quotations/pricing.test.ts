@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   computeLineAmount,
+  computeLineAmountForUom,
   computeQuotationTotals,
   lineDiscountPct,
   quotationNeedsDiscountApproval,
@@ -29,6 +30,27 @@ describe("quotation pricing", () => {
 
   it("computes line amount", () => {
     assert.equal(computeLineAmount("10", "25.5"), "255.00");
+  });
+
+  it("uses the quantity UOM and price basis when calculating line amount", () => {
+    assert.equal(
+      computeLineAmountForUom({ qty: "1", rate: "22", quantityUom: "MT", pricingBasis: "PER_KG" }),
+      "22000.00",
+    );
+    assert.equal(
+      computeLineAmountForUom({
+        qty: "1000",
+        rate: "22",
+        quantityUom: "PCS",
+        pricingBasis: "PER_KG",
+        totalWeightKg: "3.925",
+      }),
+      "86.35",
+    );
+    assert.equal(
+      computeLineAmountForUom({ qty: "1000", rate: "22", quantityUom: "KG", pricingBasis: "PER_KG" }),
+      "22000.00",
+    );
   });
 
   it("requires admin approval for any offer rate", () => {
