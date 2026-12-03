@@ -1361,10 +1361,23 @@ export type LeadItemPatchInput = {
   cutLengthMm?: string | null;
   crossSection?: string | null;
   estimatedWeight?: string | null;
+  priceOffered?: string | null;
+  marketPrice?: string | null;
   notes?: string | null;
   requiredDeliveryDate?: string | null;
   promisedDeliveryDate?: string | null;
 };
+
+function parseOptionalRate(value: string | null | undefined) {
+  if (value === undefined) return undefined;
+  if (value == null || !String(value).trim()) return null;
+  const trimmed = String(value).trim();
+  const numeric = Number(trimmed);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    throw new AppError(400, "VALIDATION", "Enter a rate greater than zero.");
+  }
+  return new Decimal(trimmed);
+}
 
 function parseOptionalDate(value: string | null | undefined) {
   if (value === undefined) return undefined;
@@ -1501,6 +1514,17 @@ export async function updateLeadItems(
         const weightToStore =
           weightCalculation.status === "calculated" ? weightCalculation.totalWeightKg : null;
 
+        const priceOffered = parseOptionalRate(line.priceOffered);
+        const marketPrice =
+          line.marketPrice !== undefined
+            ? parseOptionalRate(line.marketPrice)
+            : priceOffered === undefined
+              ? undefined
+              : priceOffered;
+        // Keep target/market/offer in sync when rate is set from the edit-item form
+        // so final quotation pending-rate checks pass (same as lead create).
+        const targetPrice = priceOffered;
+
         await tx.leadItem.update({
           where: { id: line.id },
           data: {
@@ -1515,6 +1539,9 @@ export async function updateLeadItems(
               : {}),
             packing: packingTrimmed,
             ...(gaugeThicknessMm !== undefined ? { gaugeThicknessMm } : {}),
+            ...(priceOffered !== undefined ? { priceOffered } : {}),
+            ...(marketPrice !== undefined ? { marketPrice } : {}),
+            ...(targetPrice !== undefined ? { targetPrice } : {}),
             notes: line.notes === undefined ? current.notes : line.notes?.trim() || null,
             specifications: specs as object,
             estimatedWeight: weightToStore ? new Decimal(weightToStore) : null,

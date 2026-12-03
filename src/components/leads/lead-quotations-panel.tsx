@@ -169,7 +169,7 @@ export function LeadQuotationsPanel({
           <h2 className="text-[12px] font-bold text-[var(--detail-text)]">Quotations</h2>
           <p className="mt-0.5 text-[11px] text-[var(--detail-muted)]">
             {canManage
-              ? "Set market & offer price per lead item, save on the lead, then send PDF to the customer."
+              ? "Set Rate on each requested item (edit icon), then generate and send the PDF to the customer."
               : "Quotation history for this lead (view / download)."}
           </p>
         </div>
@@ -207,7 +207,7 @@ export function LeadQuotationsPanel({
               ))}
             </ul>
             <p className="mt-2 text-xs font-normal opacity-90">
-              Save pending rates on the lead, then generate the quotation again here.
+              Open Edit requested item, set Rate (₹), save the item, then generate the quotation again here.
             </p>
           </AlertCallout>
         ) : null}

@@ -1039,6 +1039,19 @@ export const deliveryDatesSchema = z.object({
     .optional(),
 });
 
+const optionalLeadItemRate = z
+  .string()
+  .max(40)
+  .nullable()
+  .optional()
+  .refine(
+    (value) => {
+      if (value == null || !String(value).trim()) return true;
+      return /^\d+(\.\d{1,4})?$/.test(String(value).trim()) && Number(value) > 0;
+    },
+    { message: "Enter a rate greater than zero (e.g. 120 or 120.50)" },
+  );
+
 /** Patch requested items on a pending (official follow-up) lead. */
 export const leadItemsUpdateSchema = z.object({
   items: z
@@ -1062,6 +1075,10 @@ export const leadItemsUpdateSchema = z.object({
         cutLengthMm: z.string().max(80).nullable().optional(),
         crossSection: z.string().max(40).nullable().optional(),
         estimatedWeight: z.string().max(40).nullable().optional(),
+        /** Offer / quotation rate saved on the lead item (clears pending-rate block). */
+        priceOffered: optionalLeadItemRate,
+        /** Optional market/list rate; defaults to priceOffered when omitted. */
+        marketPrice: optionalLeadItemRate,
         notes: z.string().max(500).nullable().optional(),
         requiredDeliveryDate: z.string().max(32).nullable().optional(),
         promisedDeliveryDate: z.string().max(32).nullable().optional(),

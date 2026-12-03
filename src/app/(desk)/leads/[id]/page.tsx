@@ -516,7 +516,7 @@ export default async function LeadDetailPage({
       packing: row.packing === "—" ? "" : row.packing,
       quantity: row.quantity,
       uom: row.uom,
-      offerRate: formatPrice(row.priceOffered),
+      offerRate: row.priceOffered,
       gstPercent: `${row.gstPercent}%`,
       amountInclGst: formatAmountInclGst(
         row.quantity,

@@ -173,7 +173,7 @@ export function LeadRequestedItemsPanel({
       specifications: row.specificationsDisplay ?? "—",
       quantity: row.quantity,
       uom: row.uom,
-      offerRate: row.offerRate,
+      offerRate: row.offerRate.trim() ? `₹${row.offerRate}` : "—",
       gstPercent: row.gstPercent,
       amountInclGst: row.amountInclGst,
       requiredDelivery: row.requiredDeliveryLabel || row.requiredDeliveryDate || "—",
@@ -220,6 +220,11 @@ export function LeadRequestedItemsPanel({
       toast.error("Quantity must be greater than zero.");
       return;
     }
+    const offerRate = draft.offerRate.trim();
+    if (offerRate && (!(Number(offerRate) > 0) || !/^\d+(\.\d{1,4})?$/.test(offerRate))) {
+      toast.error("Enter a rate greater than zero (e.g. 120 or 120.50).");
+      return;
+    }
     setSaving(true);
     try {
       const calculation = calculateLeadItemWeightKg({
@@ -261,6 +266,8 @@ export function LeadRequestedItemsPanel({
               cutLengthMm: draft.cutLengthMm.trim() || null,
               crossSection: draft.crossSection.trim() || null,
               estimatedWeight: estimatedWeight || null,
+              priceOffered: offerRate || null,
+              marketPrice: offerRate || null,
               requiredDeliveryDate: draft.requiredDeliveryDate || null,
               promisedDeliveryDate: draft.promisedDeliveryDate || null,
             },
@@ -502,6 +509,20 @@ export function LeadRequestedItemsPanel({
                   placeholder="kg, pcs, MT…"
                   title={draft.uom ? formatUomLabel(draft.uom) : undefined}
                 />
+              </Field>
+              <Field label="Rate (₹)">
+                <input
+                  className={fieldClass}
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  value={draft.offerRate}
+                  onChange={(event) => patchDraft({ offerRate: event.target.value })}
+                  placeholder="Required for quotation"
+                />
+                <span className="mt-1 block text-xs text-muted">
+                  Saved on this lead item and used when generating the final quotation.
+                </span>
               </Field>
               <Field label="Est. weight (kg)">
                 <input
