@@ -1,3 +1,4 @@
+import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import type { SessionUser } from "@/lib/auth/session";
@@ -1344,6 +1345,7 @@ export async function addLeadActivityManual(
 
 export type LeadItemPatchInput = {
   id: string;
+  sku?: string | null;
   itemDescription?: string | null;
   quantity: string;
   uom?: string;
@@ -1443,13 +1445,9 @@ export async function updateLeadItems(
 
       for (const line of input.items) {
         const current = byId.get(line.id)!;
-        const specs =
-          current.specifications &&
-          typeof current.specifications === "object" &&
-          !Array.isArray(current.specifications)
-            ? { ...(current.specifications as Record<string, unknown>) }
-            : {};
+        const specs = { ...parseSpecifications(current.specifications) };
 
+        setOrClearSpec(specs, "requestedSku", line.sku);
         setOrClearSpec(specs, "grade", line.grade);
         setOrClearSpec(specs, "thickness", line.thickness);
         setOrClearSpec(specs, "finish", line.finish);
