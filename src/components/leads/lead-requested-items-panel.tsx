@@ -143,61 +143,6 @@ export function LeadRequestedItemsPanel({
       ? formatPerPieceWeightLabel(weightCalculation.unitWeightKg)
       : null;
 
-  const columns = canEdit
-    ? [...baseColumns, { key: "actions", label: "Action", align: "center" as const, minWidth: 64 }]
-    : baseColumns;
-
-  const displayRows = items.map((row) => {
-    const late =
-      Boolean(row.requiredDeliveryDate) &&
-      Boolean(row.promisedDeliveryDate) &&
-      row.promisedDeliveryDate > row.requiredDeliveryDate;
-
-    return {
-      category: row.category,
-      description: row.description || "—",
-      sku: row.sku,
-      grade: dash(row.grade),
-      thickness: row.thicknessDisplay ?? dash(row.thickness),
-      finish: dash(row.finish),
-      dimensions: row.dimensionsDisplay ?? formatDimensions(row.width, row.length),
-      diameter: row.diameterDisplay ?? dash(row.diameter),
-      packing: dash(row.packing),
-      specifications: row.specificationsDisplay ?? "—",
-      quantity: row.quantity,
-      uom: row.uom,
-      offerRate: row.offerRate.trim() ? `₹${row.offerRate}` : "—",
-      gstPercent: row.gstPercent,
-      amountInclGst: row.amountInclGst,
-      requiredDelivery: row.requiredDeliveryLabel || row.requiredDeliveryDate || "—",
-      promisedDelivery: (
-        <div className="space-y-1">
-          <span>{row.promisedDeliveryLabel || row.promisedDeliveryDate || "—"}</span>
-          {late ? (
-            <p className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-              Later than required
-            </p>
-          ) : null}
-        </div>
-      ),
-      weight: dash(row.weight),
-      actions: canEdit ? (
-        <button
-          type="button"
-          className="inline-flex size-8 items-center justify-center rounded-lg border border-border text-info transition hover:border-info/40 hover:bg-info/10"
-          aria-label={`Edit ${row.description || "item"}`}
-          title="Edit item"
-          onClick={() => {
-            const next = { ...row };
-            setDraft(next);
-          }}
-        >
-          <Pencil className="size-3.5" strokeWidth={2.2} />
-        </button>
-      ) : null,
-    };
-  });
-
   function patchDraft(patch: Partial<LeadRequestedItemDraft>) {
     setDraft((current) => (current ? { ...current, ...patch } : current));
   }
