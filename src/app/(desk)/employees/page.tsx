@@ -19,7 +19,7 @@ export default async function EmployeesPage() {
       action={
         admin ? (
           <DeskPrimaryCta href="/users/new" icon={Plus}>
-            Create staff user account
+            Create employee
           </DeskPrimaryCta>
         ) : undefined
       }
@@ -40,13 +40,16 @@ export default async function EmployeesPage() {
           {
             id: "designation",
             header: "Designation",
-            cell: (row) => row.designationRecord?.name ?? row.designation ?? "—",
+            cell: (row) =>
+              row.designationRecord?.name ?? row.designation ?? "—",
           },
           {
             id: "manager",
             header: "Reporting manager",
             cell: (row) =>
-              row.supervisor ? `${row.supervisor.name} (${row.supervisor.code})` : "—",
+              row.supervisor
+                ? `${row.supervisor.name} (${row.supervisor.code})`
+                : "—",
           },
           {
             id: "reports",
@@ -60,7 +63,11 @@ export default async function EmployeesPage() {
             cellClassName: "text-right",
             stopRowClick: true,
             cell: (row) => (
-              <EmployeeRowActions id={row.id} self={row.userId === session.userId} canAdmin={admin} />
+              <EmployeeRowActions
+                id={row.id}
+                self={row.userId === session.userId}
+                canAdmin={admin}
+              />
             ),
           },
         ]}
