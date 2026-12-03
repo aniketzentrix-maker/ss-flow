@@ -2178,7 +2178,7 @@ export function LeadCreateForm({
           const config = resolveProductFieldConfig(product);
           if (!requiresDimensionsForPieceWeight(config?.id ?? null) || normalizeUom(line.uom) !== "PCS") return false;
           return calculateLeadItemWeightKg({
-            configId: config.id,
+            configId: config?.id ?? null,
             uom: line.uom,
             quantity: normalizeQty(line.quantity),
             specs: line.specifications,
