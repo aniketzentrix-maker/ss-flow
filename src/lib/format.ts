@@ -4,6 +4,11 @@ import { formatUomLabel } from "@/lib/domain/uom";
 export const APP_TIME_ZONE = "Asia/Kolkata";
 export const APP_LOCALE = "en-IN";
 
+/** Display an HTML date input value (YYYY-MM-DD) as DD/MM/YY. */
+export function formatShortInputDate(value: string) {
+  return value.replace(/^\d{2}(\d{2})-(\d{2})-(\d{2})$/, "$3/$2/$1");
+}
+
 function toValidDate(value: Date | string | null | undefined): Date | null {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);

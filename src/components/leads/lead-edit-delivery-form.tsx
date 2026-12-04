@@ -1,5 +1,7 @@
 "use client";
 
+import { formatShortInputDate } from "@/lib/format";
+
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -124,8 +126,8 @@ export function LeadEditDeliveryForm({
                 </div>
                 {late ? (
                   <p className="mt-2 rounded-lg border border-red-700 bg-red-600 p-3 text-sm text-white">
-                    Notice: Promised delivery ({row.promisedDeliveryDate}) is later than required (
-                    {row.requiredDeliveryDate}).
+                    Notice: Promised delivery ({formatShortInputDate(row.promisedDeliveryDate)}) is later than required (
+                    {formatShortInputDate(row.requiredDeliveryDate)}).
                   </p>
                 ) : null}
               </div>

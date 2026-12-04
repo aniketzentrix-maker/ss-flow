@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
@@ -96,25 +96,33 @@ export function LeadQuotationsPanel({
   const router = useRouter();
   const createPost = usePost();
   const actionPost = usePost();
+  const loadVersion = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const version = ++loadVersion.current;
     try {
-      const res = await fetch(`/api/v1/leads/${leadId}/quotations`);
+      const res = await fetch(`/api/v1/leads/${leadId}/quotations`, { signal });
       const json = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (version !== loadVersion.current) return;
+      if (!res.ok || !Array.isArray(json?.data)) {
         setError(json?.error?.message ?? "Could not load quotations.");
         return;
       }
-      setRows(json.data ?? []);
+      setError(null);
+      setRows(json.data);
+    } catch {
+      if (!signal?.aborted && version === loadVersion.current) setError("Could not load quotations. Please try again.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && version === loadVersion.current) setLoading(false);
     }
   }, [leadId]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    // load updates state after the quotation request settles.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
 
   const timeline = useMemo(() => {
@@ -198,6 +206,11 @@ export function LeadQuotationsPanel({
       <div className="p-4">
         {loading ? <p className="text-sm text-muted">Loading quotations…</p> : null}
         {error ? <p className="text-sm text-danger">{error}</p> : null}
+        {error ? <button type="button" className="btn-ghost" onClick={() => void load()}>Reload quotations</button> : null}
+        <FormFeedback
+          error={pendingRateItems.length ? null : createPost.error}
+          success={createPost.success}
+        />
         {pendingRateItems.length ? (
           <AlertCallout className="mb-4" role="alert">
             <p className="font-semibold">{QUOTATION_RATES_PENDING_MESSAGE}</p>
@@ -212,7 +225,7 @@ export function LeadQuotationsPanel({
           </AlertCallout>
         ) : null}
 
-        {!loading && !rows.length ? (
+        {!loading && !error && !rows.length ? (
           <p className="text-sm text-muted">No quotations yet. Create a draft to prepare a quote.</p>
         ) : null}
 
@@ -340,13 +353,8 @@ export function LeadQuotationsPanel({
                   ) : null}
 
                   <FormFeedback
-                    error={
-                      actionPost.error ||
-                      (createPost.errorCode === QUOTATION_RATES_PENDING_CODE
-                        ? null
-                        : createPost.error)
-                    }
-                    success={actionPost.success || createPost.success}
+                    error={actionPost.error}
+                    success={actionPost.success}
                   />
 
                   {selected.status === "DRAFT" ? (
