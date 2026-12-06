@@ -6,7 +6,13 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "SS-Steel-Flow",
   description: "Steel manufacturing ERP",
-  icons: { icon: "/favicon.ico" },
+  icons: {
+    icon: [
+      { url: "/favicon.png", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: [{ url: "/brand/ss-favicon.png", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
