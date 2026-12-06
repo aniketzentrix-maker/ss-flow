@@ -107,6 +107,8 @@ export function CreatableSpecSelect({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [createdOptions, setCreatedOptions] = useState<SpecOption[]>([]);
+  const [fetchedOptions, setFetchedOptions] = useState<SpecOption[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
 
   // Listen to cross-component update events
   useEffect(() => {
@@ -125,6 +127,45 @@ export function CreatableSpecSelect({
     return () => window.removeEventListener("spec-options-updated", handleSpecUpdated);
   }, [fieldName]);
 
+  // Load catalog-associated grade/finish (and other master spec options) for the selected product.
+  useEffect(() => {
+    let cancelled = false;
+    setFetchedOptions([]);
+    if (!fieldName) return;
+
+    const params = new URLSearchParams({ fieldName, active: "true" });
+    if (productId) params.set("productId", productId);
+    if (categoryId) params.set("categoryId", categoryId);
+
+    setOptionsLoading(true);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/v1/masters/spec-options?${params.toString()}`);
+        const json = await res.json().catch(() => null);
+        if (cancelled || !res.ok) return;
+        const options = (json?.data?.options ?? []) as SpecOption[];
+        setFetchedOptions(
+          options
+            .filter((opt) => opt?.value?.trim())
+            .map((opt) => ({
+              id: opt.id,
+              value: String(opt.value).trim(),
+              label: (opt.label || opt.value).trim(),
+              unit: opt.unit,
+            })),
+        );
+      } catch {
+        if (!cancelled) setFetchedOptions([]);
+      } finally {
+        if (!cancelled) setOptionsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fieldName, productId, categoryId]);
+
   // Modal / Inline Add State
   const [isAdding, setIsAdding] = useState(false);
   const [newValue, setNewValue] = useState("");
@@ -139,7 +180,7 @@ export function CreatableSpecSelect({
   // Normalize all options to { value, label } and sort them
   const formattedOptions = useMemo(() => {
     const map = new Map<string, SpecOption>();
-    const allOptions = [...rawOptions, ...createdOptions];
+    const allOptions = [...fetchedOptions, ...rawOptions, ...createdOptions];
     for (const opt of allOptions) {
       if (opt == null) continue;
       const rawVal = typeof opt === "object" && opt !== null && "value" in opt ? (opt as SpecOption).value : opt;
@@ -172,7 +213,7 @@ export function CreatableSpecSelect({
     }
 
     return Array.from(map.values()).sort((a, b) => compareSpecOptions(a.value, b.value, fieldName));
-  }, [rawOptions, createdOptions, value, unit, isNumeric, fieldName]);
+  }, [fetchedOptions, rawOptions, createdOptions, value, unit, isNumeric, fieldName]);
 
   // Filter options based on search query
   const filteredOptions = useMemo(() => {
@@ -422,6 +463,12 @@ export function CreatableSpecSelect({
                 aria-label={label}
                 className="max-h-52 overflow-y-auto overscroll-contain py-1 text-sm divide-y divide-border/20"
               >
+                {optionsLoading && filteredOptions.length === 0 ? (
+                  <li className="flex items-center gap-2 px-2.5 py-3 text-xs text-muted">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Loading {label.toLowerCase()} options…
+                  </li>
+                ) : null}
                 {filteredOptions.length > 0 ? (
                   filteredOptions.map((opt) => {
                     const isSelected = opt.value === value;

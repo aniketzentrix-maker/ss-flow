@@ -39,13 +39,36 @@ export type FinishMasterItem = {
 /**
  * List all active grades compatible with a specific parent product.
  */
+async function productIdsForCompatibilityLookup(productId: string, plantIds?: string[]) {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: { id: true, sku: true },
+  });
+  if (!product) return [productId];
+
+  // Lead catalog may pick a different plant/SKU twin than the finishes/grades UI.
+  // Include all active twins so associations show in lead create dropdowns.
+  const twins = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      sku: { equals: product.sku, mode: "insensitive" },
+      ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
+    },
+    select: { id: true },
+  });
+  return [...new Set([productId, ...twins.map((row) => row.id)])];
+}
+
 export async function listCompatibleGradesForProduct(productId: string, plantIds?: string[]) {
+  const productIds = await productIdsForCompatibilityLookup(productId, plantIds);
   const compatibilities = await prisma.productGradeCompatibility.findMany({
     where: {
-      productId,
+      productId: { in: productIds },
       isActive: true,
-      ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
-      grade: { isActive: true },
+      grade: {
+        isActive: true,
+        ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
+      },
     },
     include: {
       grade: true,
@@ -55,25 +78,41 @@ export async function listCompatibleGradesForProduct(productId: string, plantIds
     },
   });
 
-  return compatibilities.map((c) => ({
-    id: c.grade.id,
-    name: c.grade.name,
-    normalizedName: c.grade.normalizedName,
-    description: c.grade.description,
-    isActive: c.grade.isActive,
-  }));
+  const seen = new Set<string>();
+  const out: {
+    id: string;
+    name: string;
+    normalizedName: string;
+    description: string | null;
+    isActive: boolean;
+  }[] = [];
+  for (const c of compatibilities) {
+    if (seen.has(c.grade.id)) continue;
+    seen.add(c.grade.id);
+    out.push({
+      id: c.grade.id,
+      name: c.grade.name,
+      normalizedName: c.grade.normalizedName,
+      description: c.grade.description,
+      isActive: c.grade.isActive,
+    });
+  }
+  return out;
 }
 
 /**
  * List all active finishes compatible with a specific parent product.
  */
 export async function listCompatibleFinishesForProduct(productId: string, plantIds?: string[]) {
+  const productIds = await productIdsForCompatibilityLookup(productId, plantIds);
   const compatibilities = await prisma.productFinishCompatibility.findMany({
     where: {
-      productId,
+      productId: { in: productIds },
       isActive: true,
-      ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
-      finish: { isActive: true },
+      finish: {
+        isActive: true,
+        ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
+      },
     },
     include: {
       finish: true,
@@ -83,13 +122,26 @@ export async function listCompatibleFinishesForProduct(productId: string, plantI
     },
   });
 
-  return compatibilities.map((c) => ({
-    id: c.finish.id,
-    name: c.finish.name,
-    normalizedName: c.finish.normalizedName,
-    description: c.finish.description,
-    isActive: c.finish.isActive,
-  }));
+  const seen = new Set<string>();
+  const out: {
+    id: string;
+    name: string;
+    normalizedName: string;
+    description: string | null;
+    isActive: boolean;
+  }[] = [];
+  for (const c of compatibilities) {
+    if (seen.has(c.finish.id)) continue;
+    seen.add(c.finish.id);
+    out.push({
+      id: c.finish.id,
+      name: c.finish.name,
+      normalizedName: c.finish.normalizedName,
+      description: c.finish.description,
+      isActive: c.finish.isActive,
+    });
+  }
+  return out;
 }
 
 /**
