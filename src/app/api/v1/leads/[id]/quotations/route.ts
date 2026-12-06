@@ -1,9 +1,10 @@
 import { jsonData, jsonError, idempotencyKey, readJson } from "@/lib/api";
-import { requirePermission } from "@/lib/access";
+import { requirePermission, plantIdsForSession } from "@/lib/access";
+import { prisma } from "@/db";
 import { quotationCreateSchema } from "@/lib/schemas";
 import { createQuotationDraft } from "@/modules/leads/quotations/commands";
+import { sessionCanApproveQuotationPricing } from "@/modules/leads/quotations/pricing-approval";
 import { listLeadQuotations, serializeQuotationSummary } from "@/modules/leads/quotations/queries";
-import { plantIdsForSession } from "@/lib/access";
 
 export async function GET(_request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -11,7 +12,24 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
     const { id } = await ctx.params;
     const plantIds = await plantIdsForSession(session);
     const rows = await listLeadQuotations(id, plantIds);
-    return jsonData(rows.map(serializeQuotationSummary));
+
+    const canApproveCache = new Map<string, boolean>();
+    const data = [];
+    for (const row of rows) {
+      const summary = serializeQuotationSummary(row);
+      const cacheKey = `${row.plantId}:${row.createdBy.id}`;
+      let viewerCanApprovePricing = canApproveCache.get(cacheKey);
+      if (viewerCanApprovePricing === undefined) {
+        viewerCanApprovePricing = await sessionCanApproveQuotationPricing(prisma, session, {
+          plantId: row.plantId,
+          createdById: row.createdBy.id,
+        });
+        canApproveCache.set(cacheKey, viewerCanApprovePricing);
+      }
+      data.push({ ...summary, viewerCanApprovePricing });
+    }
+
+    return jsonData(data);
   } catch (error) {
     return jsonError(error);
   }

@@ -1,8 +1,9 @@
 import { jsonData, jsonError, idempotencyKey, readJson } from "@/lib/api";
-import { requirePermission } from "@/lib/access";
+import { requireAnyPermission, requirePermission } from "@/lib/access";
 import { quotationSendSchema } from "@/lib/schemas";
 import {
   approveQuotation,
+  requestQuotationPricingApproval,
   reviseQuotation,
   sendQuotation,
 } from "@/modules/leads/quotations/commands";
@@ -21,8 +22,12 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       const session = await requirePermission("lead.manage");
       return jsonData(await reviseQuotation(session, id, key));
     }
+    if (action === "request-approval") {
+      const session = await requirePermission("lead.manage");
+      return jsonData(await requestQuotationPricingApproval(session, id, key));
+    }
     if (action === "approve") {
-      const session = await requirePermission("quotation.approve");
+      const session = await requireAnyPermission("quotation.approve", "lead.manage");
       return jsonData(await approveQuotation(session, id, key));
     }
 

@@ -549,7 +549,7 @@ export function QuotationDraftEditor({
           <span className="font-semibold text-foreground">₹{previewTotals.total}</span>
           {needsPricingApproval ? (
             <span className="ml-2 text-xs font-medium text-warning">
-              · admin approval required after save
+              · request senior price approval before send
             </span>
           ) : null}
           {deepDiscount ? (

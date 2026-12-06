@@ -4,8 +4,8 @@ import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
-import { audit, nextNumber, notifyUsers, runCommand, usersWithPermission } from "@/lib/inventory/post";
-import { allow } from "@/modules/shared/allow";
+import { audit, nextNumber, notifyUsers, runCommand } from "@/lib/inventory/post";
+import { allow, allowAny } from "@/modules/shared/allow";
 import { addLeadActivity, recordLeadStatus } from "@/modules/leads/record";
 import { canTransitionLead } from "@/modules/leads/status";
 import { leadEmailSubject } from "@/modules/leads/lead-email";
@@ -18,6 +18,10 @@ import {
   lineDiscountPct,
   quotationNeedsPricingApproval,
 } from "@/modules/leads/quotations/pricing";
+import {
+  resolveQuotationPricingApprover,
+  sessionCanApproveQuotationPricing,
+} from "@/modules/leads/quotations/pricing-approval";
 import {
   quotationCanRevise,
   quotationCanSend,
@@ -606,28 +610,103 @@ export async function updateQuotationDraft(
         description: "Quotation draft pricing saved on lead items (market & offer rates).",
       });
 
-      if (approvalRequired && !existing.approvedAt) {
-        const approverIds = await usersWithPermission(tx, existing.plantId, "quotation.approve");
-        const notifyIds = approverIds.filter((id) => id !== session.userId);
-        if (notifyIds.length) {
-          await notifyUsers(tx, {
-            userIds: notifyIds,
-            type: "quotation.pending_approval",
-            title: `Quotation pricing needs approval`,
-            body: `${existing.quotationNumber} v${existing.version} — offer prices updated on lead.`,
-            href: `/leads/${existing.leadId}`,
-            payload: { quotationId, leadId: existing.leadId },
-          });
-        }
-      }
-
       return { id: quotationId };
     },
   });
 }
 
+export async function requestQuotationPricingApproval(
+  session: SessionUser,
+  quotationId: string,
+  key: string | null,
+) {
+  allow(session, "lead.manage");
+  const plantIds = await plantIdsForSession(session);
+  return runCommand({
+    userId: session.userId,
+    route: "quotation.request_approval",
+    key,
+    run: async (tx) => {
+      const quote = await tx.quotation.findFirst({
+        where: { id: quotationId, plantId: { in: plantIds } },
+        select: {
+          id: true,
+          plantId: true,
+          leadId: true,
+          status: true,
+          approvedAt: true,
+          createdById: true,
+          quotationNumber: true,
+          version: true,
+        },
+      });
+      if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
+      if (quote.status !== "DRAFT") {
+        throw new AppError(409, "INVALID_STATE", "Only draft quotations can request price approval.");
+      }
+      if (quote.approvedAt) {
+        throw new AppError(409, "INVALID_STATE", "This quotation pricing is already approved.");
+      }
+      const itemCount = await tx.quotationItem.count({ where: { quotationId } });
+      if (!itemCount) {
+        throw new AppError(400, "VALIDATION", "Add quotation lines with offer rates before requesting approval.");
+      }
+
+      const target = await resolveQuotationPricingApprover(tx, quote);
+      if (!target?.userId) {
+        throw new AppError(
+          409,
+          "NO_APPROVER",
+          "No senior/manager with login found to approve pricing. Ask admin to set your reporting manager.",
+        );
+      }
+      if (target.userId === session.userId) {
+        throw new AppError(
+          409,
+          "INVALID_STATE",
+          "You cannot request price approval from yourself. Ask admin to set a reporting manager.",
+        );
+      }
+
+      await tx.quotation.update({
+        where: { id: quotationId },
+        data: { approvalRequired: true },
+      });
+
+      await notifyUsers(tx, {
+        userIds: [target.userId],
+        type: "quotation.pending_approval",
+        title: "Quotation price approval requested",
+        body: `${quote.quotationNumber} v${quote.version} — ${session.name || "Employee"} requested pricing approval.`,
+        href: `/leads/${quote.leadId}`,
+        payload: { quotationId, leadId: quote.leadId, requestedById: session.userId },
+      });
+
+      await addLeadActivity(tx, {
+        leadId: quote.leadId,
+        userId: session.userId,
+        activityType: "quotation",
+        description: `Price approval requested for ${quote.quotationNumber} v${quote.version} (sent to ${target.name}).`,
+      });
+
+      await audit(tx, {
+        userId: session.userId,
+        action: "quotation.request_approval",
+        resource: "quotation",
+        resourceId: quotationId,
+        payload: { approverUserId: target.userId, source: target.source },
+      });
+
+      return {
+        id: quotationId,
+        approver: { userId: target.userId, name: target.name, source: target.source },
+      };
+    },
+  });
+}
+
 export async function approveQuotation(session: SessionUser, quotationId: string, key: string | null) {
-  allow(session, "quotation.approve");
+  allowAny(session, "quotation.approve", "lead.manage");
   const plantIds = await plantIdsForSession(session);
   return runCommand({
     userId: session.userId,
@@ -640,13 +719,27 @@ export async function approveQuotation(session: SessionUser, quotationId: string
       if (quote.approvedAt) {
         throw new AppError(409, "INVALID_STATE", "This quotation is already approved.");
       }
+      const canApprove = await sessionCanApproveQuotationPricing(tx, session, quote);
+      if (!canApprove) {
+        throw new AppError(
+          403,
+          "FORBIDDEN",
+          "Only the employee's senior (or admin) can approve quotation pricing.",
+        );
+      }
       const itemCount = await tx.quotationItem.count({ where: { quotationId } });
       if (!itemCount) {
         throw new AppError(400, "VALIDATION", "Add quotation lines with offer rates before approval.");
       }
       await tx.quotation.update({
         where: { id: quotationId },
-        data: { approvedById: session.userId, approvedAt: new Date() },
+        data: { approvedById: session.userId, approvedAt: new Date(), approvalRequired: false },
+      });
+      await addLeadActivity(tx, {
+        leadId: quote.leadId,
+        userId: session.userId,
+        activityType: "quotation",
+        description: `Pricing approved for ${quote.quotationNumber} v${quote.version}. Quotation can be sent.`,
       });
       await audit(tx, {
         userId: session.userId,
@@ -654,6 +747,18 @@ export async function approveQuotation(session: SessionUser, quotationId: string
         resource: "quotation",
         resourceId: quotationId,
       });
+
+      if (quote.createdById !== session.userId) {
+        await notifyUsers(tx, {
+          userIds: [quote.createdById],
+          type: "quotation.approved",
+          title: "Quotation pricing approved",
+          body: `${quote.quotationNumber} v${quote.version} — pricing approved. You can mark the quotation sent.`,
+          href: `/leads/${quote.leadId}`,
+          payload: { quotationId, leadId: quote.leadId },
+        });
+      }
+
       return { id: quotationId };
     },
   });
@@ -684,7 +789,7 @@ export async function sendQuotation(
         throw new AppError(
           409,
           "APPROVAL_REQUIRED",
-          "Admin must approve pricing before sending to customer.",
+          "Senior must approve pricing before sending to customer. Use Request price approval first.",
         );
       }
       if (quote.validUntil.getTime() < Date.now()) {

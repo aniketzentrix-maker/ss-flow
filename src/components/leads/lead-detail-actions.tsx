@@ -490,7 +490,7 @@ export function LeadDetailActions({
                 ) : null}
                 {!quotationOptions.length ? (
                   <AlertCallout>
-                    Create a quotation, get admin approval, and mark it sent on this lead — then convert.
+                    Create a quotation, get senior price approval, and mark it sent on this lead — then convert.
                   </AlertCallout>
                 ) : null}
                 {missingProductLines.length ? (

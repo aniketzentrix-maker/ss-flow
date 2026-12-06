@@ -40,6 +40,8 @@ type QuotationSummary = {
   hasSentCopy: boolean;
   createdAt: string;
   itemCount: number;
+  /** True when current user is the creator's senior (or admin). */
+  viewerCanApprovePricing?: boolean;
 };
 
 function pendingItemsFromDetails(details: unknown): PendingQuotationRateItem[] {
@@ -79,11 +81,11 @@ function validityLabel(validUntil: string, status: string) {
 export function LeadQuotationsPanel({
   leadId,
   canManage,
-  canApprove,
 }: {
   leadId: string;
   canManage: boolean;
-  canApprove: boolean;
+  /** @deprecated Approvers are resolved per quotation via viewerCanApprovePricing. */
+  canApprove?: boolean;
 }) {
   const [rows, setRows] = useState<QuotationSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,7 +158,10 @@ export function LeadQuotationsPanel({
       ? pendingItemsFromDetails(createPost.errorDetails)
       : [];
 
-  async function runAction(action: "send" | "revise" | "approve", id: string) {
+  async function runAction(
+    action: "send" | "revise" | "approve" | "request-approval",
+    id: string,
+  ) {
     const body = action === "send" ? { sentVia } : undefined;
     const data = await actionPost.post<{ id?: string }>(`/api/v1/quotations/${id}/${action}`, body, {
       successMessage:
@@ -164,10 +169,15 @@ export function LeadQuotationsPanel({
           ? "Quotation sent."
           : action === "revise"
             ? "Revision draft created."
-            : "Quotation approved.",
+            : action === "request-approval"
+              ? "Price approval requested from your senior."
+              : "Pricing approved. Quotation can be sent.",
     });
     if (action === "revise" && data?.id) setSelectedId(data.id);
-    if (data) void load();
+    if (data) {
+      void load();
+      router.refresh();
+    }
   }
 
   return (
@@ -177,7 +187,7 @@ export function LeadQuotationsPanel({
           <h2 className="text-[12px] font-bold text-[var(--detail-text)]">Quotations</h2>
           <p className="mt-0.5 text-[11px] text-[var(--detail-muted)]">
             {canManage
-              ? "Set Rate on each requested item (edit icon), then generate and send the PDF to the customer."
+              ? "Set Rate on items, generate quotation, request senior price approval, then mark sent."
               : "Quotation history for this lead (view / download)."}
           </p>
         </div>
@@ -263,7 +273,7 @@ export function LeadQuotationsPanel({
                             </p>
                             {!row.approvedAt && row.status === "DRAFT" ? (
                               <p className="mt-1 text-xs font-medium text-warning">
-                                Admin must approve pricing before send
+                                Senior price approval required before send
                               </p>
                             ) : null}
                           </button>
@@ -314,10 +324,26 @@ export function LeadQuotationsPanel({
                         Preview quotation
                       </a>
                     )}
-                    {canManage && selected.status === "DRAFT" && !selected.approvedAt && canApprove ? (
-                      <Button type="button" tone="ghost" pending={actionPost.pending} onClick={() => void runAction("approve", selected.id)}>
-                        Approve pricing
-                      </Button>
+                    {canManage && selected.status === "DRAFT" && !selected.approvedAt ? (
+                      selected.viewerCanApprovePricing ? (
+                        <Button
+                          type="button"
+                          tone="ghost"
+                          pending={actionPost.pending}
+                          onClick={() => void runAction("approve", selected.id)}
+                        >
+                          Approve pricing
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          tone="ghost"
+                          pending={actionPost.pending}
+                          onClick={() => void runAction("request-approval", selected.id)}
+                        >
+                          Request price approval
+                        </Button>
+                      )
                     ) : null}
                     {canManage && (selected.status === "SENT" || selected.status === "EXPIRED") ? (
                       <Button type="button" tone="ghost" pending={actionPost.pending} onClick={() => void runAction("revise", selected.id)}>

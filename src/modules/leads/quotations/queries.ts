@@ -85,6 +85,7 @@ export async function listLeadQuotations(leadId: string, plantIds: string[]) {
     orderBy: [{ groupId: "desc" }, { version: "desc" }],
     select: {
       id: true,
+      plantId: true,
       leadId: true,
       quotationNumber: true,
       version: true,
