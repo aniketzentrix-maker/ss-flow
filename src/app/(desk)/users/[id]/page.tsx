@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Pencil } from "lucide-react";
-import { DeskFormPage, DeskSecondaryCta } from "@/components/desk";
+import { DeskFormPage, DeskPageLabel, DeskSecondaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { when } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
@@ -16,6 +16,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
     user.userRoles.map((link) => ROLE_LABELS[link.role.code] ?? link.role.name).join(", ") || "—";
   return (
     <DeskFormPage title={user.name} detail={user.email} backHref="/users" backLabel="Back to users">
+      <DeskPageLabel label={user.name} />
       <div className="mb-4 flex justify-end">
         <DeskSecondaryCta href={`/users/${id}/edit`} icon={Pencil}>
           Edit user account

@@ -17,8 +17,8 @@ export function UserRowActions({ id, self }: { id: string; self: boolean }) {
           tone: "danger",
           disabled: self || pending,
           confirm: {
-            title: "Deactivate user?",
-            message: "You're about to remove this user account.",
+            title: "Delete user?",
+            message: "You're about to soft delete this user account.",
             consequence: (
               <>
                 <strong className="font-semibold text-slate-800 dark:text-slate-100">
@@ -27,7 +27,7 @@ export function UserRowActions({ id, self }: { id: string; self: boolean }) {
                 Audit logs and assigned historical records are preserved.
               </>
             ),
-            confirmText: "Deactivate user",
+            confirmText: "Delete user",
             cancelText: "Cancel",
             tone: "danger",
           },

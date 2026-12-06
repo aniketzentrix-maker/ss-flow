@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { DeskPageLabel } from "@/components/desk";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { StatusBadge } from "@/components/status-badge";
@@ -28,6 +29,7 @@ export default async function BatchPage({
   ];
   return (
     <div className="space-y-6">
+      <DeskPageLabel label={batch.batchNo} />
       <PageHeader title={batch.batchNo} detail={`${batch.material} · ${batch.shape} · grade ${batch.grade ?? "—"} · ${batch.thickness} mm`} action={<StatusBadge label={labelFor(batch.quality)} tone={toneFor(batch.quality)} />} />
       <InventoryTabs tabs={tabs} current={tab} />
       {tab === "overview" ? (

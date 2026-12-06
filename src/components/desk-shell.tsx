@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
 import { DeskSidebar } from "@/components/desk-sidebar";
 import { DeskTopbar } from "@/components/desk-topbar";
+import { DeskPageNavProvider } from "@/components/desk-page-label";
+import { DeskPageNav } from "@/components/desk-page-nav";
 import type { BellNote } from "@/components/notification-bell";
 import { NAV_ICONS, SHOP_SIDEBAR_BLOCKS, SIDEBAR_BLOCKS, type SidebarBlock } from "@/lib/desk-nav-ui";
 
@@ -73,7 +75,12 @@ export function DeskShell({
             userName={userName}
             onOpenMenu={() => setMobileOpen(true)}
           />
-          <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">{children}</main>
+          <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
+            <DeskPageNavProvider>
+              <DeskPageNav />
+              {children}
+            </DeskPageNavProvider>
+          </main>
         </div>
       </div>
       <nav

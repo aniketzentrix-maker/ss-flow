@@ -437,11 +437,12 @@ export async function listUnits(plantIds: string[]) {
   return dedupeUnitsBySymbol(rows);
 }
 
-export async function listAllCatalogProducts(options?: { q?: string }) {
+export async function listAllCatalogProducts(options?: { q?: string; plantIds?: string[] }) {
   const q = options?.q?.trim();
   return prisma.product.findMany({
     where: {
       isActive: true,
+      ...(options?.plantIds?.length ? { plantId: { in: options.plantIds } } : {}),
       ...(q
         ? {
             OR: [
@@ -508,8 +509,40 @@ export function dedupeProductsBySku<T extends { sku: string; createdAt?: Date }>
   return out;
 }
 
-export async function listDistinctCatalogProducts(options?: { q?: string; preferPlantIds?: string[] }) {
+export async function listDistinctCatalogProducts(options?: {
+  q?: string;
+  preferPlantIds?: string[];
+  plantIds?: string[];
+}) {
   return dedupeProductsBySku(await listAllCatalogProducts(options), options?.preferPlantIds);
+}
+
+/**
+ * Slim product list for grade/finish association pickers.
+ * Avoids variants/category/_count joins used by the full products table.
+ */
+export async function listCatalogProductPickerOptions(options?: { preferPlantIds?: string[] }) {
+  const rows = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      // Match desk operational scope — associations are plant-checked on write.
+      ...(options?.preferPlantIds?.length ? { plantId: { in: options.preferPlantIds } } : {}),
+    },
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      plantId: true,
+      createdAt: true,
+      plant: { select: { id: true } },
+    },
+    orderBy: [{ name: "asc" }, { sku: "asc" }],
+  });
+  return dedupeProductsBySku(rows, options?.preferPlantIds).map((row) => ({
+    id: row.id,
+    name: row.name,
+    sku: row.sku,
+  }));
 }
 
 export async function listCatalogPlants(plantIds?: string[]) {

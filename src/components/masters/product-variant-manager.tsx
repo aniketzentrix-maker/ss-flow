@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
+import { useConfirmModal } from "@/components/confirmation-modal";
 import { usePost } from "@/components/use-post";
 import { toast } from "@/components/toast";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
@@ -87,6 +88,7 @@ export function ProductVariantManager({
 }) {
   const router = useRouter();
   const { post, pending, error } = usePost();
+  const { confirm, ConfirmDialog } = useConfirmModal();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [extraSpecs, setExtraSpecs] = useState("");
@@ -399,7 +401,7 @@ export function ProductVariantManager({
     // usePost already calls router.refresh() — avoid a second full RSC refetch.
   };
 
-  const deactivate = async (variant: Variant) => {
+  const setVariantActive = async (variant: Variant, isActive: boolean) => {
     const known = new Set([
       ...FIRST_CLASS_VARIANT_SPEC_KEYS,
       ...(config?.fields.map((field) => field.key) ?? []),
@@ -417,7 +419,7 @@ export function ProductVariantManager({
       `/api/v1/masters/catalog-products/${productId}/variants`,
       {
         id: variant.id,
-        isActive: !variant.isActive,
+        isActive,
         displayName: variant.displayName ?? "",
         grade: variant.grade ?? "",
         finish: variant.finish ?? "",
@@ -444,7 +446,7 @@ export function ProductVariantManager({
       },
       {
         silent: true,
-        successMessage: variant.isActive ? "Variant deactivated." : "Variant activated.",
+        successMessage: isActive ? "Variant restored." : "Variant deleted.",
       },
     );
     if (!result) return;
@@ -453,7 +455,7 @@ export function ProductVariantManager({
         row.id === variant.id
           ? {
               ...row,
-              isActive: result.isActive ?? !variant.isActive,
+              isActive: result.isActive ?? isActive,
               sellingPrice:
                 result.sellingPrice !== undefined ? result.sellingPrice : row.sellingPrice,
             }
@@ -461,6 +463,28 @@ export function ProductVariantManager({
       ),
     );
     router.refresh();
+  };
+
+  const handleSoftDeleteToggle = (variant: Variant) => {
+    if (variant.isActive) {
+      confirm({
+        title: "Delete variant?",
+        message:
+          "You're about to soft delete this variant. It will be hidden from active catalog use, but existing data is preserved.",
+        consequence: (
+          <>
+            <b className="font-semibold text-[#16181D]">Hidden from active variants.</b>{" "}
+            You can restore it later from this list.
+          </>
+        ),
+        confirmText: "Delete variant",
+        cancelText: "Cancel",
+        tone: "danger",
+        onConfirm: () => setVariantActive(variant, false),
+      });
+      return;
+    }
+    void setVariantActive(variant, true);
   };
 
   const inputClass = "h-10 w-full rounded-lg border border-border bg-card px-3 text-sm";
@@ -658,6 +682,7 @@ export function ProductVariantManager({
 
   return (
     <section className="rounded-2xl border border-border bg-[var(--surface)] p-5 shadow-sm sm:p-6">
+      {ConfirmDialog}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -757,7 +782,7 @@ export function ProductVariantManager({
                               : "bg-muted text-muted-foreground"
                           }`}
                         >
-                          {variant.isActive ? "Active" : "Inactive"}
+                          {variant.isActive ? "Active" : "Deleted"}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right">
@@ -771,10 +796,10 @@ export function ProductVariantManager({
                         <button
                           type="button"
                           disabled={pending}
-                          className="text-muted hover:text-danger hover:underline"
-                          onClick={() => void deactivate(variant)}
+                          className={`hover:underline ${variant.isActive ? "text-muted hover:text-danger" : "text-emerald-700"}`}
+                          onClick={() => handleSoftDeleteToggle(variant)}
                         >
-                          {variant.isActive ? "Deactivate" : "Activate"}
+                          {variant.isActive ? "Delete" : "Restore"}
                         </button>
                       </td>
                     </tr>

@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DataTable } from "@/components/desk";
+import { DataTable, DeskPageLabel } from "@/components/desk";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
@@ -37,10 +36,10 @@ export default async function MaterialInventoryPage({
 
   return (
     <div className="mx-auto max-w-[1280px] space-y-6">
+      <DeskPageLabel label={material.name} />
       <PageHeader
         title={`${material.name} (${material.code})`}
         detail={`${material.plant.name} · ${material.productCategory?.name ?? material.category} · ${material.uom}`}
-        action={<Link className="text-sm font-medium text-accent underline" href="/inventory/register">Back to register</Link>}
       />
       <InventoryTabs tabs={tabs} current={tab} />
       {tab === "overview" ? (

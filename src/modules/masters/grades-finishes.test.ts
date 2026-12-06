@@ -40,6 +40,26 @@ test("Validation Schemas: Grade and Finish Master input validation", () => {
   const validFinish = finishMasterCreateSchema.safeParse({ name: "BA (Bright Annealed)" });
   assert.ok(validFinish.success);
 
+  // Finish create with multiple product associations
+  const multiProductFinish = finishMasterCreateSchema.safeParse({
+    name: "2B",
+    productIds: [
+      "0194bc02-1234-7000-8000-000000000001",
+      "0194bc02-1234-7000-8000-000000000002",
+    ],
+  });
+  assert.ok(multiProductFinish.success, "productIds array must be accepted");
+  if (multiProductFinish.success) {
+    assert.equal(multiProductFinish.data.productIds?.length, 2);
+  }
+
+  // Legacy single productId still accepted
+  const singleProductFinish = finishMasterCreateSchema.safeParse({
+    name: "Mirror",
+    productId: "0194bc02-1234-7000-8000-000000000001",
+  });
+  assert.ok(singleProductFinish.success, "legacy productId must remain valid");
+
   // Toggle compatibility schema
   const validToggle = productCompatibilityToggleSchema.safeParse({
     productId: "0194bc02-1234-7000-8000-000000000001",
@@ -169,7 +189,7 @@ test("Safe Deactivation & History Preservation: Inactive masters preserve histor
   const gradeMaster = {
     id: "grade-legacy",
     name: "SS 310S",
-    isActive: false, // Deactivated
+    isActive: false, // Soft-deleted
   };
 
   // Historical variant still retains grade name and gradeId
@@ -177,5 +197,5 @@ test("Safe Deactivation & History Preservation: Inactive masters preserve histor
   assert.equal(historicalVariant.grade, "SS 310S");
 
   // But new variant creation checks isActive === true and rejects creation
-  assert.equal(gradeMaster.isActive, false, "Deactivated grade cannot be used for new specifications");
+  assert.equal(gradeMaster.isActive, false, "Soft-deleted grade cannot be used for new specifications");
 });

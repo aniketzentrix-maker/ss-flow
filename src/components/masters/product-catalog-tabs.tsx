@@ -31,6 +31,8 @@ export function ProductCatalogTabs({
           <Link
             key={tab.id}
             href={`/products?${href.toString()}`}
+            // Avoid speculative RSC prefetch of heavy catalog tabs while hovering.
+            prefetch={false}
             className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
               active === tab.id
                 ? "bg-[var(--accent-soft)] text-[var(--brand)]"

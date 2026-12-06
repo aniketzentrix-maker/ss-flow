@@ -4,8 +4,11 @@ import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession, primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
-import { audit } from "@/lib/inventory/post";
+import { audit, QUICK_TX_OPTS } from "@/lib/inventory/post";
 import { allow, allowAny } from "@/modules/shared/allow";
+
+/** Interactive txn limits for grade/finish create (Neon round-trips add up). */
+const MASTER_TX_OPTS = QUICK_TX_OPTS;
 
 export function normalizeMasterName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
@@ -114,10 +117,17 @@ export async function listAllGrades(options?: {
           }
         : {}),
     },
-    include: {
+    select: {
+      id: true,
+      name: true,
+      normalizedName: true,
+      description: true,
+      isActive: true,
+      createdAt: true,
+      updatedAt: true,
       compatibilities: {
         where: { isActive: true },
-        include: {
+        select: {
           product: {
             select: { id: true, name: true, sku: true },
           },
@@ -164,10 +174,17 @@ export async function listAllFinishes(options?: {
           }
         : {}),
     },
-    include: {
+    select: {
+      id: true,
+      name: true,
+      normalizedName: true,
+      description: true,
+      isActive: true,
+      createdAt: true,
+      updatedAt: true,
       compatibilities: {
         where: { isActive: true },
-        include: {
+        select: {
           product: {
             select: { id: true, name: true, sku: true },
           },
@@ -193,10 +210,155 @@ type MasterTx = Prisma.TransactionClient;
 
 export type CreateOrReuseGradeInput = {
   plantId?: string;
+  /** @deprecated Prefer productIds; kept for quick-add / single-product callers. */
   productId?: string;
+  productIds?: string[];
   name: string;
   description?: string;
 };
+
+function uniqueProductIds(input: { productId?: string; productIds?: string[] }) {
+  return [
+    ...new Set([
+      ...(input.productIds ?? []),
+      ...(input.productId ? [input.productId] : []),
+    ]),
+  ];
+}
+
+async function syncGradeProductCompatibility(
+  tx: MasterTx,
+  gradeId: string,
+  plantIds: string[],
+  productIds: string[],
+) {
+  const desiredIds = [...new Set(productIds)];
+  const products = desiredIds.length
+    ? await tx.product.findMany({
+        where: { id: { in: desiredIds }, plantId: { in: plantIds } },
+        select: { id: true, plantId: true },
+      })
+    : [];
+  if (products.length !== desiredIds.length) {
+    throw new AppError(404, "NOT_FOUND", "Parent product not found.");
+  }
+
+  const existing = await tx.productGradeCompatibility.findMany({
+    where: { gradeId },
+    select: { id: true, productId: true, isActive: true },
+  });
+  const byProductId = new Map(existing.map((row) => [row.productId, row]));
+  const desired = new Set(desiredIds);
+
+  const toCreate: Prisma.ProductGradeCompatibilityCreateManyInput[] = [];
+  const toActivate: string[] = [];
+  const toDeactivate: string[] = [];
+
+  for (const product of products) {
+    const row = byProductId.get(product.id);
+    if (!row) {
+      toCreate.push({
+        id: uuidv7(),
+        plantId: product.plantId,
+        productId: product.id,
+        gradeId,
+        isActive: true,
+      });
+    } else if (!row.isActive) {
+      toActivate.push(row.id);
+    }
+  }
+  for (const row of existing) {
+    if (row.isActive && !desired.has(row.productId)) {
+      toDeactivate.push(row.id);
+    }
+  }
+
+  if (toCreate.length) {
+    await tx.productGradeCompatibility.createMany({ data: toCreate, skipDuplicates: true });
+  }
+  if (toActivate.length) {
+    await tx.productGradeCompatibility.updateMany({
+      where: { id: { in: toActivate } },
+      data: { isActive: true },
+    });
+  }
+  if (toDeactivate.length) {
+    await tx.productGradeCompatibility.updateMany({
+      where: { id: { in: toDeactivate } },
+      data: { isActive: false },
+    });
+  }
+
+  return toCreate.length > 0 || toActivate.length > 0;
+}
+
+async function syncFinishProductCompatibility(
+  tx: MasterTx,
+  finishId: string,
+  plantIds: string[],
+  productIds: string[],
+) {
+  const desiredIds = [...new Set(productIds)];
+  const products = desiredIds.length
+    ? await tx.product.findMany({
+        where: { id: { in: desiredIds }, plantId: { in: plantIds } },
+        select: { id: true, plantId: true },
+      })
+    : [];
+  if (products.length !== desiredIds.length) {
+    throw new AppError(404, "NOT_FOUND", "Parent product not found.");
+  }
+
+  const existing = await tx.productFinishCompatibility.findMany({
+    where: { finishId },
+    select: { id: true, productId: true, isActive: true },
+  });
+  const byProductId = new Map(existing.map((row) => [row.productId, row]));
+  const desired = new Set(desiredIds);
+
+  const toCreate: Prisma.ProductFinishCompatibilityCreateManyInput[] = [];
+  const toActivate: string[] = [];
+  const toDeactivate: string[] = [];
+
+  for (const product of products) {
+    const row = byProductId.get(product.id);
+    if (!row) {
+      toCreate.push({
+        id: uuidv7(),
+        plantId: product.plantId,
+        productId: product.id,
+        finishId,
+        isActive: true,
+      });
+    } else if (!row.isActive) {
+      toActivate.push(row.id);
+    }
+  }
+  for (const row of existing) {
+    if (row.isActive && !desired.has(row.productId)) {
+      toDeactivate.push(row.id);
+    }
+  }
+
+  if (toCreate.length) {
+    await tx.productFinishCompatibility.createMany({ data: toCreate, skipDuplicates: true });
+  }
+  if (toActivate.length) {
+    await tx.productFinishCompatibility.updateMany({
+      where: { id: { in: toActivate } },
+      data: { isActive: true },
+    });
+  }
+  if (toDeactivate.length) {
+    await tx.productFinishCompatibility.updateMany({
+      where: { id: { in: toDeactivate } },
+      data: { isActive: false },
+    });
+  }
+
+  return toCreate.length > 0 || toActivate.length > 0;
+}
 
 async function createOrReuseGradeInTx(
   tx: MasterTx,
@@ -218,7 +380,7 @@ async function createOrReuseGradeInTx(
       throw new AppError(
         400,
         "INACTIVE_GRADE",
-        `Grade "${grade.name}" is currently inactive. Please activate it in Grade Master before using.`,
+        `Grade "${grade.name}" is currently deleted. Please restore it in Grade Master before using.`,
       );
     }
   } else {
@@ -253,7 +415,7 @@ async function createOrReuseGradeInTx(
           throw new AppError(
             400,
             "INACTIVE_GRADE",
-            `Grade "${grade.name}" is currently inactive. Please activate it in Grade Master before using.`,
+            `Grade "${grade.name}" is currently deleted. Please restore it in Grade Master before using.`,
           );
         }
       } else {
@@ -263,34 +425,50 @@ async function createOrReuseGradeInTx(
   }
 
   let createdCompatibility = false;
-  if (input.productId) {
-    const product = await tx.product.findUnique({ where: { id: input.productId } });
-    if (!product) throw new AppError(404, "NOT_FOUND", "Parent product not found.");
+  const productIds = uniqueProductIds(input);
 
-    const existingCompat = await tx.productGradeCompatibility.findUnique({
-      where: { productId_gradeId: { productId: input.productId, gradeId: grade.id } },
+  if (productIds.length) {
+    const products = await tx.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, plantId: true },
     });
+    if (products.length !== productIds.length) {
+      throw new AppError(404, "NOT_FOUND", "Parent product not found.");
+    }
 
-    if (!existingCompat) {
-      try {
-        await tx.productGradeCompatibility.create({
-          data: {
-            id: uuidv7(),
-            plantId: product.plantId,
-            productId: input.productId,
-            gradeId: grade.id,
-            isActive: true,
-          },
+    const existingCompats = await tx.productGradeCompatibility.findMany({
+      where: { gradeId: grade.id, productId: { in: productIds } },
+      select: { id: true, productId: true, isActive: true },
+    });
+    const compatByProductId = new Map(existingCompats.map((row) => [row.productId, row]));
+
+    const toCreate: Prisma.ProductGradeCompatibilityCreateManyInput[] = [];
+    const toReactivateIds: string[] = [];
+    for (const product of products) {
+      const existingCompat = compatByProductId.get(product.id);
+      if (!existingCompat) {
+        toCreate.push({
+          id: uuidv7(),
+          plantId: product.plantId,
+          productId: product.id,
+          gradeId: grade.id,
+          isActive: true,
         });
-        createdCompatibility = true;
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002")) {
-          throw error;
-        }
+      } else if (!existingCompat.isActive) {
+        toReactivateIds.push(existingCompat.id);
       }
-    } else if (!existingCompat.isActive) {
-      await tx.productGradeCompatibility.update({
-        where: { id: existingCompat.id },
+    }
+
+    if (toCreate.length) {
+      await tx.productGradeCompatibility.createMany({
+        data: toCreate,
+        skipDuplicates: true,
+      });
+      createdCompatibility = true;
+    }
+    if (toReactivateIds.length) {
+      await tx.productGradeCompatibility.updateMany({
+        where: { id: { in: toReactivateIds } },
         data: { isActive: true },
       });
       createdCompatibility = true;
@@ -326,8 +504,9 @@ export async function createOrReuseGrade(
 
   const plantId = input.plantId || primaryPlant(session);
   if (tx) return createOrReuseGradeInTx(tx, session, { ...input, name: rawName }, plantId);
-  return prisma.$transaction((inner) =>
-    createOrReuseGradeInTx(inner, session, { ...input, name: rawName }, plantId),
+  return prisma.$transaction(
+    (inner) => createOrReuseGradeInTx(inner, session, { ...input, name: rawName }, plantId),
+    MASTER_TX_OPTS,
   );
 }
 
@@ -336,7 +515,9 @@ export async function createOrReuseGrade(
  */
 export type CreateOrReuseFinishInput = {
   plantId?: string;
+  /** @deprecated Prefer productIds; kept for quick-add / single-product callers. */
   productId?: string;
+  productIds?: string[];
   name: string;
   description?: string;
 };
@@ -361,7 +542,7 @@ async function createOrReuseFinishInTx(
       throw new AppError(
         400,
         "INACTIVE_FINISH",
-        `Finish "${finish.name}" is currently inactive. Please activate it in Finish Master before using.`,
+        `Finish "${finish.name}" is currently deleted. Please restore it in Finish Master before using.`,
       );
     }
   } else {
@@ -395,7 +576,7 @@ async function createOrReuseFinishInTx(
           throw new AppError(
             400,
             "INACTIVE_FINISH",
-            `Finish "${finish.name}" is currently inactive. Please activate it in Finish Master before using.`,
+            `Finish "${finish.name}" is currently deleted. Please restore it in Finish Master before using.`,
           );
         }
       } else {
@@ -405,34 +586,50 @@ async function createOrReuseFinishInTx(
   }
 
   let createdCompatibility = false;
-  if (input.productId) {
-    const product = await tx.product.findUnique({ where: { id: input.productId } });
-    if (!product) throw new AppError(404, "NOT_FOUND", "Parent product not found.");
+  const productIds = uniqueProductIds(input);
 
-    const existingCompat = await tx.productFinishCompatibility.findUnique({
-      where: { productId_finishId: { productId: input.productId, finishId: finish.id } },
+  if (productIds.length) {
+    const products = await tx.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, plantId: true },
     });
+    if (products.length !== productIds.length) {
+      throw new AppError(404, "NOT_FOUND", "Parent product not found.");
+    }
 
-    if (!existingCompat) {
-      try {
-        await tx.productFinishCompatibility.create({
-          data: {
-            id: uuidv7(),
-            plantId: product.plantId,
-            productId: input.productId,
-            finishId: finish.id,
-            isActive: true,
-          },
+    const existingCompats = await tx.productFinishCompatibility.findMany({
+      where: { finishId: finish.id, productId: { in: productIds } },
+      select: { id: true, productId: true, isActive: true },
+    });
+    const compatByProductId = new Map(existingCompats.map((row) => [row.productId, row]));
+
+    const toCreate: Prisma.ProductFinishCompatibilityCreateManyInput[] = [];
+    const toReactivateIds: string[] = [];
+    for (const product of products) {
+      const existingCompat = compatByProductId.get(product.id);
+      if (!existingCompat) {
+        toCreate.push({
+          id: uuidv7(),
+          plantId: product.plantId,
+          productId: product.id,
+          finishId: finish.id,
+          isActive: true,
         });
-        createdCompatibility = true;
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002")) {
-          throw error;
-        }
+      } else if (!existingCompat.isActive) {
+        toReactivateIds.push(existingCompat.id);
       }
-    } else if (!existingCompat.isActive) {
-      await tx.productFinishCompatibility.update({
-        where: { id: existingCompat.id },
+    }
+
+    if (toCreate.length) {
+      await tx.productFinishCompatibility.createMany({
+        data: toCreate,
+        skipDuplicates: true,
+      });
+      createdCompatibility = true;
+    }
+    if (toReactivateIds.length) {
+      await tx.productFinishCompatibility.updateMany({
+        where: { id: { in: toReactivateIds } },
         data: { isActive: true },
       });
       createdCompatibility = true;
@@ -468,8 +665,9 @@ export async function createOrReuseFinish(
 
   const plantId = input.plantId || primaryPlant(session);
   if (tx) return createOrReuseFinishInTx(tx, session, { ...input, name: rawName }, plantId);
-  return prisma.$transaction((inner) =>
-    createOrReuseFinishInTx(inner, session, { ...input, name: rawName }, plantId),
+  return prisma.$transaction(
+    (inner) => createOrReuseFinishInTx(inner, session, { ...input, name: rawName }, plantId),
+    MASTER_TX_OPTS,
   );
 }
 
@@ -483,56 +681,63 @@ export async function updateGrade(
     name?: string;
     description?: string | null;
     isActive?: boolean;
+    productIds?: string[];
   },
 ) {
   allow(session, "plant.manage");
   const plantIds = await plantIdsForSession(session);
 
-  const existing = await prisma.gradeMaster.findFirst({
-    where: { id, plantId: { in: plantIds } },
-  });
-  if (!existing) throw new AppError(404, "NOT_FOUND", "Grade master record not found.");
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.gradeMaster.findFirst({
+      where: { id, plantId: { in: plantIds } },
+    });
+    if (!existing) throw new AppError(404, "NOT_FOUND", "Grade master record not found.");
 
-  const data: Prisma.GradeMasterUpdateInput = {};
+    const data: Prisma.GradeMasterUpdateInput = {};
 
-  if (input.name !== undefined) {
-    const rawName = input.name.trim();
-    if (!rawName || rawName.length > 80) throw new AppError(400, "VALIDATION", "Valid grade name is required.");
-    const normalized = normalizeMasterName(rawName);
-    if (normalized !== existing.normalizedName) {
-      const collision = await prisma.gradeMaster.findFirst({
-        where: { plantId: existing.plantId, normalizedName: normalized, id: { not: id } },
-      });
-      if (collision) throw new AppError(409, "DUPLICATE", `A grade with name "${collision.name}" already exists.`);
-      data.name = rawName;
-      data.normalizedName = normalized;
-    } else {
-      data.name = rawName;
+    if (input.name !== undefined) {
+      const rawName = input.name.trim();
+      if (!rawName || rawName.length > 80) throw new AppError(400, "VALIDATION", "Valid grade name is required.");
+      const normalized = normalizeMasterName(rawName);
+      if (normalized !== existing.normalizedName) {
+        const collision = await tx.gradeMaster.findFirst({
+          where: { plantId: existing.plantId, normalizedName: normalized, id: { not: id } },
+        });
+        if (collision) throw new AppError(409, "DUPLICATE", `A grade with name "${collision.name}" already exists.`);
+        data.name = rawName;
+        data.normalizedName = normalized;
+      } else {
+        data.name = rawName;
+      }
     }
-  }
 
-  if (input.description !== undefined) {
-    data.description = input.description?.trim() || null;
-  }
+    if (input.description !== undefined) {
+      data.description = input.description?.trim() || null;
+    }
 
-  if (input.isActive !== undefined) {
-    data.isActive = input.isActive;
-  }
+    if (input.isActive !== undefined) {
+      data.isActive = input.isActive;
+    }
 
-  const updated = await prisma.gradeMaster.update({
-    where: { id },
-    data,
-  });
+    const updated = await tx.gradeMaster.update({
+      where: { id },
+      data,
+    });
 
-  await audit(prisma, {
-    userId: session.userId,
-    action: "grade.update",
-    resource: "grade_master",
-    resourceId: id,
-    payload: { updates: input },
-  });
+    if (input.productIds !== undefined) {
+      await syncGradeProductCompatibility(tx, id, plantIds, input.productIds);
+    }
 
-  return updated;
+    await audit(tx, {
+      userId: session.userId,
+      action: "grade.update",
+      resource: "grade_master",
+      resourceId: id,
+      payload: { updates: input },
+    });
+
+    return updated;
+  }, MASTER_TX_OPTS);
 }
 
 /**
@@ -545,56 +750,63 @@ export async function updateFinish(
     name?: string;
     description?: string | null;
     isActive?: boolean;
+    productIds?: string[];
   },
 ) {
   allow(session, "plant.manage");
   const plantIds = await plantIdsForSession(session);
 
-  const existing = await prisma.finishMaster.findFirst({
-    where: { id, plantId: { in: plantIds } },
-  });
-  if (!existing) throw new AppError(404, "NOT_FOUND", "Finish master record not found.");
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.finishMaster.findFirst({
+      where: { id, plantId: { in: plantIds } },
+    });
+    if (!existing) throw new AppError(404, "NOT_FOUND", "Finish master record not found.");
 
-  const data: Prisma.FinishMasterUpdateInput = {};
+    const data: Prisma.FinishMasterUpdateInput = {};
 
-  if (input.name !== undefined) {
-    const rawName = input.name.trim();
-    if (!rawName || rawName.length > 80) throw new AppError(400, "VALIDATION", "Valid finish name is required.");
-    const normalized = normalizeMasterName(rawName);
-    if (normalized !== existing.normalizedName) {
-      const collision = await prisma.finishMaster.findFirst({
-        where: { plantId: existing.plantId, normalizedName: normalized, id: { not: id } },
-      });
-      if (collision) throw new AppError(409, "DUPLICATE", `A finish with name "${collision.name}" already exists.`);
-      data.name = rawName;
-      data.normalizedName = normalized;
-    } else {
-      data.name = rawName;
+    if (input.name !== undefined) {
+      const rawName = input.name.trim();
+      if (!rawName || rawName.length > 80) throw new AppError(400, "VALIDATION", "Valid finish name is required.");
+      const normalized = normalizeMasterName(rawName);
+      if (normalized !== existing.normalizedName) {
+        const collision = await tx.finishMaster.findFirst({
+          where: { plantId: existing.plantId, normalizedName: normalized, id: { not: id } },
+        });
+        if (collision) throw new AppError(409, "DUPLICATE", `A finish with name "${collision.name}" already exists.`);
+        data.name = rawName;
+        data.normalizedName = normalized;
+      } else {
+        data.name = rawName;
+      }
     }
-  }
 
-  if (input.description !== undefined) {
-    data.description = input.description?.trim() || null;
-  }
+    if (input.description !== undefined) {
+      data.description = input.description?.trim() || null;
+    }
 
-  if (input.isActive !== undefined) {
-    data.isActive = input.isActive;
-  }
+    if (input.isActive !== undefined) {
+      data.isActive = input.isActive;
+    }
 
-  const updated = await prisma.finishMaster.update({
-    where: { id },
-    data,
-  });
+    const updated = await tx.finishMaster.update({
+      where: { id },
+      data,
+    });
 
-  await audit(prisma, {
-    userId: session.userId,
-    action: "finish.update",
-    resource: "finish_master",
-    resourceId: id,
-    payload: { updates: input },
-  });
+    if (input.productIds !== undefined) {
+      await syncFinishProductCompatibility(tx, id, plantIds, input.productIds);
+    }
 
-  return updated;
+    await audit(tx, {
+      userId: session.userId,
+      action: "finish.update",
+      resource: "finish_master",
+      resourceId: id,
+      payload: { updates: input },
+    });
+
+    return updated;
+  }, MASTER_TX_OPTS);
 }
 
 /**

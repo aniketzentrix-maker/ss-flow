@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Pencil, Check, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { RequiredAsterisk } from "@/components/required-asterisk";
+import { useConfirmModal } from "@/components/confirmation-modal";
 import { usePost } from "@/components/use-post";
+import { toast } from "@/components/toast";
 import type { GradeMasterItem } from "@/modules/masters/grades-finishes";
 
 type ProductOption = { id: string; name: string; sku: string };
@@ -17,31 +19,56 @@ export function GradeMasterTable({
   products: ProductOption[];
 }) {
   const router = useRouter();
-  const { post, pending, error } = usePost();
+  const { post, pending } = usePost();
+  const { confirm, ConfirmDialog } = useConfirmModal();
 
   const [grades, setGrades] = useState<GradeMasterItem[]>(initialGrades);
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    setGrades(initialGrades);
+  }, [initialGrades]);
 
   // Create Modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
-  const [selectedProductId, setSelectedProductId] = useState("");
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [createError, setCreateError] = useState("");
 
   // Edit Modal
   const [editingGrade, setEditingGrade] = useState<GradeMasterItem | null>(null);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
-  const [editActive, setEditActive] = useState(true);
+  const [editProductIds, setEditProductIds] = useState<string[]>([]);
   const [editError, setEditError] = useState("");
 
   // Manage Compatibility Modal
   const [compatGrade, setCompatGrade] = useState<GradeMasterItem | null>(null);
-  const [addCompatProductId, setAddCompatProductId] = useState("");
+  const [addCompatProductIds, setAddCompatProductIds] = useState<string[]>([]);
 
-  const visibleGrades = grades.filter((g) =>
-    `${g.name} ${g.normalizedName} ${g.description ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())
+  const toggleCreateProduct = (productId: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  };
+
+  const toggleEditProduct = (productId: string) => {
+    setEditProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  };
+
+  const toggleCompatProduct = (productId: string) => {
+    setAddCompatProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  };
+
+  const visibleGrades = grades.filter(
+    (g) =>
+      g.isActive &&
+      `${g.name} ${g.normalizedName} ${g.description ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
   const handleCreate = async () => {
@@ -57,7 +84,7 @@ export function GradeMasterTable({
         {
           name: newName.trim(),
           description: newDesc.trim() || undefined,
-          productId: selectedProductId || undefined,
+          productIds: selectedProductIds.length ? selectedProductIds : undefined,
         },
         { silent: true, successMessage: "Grade saved." }
       );
@@ -66,12 +93,45 @@ export function GradeMasterTable({
         setCreateOpen(false);
         setNewName("");
         setNewDesc("");
-        setSelectedProductId("");
-        router.refresh();
+        setSelectedProductIds([]);
+        // usePost already calls router.refresh() — avoid a second full RSC refetch.
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Failed to create grade.");
     }
+  };
+
+  const deleteGrade = async (gradeId: string) => {
+    setGrades((prev) => prev.filter((row) => row.id !== gradeId));
+    const response = await fetch(`/api/v1/masters/grades/${gradeId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: false }),
+    });
+    if (!response.ok) {
+      setGrades(initialGrades);
+      toast.error("Failed to delete grade.");
+      return;
+    }
+    router.refresh();
+  };
+
+  const handleDelete = (grade: GradeMasterItem) => {
+    confirm({
+      title: "Delete grade?",
+      message:
+        "This grade will be removed from this list and product pickers. Existing historical data is preserved.",
+      consequence: (
+        <>
+          <b className="font-semibold text-[#16181D]">It will no longer appear here.</b>{" "}
+          You will not be able to restore it from this screen.
+        </>
+      ),
+      confirmText: "Delete grade",
+      cancelText: "Cancel",
+      tone: "danger",
+      onConfirm: () => void deleteGrade(grade.id),
+    });
   };
 
   const handleUpdate = async () => {
@@ -89,7 +149,8 @@ export function GradeMasterTable({
         body: JSON.stringify({
           name: editName.trim(),
           description: editDesc.trim() || null,
-          isActive: editActive,
+          isActive: true,
+          productIds: editProductIds,
         }),
       });
       const data = await response.json();
@@ -98,6 +159,7 @@ export function GradeMasterTable({
       }
 
       setEditingGrade(null);
+      setEditProductIds([]);
       router.refresh();
     } catch (err) {
       setEditError(err instanceof Error ? err.message : "Failed to update grade.");
@@ -116,9 +178,38 @@ export function GradeMasterTable({
         },
         { silent: true, successMessage: isActive ? "Product associated." : "Product removed from compatibility." }
       );
-      router.refresh();
+      // usePost already calls router.refresh() — avoid a second full RSC refetch.
     } catch {
       // Handled by usePost
+    }
+  };
+
+  const handleBatchAssociate = async () => {
+    if (!compatGrade || !addCompatProductIds.length) return;
+    const productIds = [
+      ...new Set([
+        ...compatGrade.compatibleProducts.map((p) => p.id),
+        ...addCompatProductIds,
+      ]),
+    ];
+    try {
+      const response = await fetch(`/api/v1/masters/grades/${compatGrade.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productIds }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error?.message || "Failed to associate products.");
+      }
+      toast.success(
+        addCompatProductIds.length > 1 ? "Products associated." : "Product associated.",
+      );
+      setCompatGrade(null);
+      setAddCompatProductIds([]);
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to associate products.");
     }
   };
 
@@ -126,6 +217,7 @@ export function GradeMasterTable({
 
   return (
     <div className="space-y-4">
+      {ConfirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <input
           className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm sm:max-w-sm"
@@ -141,7 +233,7 @@ export function GradeMasterTable({
             setCreateError("");
             setNewName("");
             setNewDesc("");
-            setSelectedProductId("");
+            setSelectedProductIds([]);
             setCreateOpen(true);
           }}
         >
@@ -157,7 +249,6 @@ export function GradeMasterTable({
               <th className="px-4 py-3">Grade Name</th>
               <th className="px-4 py-3">Normalized Name</th>
               <th className="px-4 py-3">Description</th>
-              <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Compatible Products</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
@@ -168,17 +259,6 @@ export function GradeMasterTable({
                 <td className="px-4 py-3 font-semibold text-[var(--ink)]">{grade.name}</td>
                 <td className="px-4 py-3 font-mono text-xs text-muted">{grade.normalizedName}</td>
                 <td className="px-4 py-3 text-muted">{grade.description || "—"}</td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                      grade.isActive
-                        ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                        : "bg-neutral-100 text-neutral-600 border border-neutral-200"
-                    }`}
-                  >
-                    {grade.isActive ? "Active" : "Inactive"}
-                  </span>
-                </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {grade.compatibleProducts.length ? (
@@ -206,7 +286,7 @@ export function GradeMasterTable({
                       className="text-xs text-[var(--accent)] hover:underline ml-1"
                       onClick={() => {
                         setCompatGrade(grade);
-                        setAddCompatProductId("");
+                        setAddCompatProductIds([]);
                       }}
                     >
                       + Associate
@@ -221,7 +301,7 @@ export function GradeMasterTable({
                       setEditingGrade(grade);
                       setEditName(grade.name);
                       setEditDesc(grade.description ?? "");
-                      setEditActive(grade.isActive);
+                      setEditProductIds(grade.compatibleProducts.map((p) => p.id));
                       setEditError("");
                     }}
                   >
@@ -229,19 +309,10 @@ export function GradeMasterTable({
                   </button>
                   <button
                     type="button"
-                    className={`h-8 px-2 text-xs hover:underline ${grade.isActive ? "text-amber-700" : "text-emerald-700"}`}
-                    onClick={async () => {
-                      try {
-                        await fetch(`/api/v1/masters/grades/${grade.id}`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ isActive: !grade.isActive }),
-                        });
-                        router.refresh();
-                      } catch {}
-                    }}
+                    className="h-8 px-2 text-xs text-danger hover:underline"
+                    onClick={() => handleDelete(grade)}
                   >
-                    {grade.isActive ? "Deactivate" : "Activate"}
+                    Delete
                   </button>
                 </td>
               </tr>
@@ -282,19 +353,41 @@ export function GradeMasterTable({
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-[var(--ink)]">Associate with product</label>
-                <select
-                  className={`${inputClass} mt-1`}
-                  value={selectedProductId}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
-                >
-                  <option value="">None (manage compatibility later)</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </select>
+                <label className="text-xs font-medium text-[var(--ink)]">
+                  Associate with products
+                  {selectedProductIds.length ? (
+                    <span className="ml-1 font-normal text-muted">({selectedProductIds.length} selected)</span>
+                  ) : null}
+                </label>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Select one or more products, or leave empty to manage compatibility later.
+                </p>
+                <div className="mt-1 max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border bg-card p-2">
+                  {products.length ? (
+                    products.map((p) => {
+                      const checked = selectedProductIds.includes(p.id);
+                      return (
+                        <label
+                          key={p.id}
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/30"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleCreateProduct(p.id)}
+                            className="h-4 w-4 shrink-0 rounded border-border"
+                          />
+                          <span className="min-w-0 truncate text-[var(--ink)]">
+                            {p.name}{" "}
+                            <span className="text-muted">({p.sku})</span>
+                          </span>
+                        </label>
+                      );
+                    })
+                  ) : (
+                    <p className="px-2 py-1.5 text-xs text-muted">No products available.</p>
+                  )}
+                </div>
               </div>
             </div>
             {createError ? <p className="text-xs text-danger">{createError}</p> : null}
@@ -324,34 +417,65 @@ export function GradeMasterTable({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-xl space-y-4">
             <h3 className="text-lg font-semibold text-[var(--ink)]">Edit Grade</h3>
+            <p className="text-xs text-muted">
+              Update grade details and product associations. Unchecking a product removes compatibility.
+            </p>
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-medium text-[var(--ink)]">Grade name<RequiredAsterisk /></label>
                 <input
                   className={`${inputClass} mt-1`}
+                  placeholder="e.g. SS 304, SS 316L, SS 202"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
+                  autoFocus
                 />
               </div>
               <div>
                 <label className="text-xs font-medium text-[var(--ink)]">Description</label>
                 <textarea
                   className="mt-1 min-h-20 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                  placeholder="Material properties, standard specification details…"
                   value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="grade-active-check"
-                  checked={editActive}
-                  onChange={(e) => setEditActive(e.target.checked)}
-                  className="h-4 w-4 rounded border-border"
-                />
-                <label htmlFor="grade-active-check" className="text-sm font-medium text-[var(--ink)]">
-                  Active in catalog
+              <div>
+                <label className="text-xs font-medium text-[var(--ink)]">
+                  Associate with products
+                  {editProductIds.length ? (
+                    <span className="ml-1 font-normal text-muted">({editProductIds.length} selected)</span>
+                  ) : null}
                 </label>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Select one or more products, or leave empty to clear associations.
+                </p>
+                <div className="mt-1 max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border bg-card p-2">
+                  {products.length ? (
+                    products.map((p) => {
+                      const checked = editProductIds.includes(p.id);
+                      return (
+                        <label
+                          key={p.id}
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/30"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleEditProduct(p.id)}
+                            className="h-4 w-4 shrink-0 rounded border-border"
+                          />
+                          <span className="min-w-0 truncate text-[var(--ink)]">
+                            {p.name}{" "}
+                            <span className="text-muted">({p.sku})</span>
+                          </span>
+                        </label>
+                      );
+                    })
+                  ) : (
+                    <p className="px-2 py-1.5 text-xs text-muted">No products available.</p>
+                  )}
+                </div>
               </div>
             </div>
             {editError ? <p className="text-xs text-danger">{editError}</p> : null}
@@ -359,12 +483,16 @@ export function GradeMasterTable({
               <button
                 type="button"
                 className="btn-secondary h-9 px-4 text-sm"
-                onClick={() => setEditingGrade(null)}
+                onClick={() => {
+                  setEditingGrade(null);
+                  setEditProductIds([]);
+                }}
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={pending}
                 className="btn-primary h-9 px-4 text-sm"
                 onClick={() => void handleUpdate()}
               >
@@ -383,24 +511,42 @@ export function GradeMasterTable({
               Associate Grade &ldquo;{compatGrade.name}&rdquo;
             </h3>
             <p className="text-xs text-muted">
-              Choose an existing parent product to permit this grade for.
+              Choose one or more parent products to permit this grade for.
             </p>
             <div>
-              <label className="text-xs font-medium text-[var(--ink)]">Select product</label>
-              <select
-                className={`${inputClass} mt-1`}
-                value={addCompatProductId}
-                onChange={(e) => setAddCompatProductId(e.target.value)}
-              >
-                <option value="">Choose a product…</option>
+              <label className="text-xs font-medium text-[var(--ink)]">
+                Select products
+                {addCompatProductIds.length ? (
+                  <span className="ml-1 font-normal text-muted">({addCompatProductIds.length} selected)</span>
+                ) : null}
+              </label>
+              <div className="mt-1 max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border bg-card p-2">
                 {products
                   .filter((p) => !compatGrade.compatibleProducts.some((cp) => cp.id === p.id))
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-              </select>
+                  .map((p) => {
+                    const checked = addCompatProductIds.includes(p.id);
+                    return (
+                      <label
+                        key={p.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/30"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCompatProduct(p.id)}
+                          className="h-4 w-4 shrink-0 rounded border-border"
+                        />
+                        <span className="min-w-0 truncate text-[var(--ink)]">
+                          {p.name}{" "}
+                          <span className="text-muted">({p.sku})</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                {!products.some((p) => !compatGrade.compatibleProducts.some((cp) => cp.id === p.id)) ? (
+                  <p className="px-2 py-1.5 text-xs text-muted">All products are already associated.</p>
+                ) : null}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -412,15 +558,11 @@ export function GradeMasterTable({
               </button>
               <button
                 type="button"
-                disabled={!addCompatProductId || pending}
+                disabled={!addCompatProductIds.length || pending}
                 className="btn-primary h-9 px-4 text-sm"
-                onClick={async () => {
-                  if (!addCompatProductId) return;
-                  await handleToggleProduct(compatGrade.id, addCompatProductId, true);
-                  setCompatGrade(null);
-                }}
+                onClick={() => void handleBatchAssociate()}
               >
-                Add Association
+                Add Association{addCompatProductIds.length > 1 ? "s" : ""}
               </button>
             </div>
           </div>

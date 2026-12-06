@@ -1120,7 +1120,9 @@ export const publicLeadEnquirySchema = z.object({
 export const gradeMasterCreateSchema = z.object({
   name: z.string().trim().min(1, "Grade name is required").max(80),
   description: z.string().trim().max(500).optional(),
+  /** @deprecated Prefer productIds; kept for quick-add / single-product callers. */
   productId: z.string().uuid().optional(),
+  productIds: z.array(z.string().uuid()).max(100).optional(),
   plantId: z.string().uuid().optional(),
 });
 
@@ -1128,12 +1130,16 @@ export const gradeMasterUpdateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(500).nullish(),
   isActive: z.boolean().optional(),
+  /** Full desired set of compatible product ids (replaces current associations). */
+  productIds: z.array(z.string().uuid()).max(100).optional(),
 });
 
 export const finishMasterCreateSchema = z.object({
   name: z.string().trim().min(1, "Finish name is required").max(80),
   description: z.string().trim().max(500).optional(),
+  /** @deprecated Prefer productIds; kept for quick-add / single-product callers. */
   productId: z.string().uuid().optional(),
+  productIds: z.array(z.string().uuid()).max(100).optional(),
   plantId: z.string().uuid().optional(),
 });
 
@@ -1141,6 +1147,8 @@ export const finishMasterUpdateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(500).nullish(),
   isActive: z.boolean().optional(),
+  /** Full desired set of compatible product ids (replaces current associations). */
+  productIds: z.array(z.string().uuid()).max(100).optional(),
 });
 
 export const productCompatibilityToggleSchema = z.object({

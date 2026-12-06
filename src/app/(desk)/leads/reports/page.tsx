@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { labelFor, when } from "@/lib/format";
@@ -39,11 +38,6 @@ export default async function LeadReportsPage({
       <PageHeader
         title="Lead reports"
         detail="Pipeline funnel, quote conversion, and win/loss analytics."
-        action={
-          <Link className="text-sm text-info hover:underline" href="/leads">
-            Back to leads
-          </Link>
-        }
       />
 
       <form method="get" className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">

@@ -17,6 +17,7 @@ import { listAllProductCategories } from "@/modules/masters/categories";
 import {
   listDistinctCatalogProducts,
   listDistinctUnits,
+  listCatalogProductPickerOptions,
   dedupeProductsBySku,
 } from "@/modules/masters/product-catalog";
 import { listAllGrades, listAllFinishes } from "@/modules/masters/grades-finishes";
@@ -30,12 +31,24 @@ function matchesQuery(haystack: string, q: string) {
   return haystack.toLowerCase().includes(q.toLowerCase());
 }
 
+async function timed<T>(label: string, run: () => Promise<T>): Promise<T> {
+  const start = performance.now();
+  try {
+    return await run();
+  } finally {
+    if (process.env.NODE_ENV === "development") {
+      console.info(`[perf] ${label}: ${Math.round(performance.now() - start)}ms`);
+    }
+  }
+}
+
 export default async function ProductsHubPage({
   searchParams,
 }: {
   searchParams: Promise<{ tab?: string; q?: string; business?: string; plant?: string }>;
 }) {
-  const session = await requirePage("plant.manage");
+  const pageStart = performance.now();
+  const session = await timed("requirePage(plant.manage)", () => requirePage("plant.manage"));
   const { tab: tabRaw, q = "", business: businessRaw } = await searchParams;
   const tab = (["products", "categories", "grades", "finishes", "specs", "units"].includes(tabRaw ?? "")
     ? tabRaw
@@ -46,14 +59,57 @@ export default async function ProductsHubPage({
   const query = q.trim();
   const activePlantId = session.plantIds[0] ?? "";
 
-  const [catalogProducts, categories, units, grades, finishes, specOptions] = await Promise.all([
-    listDistinctCatalogProducts({ q: query || undefined, preferPlantIds: session.plantIds }),
-    listAllProductCategories({ activeOnly: false }),
-    listDistinctUnits(),
-    tab === "grades" ? listAllGrades({ plantIds: session.plantIds, q: query || undefined }) : Promise.resolve([]),
-    tab === "finishes" ? listAllFinishes({ plantIds: session.plantIds, q: query || undefined }) : Promise.resolve([]),
-    tab === "specs" ? listAllSpecOptions({ plantIds: session.plantIds, q: query || undefined }) : Promise.resolve([]),
-  ]);
+  const needsFullCatalog = tab === "products";
+  const needsProductPicker = tab === "grades" || tab === "finishes";
+  const needsCategories = tab === "categories";
+  const needsUnits = tab === "units";
+
+  const [catalogProducts, productPicker, categories, units, grades, finishes, specOptions] =
+    await Promise.all([
+      needsFullCatalog
+        ? timed("listDistinctCatalogProducts", () =>
+            listDistinctCatalogProducts({
+              q: query || undefined,
+              preferPlantIds: session.plantIds,
+              // Products table already filters to the active plant — scope at the DB.
+              plantIds: session.plantIds.length ? session.plantIds : undefined,
+            }),
+          )
+        : Promise.resolve([] as Awaited<ReturnType<typeof listDistinctCatalogProducts>>),
+      needsProductPicker
+        ? timed("listCatalogProductPickerOptions", () =>
+            listCatalogProductPickerOptions({ preferPlantIds: session.plantIds }),
+          )
+        : Promise.resolve([] as Awaited<ReturnType<typeof listCatalogProductPickerOptions>>),
+      needsCategories
+        ? timed("listAllProductCategories", () => listAllProductCategories({ activeOnly: false }))
+        : Promise.resolve([] as Awaited<ReturnType<typeof listAllProductCategories>>),
+      needsUnits
+        ? timed("listDistinctUnits", () => listDistinctUnits())
+        : Promise.resolve([] as Awaited<ReturnType<typeof listDistinctUnits>>),
+      tab === "grades"
+        ? timed("listAllGrades", () =>
+            listAllGrades({ plantIds: session.plantIds, q: query || undefined, activeOnly: true }),
+          )
+        : Promise.resolve([] as Awaited<ReturnType<typeof listAllGrades>>),
+      tab === "finishes"
+        ? timed("listAllFinishes", () =>
+            listAllFinishes({ plantIds: session.plantIds, q: query || undefined, activeOnly: true }),
+          )
+        : Promise.resolve([] as Awaited<ReturnType<typeof listAllFinishes>>),
+      tab === "specs"
+        ? timed("listAllSpecOptions", () =>
+            listAllSpecOptions({ plantIds: session.plantIds, q: query || undefined }),
+          )
+        : Promise.resolve([] as Awaited<ReturnType<typeof listAllSpecOptions>>),
+    ]);
+
+  if (process.env.NODE_ENV === "development") {
+    console.info(
+      `[perf] /products?tab=${tab} total: ${Math.round(performance.now() - pageStart)}ms`,
+    );
+  }
+
   const decoratedCategories = decorateCategories(categories);
 
   const filteredCatalog = dedupeProductsBySku(
@@ -216,17 +272,11 @@ export default async function ProductsHubPage({
       ) : null}
 
       {tab === "grades" ? (
-        <GradeMasterTable
-          grades={grades}
-          products={catalogProducts.map((p) => ({ id: p.id, name: p.name, sku: p.sku }))}
-        />
+        <GradeMasterTable grades={grades} products={productPicker} />
       ) : null}
 
       {tab === "finishes" ? (
-        <FinishMasterTable
-          finishes={finishes}
-          products={catalogProducts.map((p) => ({ id: p.id, name: p.name, sku: p.sku }))}
-        />
+        <FinishMasterTable finishes={finishes} products={productPicker} />
       ) : null}
 
       {tab === "specs" ? (

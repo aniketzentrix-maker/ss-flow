@@ -74,11 +74,36 @@ const baseColumns = [
   { key: "amountInclGst", label: "Amount incl. GST", align: "right" as const, minWidth: 110 },
   { key: "requiredDelivery", label: "Required", minWidth: 96 },
   { key: "promisedDelivery", label: "Promised", minWidth: 96 },
-  { key: "weight", label: "Unit wt.", align: "right" as const, minWidth: 72 },
+  { key: "weight", label: "Est. weight (kg)", align: "right" as const, minWidth: 110 },
 ];
 
 function dash(value: string) {
   return value.trim() ? value : "—";
+}
+
+function weightDisplayCell(row: LeadRequestedItemDraft) {
+  const total = dash(row.weight);
+  const calculation = calculateLeadItemWeightKg({
+    configId: row.weightConfigId,
+    uom: row.uom || "PCS",
+    quantity: row.quantity || "1",
+    specs: buildWeightSpecsFromEditableFields(row.baseSpecs, draftWeightFields(row)),
+  });
+  const perPieceWeightLabel =
+    calculation.status === "calculated" && normalizeUom(row.uom || "") === "PCS"
+      ? formatPerPieceWeightLabel(calculation.unitWeightKg)
+      : null;
+
+  if (!perPieceWeightLabel) return total;
+
+  return (
+    <div className="space-y-0.5 text-right">
+      <div className="font-bold tabular-nums">{total}</div>
+      <div className="text-[9px] font-normal leading-snug text-[var(--detail-muted)]">
+        Per pcs: <span className="font-medium text-[var(--detail-text)]">{perPieceWeightLabel}</span>
+      </div>
+    </div>
+  );
 }
 
 function formatDimensions(width: string, length: string) {
@@ -192,7 +217,7 @@ export function LeadRequestedItemsPanel({
           ) : null}
         </div>
       ),
-      weight: dash(row.weight),
+      weight: weightDisplayCell(row),
       actions: canEdit ? (
         <button
           type="button"

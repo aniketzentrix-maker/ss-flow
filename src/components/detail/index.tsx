@@ -13,7 +13,8 @@ export function PageHeader({
   meta,
   action,
 }: {
-  breadcrumb: string;
+  /** @deprecated Prefer shell `DeskPageNav` + `DeskPageLabel`. Optional for compatibility. */
+  breadcrumb?: string;
   title: string;
   status: string;
   source?: string | null;
@@ -23,7 +24,7 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <p className="mb-1 text-[11px] text-[var(--detail-muted)]">{breadcrumb}</p>
+        {breadcrumb ? <p className="mb-1 text-[11px] text-[var(--detail-muted)]">{breadcrumb}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-[25px] font-bold leading-tight tracking-tight text-[var(--detail-text)]">{title}</h1>
           <StatusBadge status={status} />

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Pencil } from "lucide-react";
 import { EmployeeAccessForm } from "@/components/employee-actions";
-import { DeskFormPage, DeskSecondaryCta } from "@/components/desk";
+import { DeskFormPage, DeskPageLabel, DeskSecondaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { getEmployee } from "@/lib/queries";
 import { listGrantablePermissions } from "@/modules/rbac/roles";
@@ -28,6 +28,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
 
   return (
     <DeskFormPage title={employee.name} detail={employee.code} backHref="/employees" backLabel="Back to employees">
+      <DeskPageLabel label={employee.name} />
       {admin ? (
         <div className="mb-4 flex justify-end">
           <DeskSecondaryCta href={`/employees/${id}/edit`} icon={Pencil}>

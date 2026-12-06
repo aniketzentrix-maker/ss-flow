@@ -28,8 +28,8 @@ export function EmployeeRowActions({
           tone: "danger",
           disabled: self || pending,
           confirm: {
-            title: "Deactivate employee?",
-            message: "You're about to remove this employee record.",
+            title: "Delete employee?",
+            message: "You're about to soft delete this employee record.",
             consequence: (
               <>
                 <strong className="font-semibold text-slate-800 dark:text-slate-100">
@@ -38,7 +38,7 @@ export function EmployeeRowActions({
                 Historical activity, audit logs, and attendance remain preserved.
               </>
             ),
-            confirmText: "Deactivate employee",
+            confirmText: "Delete employee",
             cancelText: "Cancel",
             tone: "danger",
           },

@@ -6,6 +6,7 @@ import { prisma } from "@/db";
 import { SalesOrderProductionSection } from "@/components/sales-order-production.server";
 import { SalesOrderDatesEditor } from "@/components/sales-order-dates";
 import { SalesOrderTradingDispatch } from "@/components/sales-order-trading-dispatch";
+import { DeskPageLabel } from "@/components/desk";
 import { PageHeader, SimpleTable, TextLink } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
@@ -110,6 +111,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   });
   return (
     <div className="space-y-6">
+      <DeskPageLabel label={order.number} />
       <PageHeader
         title={order.number}
         detail="Sales order"

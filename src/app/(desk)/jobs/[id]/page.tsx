@@ -4,10 +4,10 @@ import {
   JobAssignmentCard,
   type SalesOrderJobRow,
 } from "@/components/sales-order-production";
-import { PageHeader, TextLink } from "@/components/ui";
+import { DeskPageLabel } from "@/components/desk";
+import { PageHeader, TextLink, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
-import { SimpleTable } from "@/components/ui";
 import { MaterialSubstitutionReview } from "@/components/job-material-allocation";
 import { formatQty, kg, labelFor, toneFor, when } from "@/lib/format";
 import {
@@ -80,6 +80,7 @@ export default async function JobPage({
     : null;
   return (
     <div className="space-y-6">
+      <DeskPageLabel label={job.number} />
       <PageHeader
         title={job.number}
         detail={`${job.name} · target ${formatQty(job.targetQty, job.uom)}${locked ? " · locked by previous job" : ""}`}

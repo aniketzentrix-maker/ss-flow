@@ -28,9 +28,6 @@ export default async function StartPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="space-y-4">
-      <Link href={`/shop/jobs/${job.id}`} className="text-sm text-muted hover:text-accent">
-        ← Back to job
-      </Link>
       <h1 className="text-2xl font-semibold">Start checks</h1>
       <p className="text-sm text-muted">Confirm machine, die, and batch match the job card, then start.</p>
       <ShopJobSummary job={job} />

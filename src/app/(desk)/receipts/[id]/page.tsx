@@ -52,7 +52,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           className="inline-flex h-11 items-center rounded-[10px] border border-border bg-card px-4 text-sm font-medium"
           href={`/purchase-orders/${receipt.orderId}`}
         >
-          Back to PO
+          View purchase order
         </Link>
         {receipt.status === "draft" && session.permissions.has("inventory.receive") ? (
           <IdAction url={`/api/v1/purchasing/receipts/${receipt.id}/post`} label="Post to inventory" />

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { RequiredAsterisk } from "@/components/required-asterisk";
+import { useConfirmModal } from "@/components/confirmation-modal";
 import { usePost } from "@/components/use-post";
 import type { UnitMasterItem } from "@/modules/masters/units";
 
@@ -18,6 +19,7 @@ const UNIT_TYPES = [
 export function UnitMasterTable({ units: initialUnits }: { units: UnitMasterItem[] }) {
   const router = useRouter();
   const { post, pending } = usePost();
+  const { confirm, ConfirmDialog } = useConfirmModal();
 
   const [units, setUnits] = useState(initialUnits);
   const [search, setSearch] = useState("");
@@ -116,10 +118,45 @@ export function UnitMasterTable({ units: initialUnits }: { units: UnitMasterItem
     }
   }
 
+  const setUnitActive = async (unit: UnitMasterItem, isActive: boolean) => {
+    await fetch(`/api/v1/masters/units/${encodeURIComponent(unit.symbol)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive }),
+    });
+    setUnits((current) =>
+      current.map((row) => (row.symbol === unit.symbol ? { ...row, isActive } : row)),
+    );
+    router.refresh();
+  };
+
+  const handleSoftDeleteToggle = (unit: UnitMasterItem) => {
+    if (unit.isActive) {
+      confirm({
+        title: "Delete unit?",
+        message:
+          "You're about to soft delete this unit. It will be hidden from pickers, but existing data is preserved.",
+        consequence: (
+          <>
+            <b className="font-semibold text-[#16181D]">Hidden from active unit lists.</b>{" "}
+            You can restore it later from this table.
+          </>
+        ),
+        confirmText: "Delete unit",
+        cancelText: "Cancel",
+        tone: "danger",
+        onConfirm: () => setUnitActive(unit, false),
+      });
+      return;
+    }
+    void setUnitActive(unit, true);
+  };
+
   const inputClass = "h-10 w-full rounded-lg border border-border bg-card px-3 text-sm";
 
   return (
     <div className="space-y-4">
+      {ConfirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <input
           className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm sm:max-w-sm"
@@ -169,7 +206,7 @@ export function UnitMasterTable({ units: initialUnits }: { units: UnitMasterItem
                         : "border-neutral-200 bg-neutral-100 text-neutral-600"
                     }`}
                   >
-                    {unit.isActive ? "Active" : "Inactive"}
+                    {unit.isActive ? "Active" : "Deleted"}
                   </span>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right">
@@ -193,29 +230,11 @@ export function UnitMasterTable({ units: initialUnits }: { units: UnitMasterItem
                   <button
                     type="button"
                     className={`h-8 px-2 text-xs hover:underline ${
-                      unit.isActive ? "text-amber-700" : "text-emerald-700"
+                      unit.isActive ? "text-danger" : "text-emerald-700"
                     }`}
-                    onClick={async () => {
-                      try {
-                        await fetch(`/api/v1/masters/units/${encodeURIComponent(unit.symbol)}`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ isActive: !unit.isActive }),
-                        });
-                        setUnits((current) =>
-                          current.map((row) =>
-                            row.symbol === unit.symbol
-                              ? { ...row, isActive: !unit.isActive }
-                              : row,
-                          ),
-                        );
-                        router.refresh();
-                      } catch {
-                        // keep prior state
-                      }
-                    }}
+                    onClick={() => handleSoftDeleteToggle(unit)}
                   >
-                    {unit.isActive ? "Deactivate" : "Activate"}
+                    {unit.isActive ? "Delete" : "Restore"}
                   </button>
                 </td>
               </tr>
@@ -354,7 +373,7 @@ export function UnitMasterTable({ units: initialUnits }: { units: UnitMasterItem
                   checked={editActive}
                   onChange={(e) => setEditActive(e.target.checked)}
                 />
-                Active
+                Not deleted (visible in catalog)
               </label>
             </div>
             {editError ? <p className="text-xs text-danger">{editError}</p> : null}

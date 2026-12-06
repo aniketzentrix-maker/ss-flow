@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { RequiredAsterisk } from "@/components/required-asterisk";
+import { useConfirmModal } from "@/components/confirmation-modal";
 import { usePost } from "@/components/use-post";
 import type { SpecOptionItem } from "@/modules/masters/spec-options";
 
@@ -14,6 +15,7 @@ export function SpecOptionsMasterTable({
 }) {
   const router = useRouter();
   const { post, pending } = usePost();
+  const { confirm, ConfirmDialog } = useConfirmModal();
 
   const [items, setItems] = useState<SpecOptionItem[]>(initialItems);
   const [search, setSearch] = useState("");
@@ -68,28 +70,45 @@ export function SpecOptionsMasterTable({
     }
   };
 
-  const handleToggleActive = async (item: SpecOptionItem) => {
-    try {
-      const res = await fetch(`/api/v1/masters/spec-options/${item.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: !item.isActive }),
-      });
-      if (res.ok) {
-        setItems((prev) =>
-          prev.map((i) => (i.id === item.id ? { ...i, isActive: !i.isActive } : i))
-        );
-        router.refresh();
-      }
-    } catch {
-      // ignore
+  const setSpecActive = async (item: SpecOptionItem, isActive: boolean) => {
+    const res = await fetch(`/api/v1/masters/spec-options/${item.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive }),
+    });
+    if (res.ok) {
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, isActive } : i)));
+      router.refresh();
     }
+  };
+
+  const handleSoftDeleteToggle = (item: SpecOptionItem) => {
+    if (item.isActive) {
+      confirm({
+        title: "Delete specification option?",
+        message:
+          "You're about to soft delete this specification option. It will be hidden from pickers, but existing data is preserved.",
+        consequence: (
+          <>
+            <b className="font-semibold text-[#16181D]">Hidden from active specification lists.</b>{" "}
+            You can restore it later from this table.
+          </>
+        ),
+        confirmText: "Delete option",
+        cancelText: "Cancel",
+        tone: "danger",
+        onConfirm: () => setSpecActive(item, false),
+      });
+      return;
+    }
+    void setSpecActive(item, true);
   };
 
   const inputClass = "h-10 w-full rounded-lg border border-border bg-card px-3 text-sm";
 
   return (
     <div className="space-y-4">
+      {ConfirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 flex-1 sm:max-w-md">
           <input
@@ -159,18 +178,18 @@ export function SpecOptionsMasterTable({
                         : "bg-neutral-100 text-neutral-600 border border-neutral-200"
                     }`}
                   >
-                    {item.isActive ? "Active" : "Inactive"}
+                    {item.isActive ? "Active" : "Deleted"}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right whitespace-nowrap">
                   <button
                     type="button"
                     className={`h-8 px-2 text-xs hover:underline ${
-                      item.isActive ? "text-amber-700" : "text-emerald-700"
+                      item.isActive ? "text-danger" : "text-emerald-700"
                     }`}
-                    onClick={() => void handleToggleActive(item)}
+                    onClick={() => handleSoftDeleteToggle(item)}
                   >
-                    {item.isActive ? "Deactivate" : "Activate"}
+                    {item.isActive ? "Delete" : "Restore"}
                   </button>
                 </td>
               </tr>

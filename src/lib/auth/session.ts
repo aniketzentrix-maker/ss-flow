@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { prisma } from "@/db";
 import { withDbRetry } from "@/lib/db/retry";
 import { ACTIVE_ENTITY_PLANT_CODE } from "@/lib/active-entity";
@@ -18,20 +19,44 @@ export type SessionUser = {
   roles: Set<string>;
 };
 
-export async function getSession(): Promise<SessionUser | null> {
+/**
+ * Request-scoped session load. Layout + page share one DB round-trip per RSC render.
+ * Do not use for cross-request caching — permissions stay per-request.
+ */
+export const getSession = cache(async (): Promise<SessionUser | null> => {
+  const started = performance.now();
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;
   const session = await withDbRetry(() =>
     prisma.session.findUnique({
       where: { tokenHash: hashSecret(token) },
-      include: {
+      select: {
+        id: true,
+        expiresAt: true,
+        lastSeenAt: true,
         user: {
-          include: {
-            employee: true,
-            plantAccess: { include: { plant: { select: { code: true } } } },
-            userRoles: { include: { role: { include: { permissions: { include: { permission: true } } } } } },
-            userPermissions: { include: { permission: true } },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            disabledAt: true,
+            deletedAt: true,
+            employee: { select: { id: true } },
+            plantAccess: {
+              select: { plantId: true, plant: { select: { code: true } } },
+            },
+            userRoles: {
+              select: {
+                role: {
+                  select: {
+                    code: true,
+                    permissions: { select: { permission: { select: { code: true } } } },
+                  },
+                },
+              },
+            },
+            userPermissions: { select: { permission: { select: { code: true } } } },
           },
         },
       },
@@ -46,9 +71,10 @@ export async function getSession(): Promise<SessionUser | null> {
     return null;
   }
   if (now - session.lastSeenAt.getTime() > 1000 * 60 * 5) {
-    await withDbRetry(() =>
+    // Do not block the request on idle heartbeat — Neon RTT would add seconds.
+    void withDbRetry(() =>
       prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }),
-    );
+    ).catch(() => undefined);
   }
   const roles = new Set(session.user.userRoles.map((link) => link.role.code));
   const fromRoles: string[] = [];
@@ -60,7 +86,7 @@ export async function getSession(): Promise<SessionUser | null> {
   const activeEntityPlant = session.user.plantAccess.find(
     (row) => row.plant.code === ACTIVE_ENTITY_PLANT_CODE,
   );
-  return {
+  const result = {
     userId: session.user.id,
     email: session.user.email,
     name: session.user.name,
@@ -72,7 +98,11 @@ export async function getSession(): Promise<SessionUser | null> {
     permissions,
     roles,
   };
-}
+  if (process.env.NODE_ENV === "development") {
+    console.info(`[perf] getSession: ${Math.round(performance.now() - started)}ms`);
+  }
+  return result;
+});
 
 export function cookieName() {
   return COOKIE;

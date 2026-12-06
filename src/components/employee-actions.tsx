@@ -235,8 +235,8 @@ export function EmployeeActions({
           className="cursor-pointer h-11 rounded-[10px] border border-danger-border bg-danger-soft px-3 text-sm font-semibold text-danger hover:bg-danger hover:text-white transition disabled:cursor-not-allowed disabled:opacity-50"
           onClick={() => {
             confirm({
-              title: "Deactivate employee?",
-              message: `You're about to remove employee ${employee.name} (${employee.code}).`,
+              title: "Delete employee?",
+              message: `You're about to soft delete employee ${employee.name} (${employee.code}).`,
               consequence: (
                 <>
                   <strong className="font-semibold text-slate-800 dark:text-slate-100">
@@ -245,7 +245,7 @@ export function EmployeeActions({
                   Historical activity, audit logs, and attendance remain preserved.
                 </>
               ),
-              confirmText: "Deactivate employee",
+              confirmText: "Delete employee",
               cancelText: "Cancel",
               tone: "danger",
               onConfirm: () => post(`/api/v1/employees/${employee.id}/delete`, {}, "/employees"),

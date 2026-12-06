@@ -1,18 +1,15 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-
 export function DeskFormPage({
   title,
   detail,
-  backHref,
-  backLabel = "Back to list",
   children,
   boxed = true,
   wide = false,
 }: {
   title: string;
   detail?: string;
-  backHref: string;
+  /** @deprecated Shell page nav provides back + breadcrumbs. Kept optional for call-site compatibility. */
+  backHref?: string;
+  /** @deprecated Shell page nav provides back + breadcrumbs. Kept optional for call-site compatibility. */
   backLabel?: string;
   children: React.ReactNode;
   boxed?: boolean;
@@ -24,13 +21,6 @@ export function DeskFormPage({
         wide ? "max-w-[min(100%,1680px)]" : "max-w-[min(100%,1600px)]"
       }`}
     >
-      <Link
-        href={backHref}
-        className="inline-flex items-center gap-2 text-sm font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-      >
-        <ArrowLeft className="size-4" strokeWidth={1.7} aria-hidden />
-        {backLabel}
-      </Link>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
         {detail ? <p className="mt-1 text-sm text-[var(--ink-muted)]">{detail}</p> : null}

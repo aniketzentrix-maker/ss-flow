@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/db";
 import type { SessionUser } from "@/lib/auth/session";
 import { deskGreetingLabel } from "@/lib/desk-greeting";
@@ -9,17 +10,29 @@ export function isShopFloorOperator(session: SessionUser) {
   return isShopEmployee(session.roles, session.permissions, session.employeeId);
 }
 
+/** Request-scoped plant name lookup (layout may share across nested RSC work). */
+const plantNameForId = cache(async (plantId: string) => {
+  const plant = await prisma.plant.findUnique({
+    where: { id: plantId },
+    select: { name: true },
+  });
+  return plant?.name ?? null;
+});
+
 export async function loadDeskShellProps(session: SessionUser, mode: "desk" | "shop") {
-  const [unread, notes, plant, shifts] = await Promise.all([
+  const started = performance.now();
+  // Bell only shows 8 notes — fetch 8, not 30.
+  const [unread, notes, plantName, shifts] = await Promise.all([
     unreadCount(session.userId).catch(() => 0),
-    listNotifications(session.userId).catch(() => []),
+    listNotifications(session.userId, 8).catch(() => []),
     session.plantIds[0]
-      ? prisma.plant
-          .findUnique({ where: { id: session.plantIds[0] }, select: { name: true } })
-          .catch(() => null)
-      : null,
+      ? plantNameForId(session.plantIds[0]).catch(() => null)
+      : Promise.resolve(null),
     listShifts(session.plantIds).catch(() => []),
   ]);
+  if (process.env.NODE_ENV === "development") {
+    console.info(`[perf] loadDeskShellProps: ${Math.round(performance.now() - started)}ms`);
+  }
   const shiftLabel =
     shifts.map((shift) => `${shift.name} ${shift.startTime}–${shift.endTime}`).join(" · ") ||
     "No shift configured";
@@ -33,10 +46,10 @@ export async function loadDeskShellProps(session: SessionUser, mode: "desk" | "s
     dateLabel: formatDeskNavDate(new Date()),
     userName: session.name,
     email: session.email,
-    plantName: plant?.name ?? "Plant",
+    plantName: plantName ?? "Plant",
     shiftLabel,
     unread,
-    notes: notes.slice(0, 8).map((row) => ({
+    notes: notes.map((row) => ({
       id: row.id,
       title: row.title,
       body: row.body,

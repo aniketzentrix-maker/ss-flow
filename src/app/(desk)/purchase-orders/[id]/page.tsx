@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CancelPurchaseOrderForm, IdAction } from "@/components/forms";
 import { canCancelPo } from "@/modules/procurement/domain";
+import { DeskPageLabel } from "@/components/desk";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -24,6 +25,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const showCancel = canCancelPo(order.status) && session.permissions.has("purchase.cancel");
   return (
     <div className="space-y-5">
+      <DeskPageLabel label={order.number} />
       <PageHeader
         title={order.number}
         detail={order.supplier.name}

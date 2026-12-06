@@ -846,8 +846,12 @@ export async function listMaintenance(plantIds: string[]) {
   return prisma.maintenanceWorkOrder.findMany({ where: { plantId: { in: plantIds } }, include: { machine: true }, orderBy: { createdAt: "desc" }, take: 30 });
 }
 
-export async function listNotifications(userId: string) {
-  return prisma.notification.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30 });
+export async function listNotifications(userId: string, take = 30) {
+  return prisma.notification.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
 }
 
 export async function unreadCount(userId: string) {

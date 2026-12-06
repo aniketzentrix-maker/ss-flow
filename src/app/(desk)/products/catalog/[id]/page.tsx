@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
+import { DeskPageLabel } from "@/components/desk-page-label";
 import { BusinessKindBadge } from "@/components/masters/business-kind-badge";
 import { requirePage, plantIdsForSession } from "@/lib/access";
 import { inferBusinessKindForProduct } from "@/lib/domain/business-categories";
@@ -68,13 +69,7 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-1 pb-8">
-      <div className="flex flex-wrap items-center gap-1 text-sm text-[var(--ink-muted)]">
-        <Link href="/products?tab=products" className="hover:text-[var(--ink)] hover:underline">
-          Products
-        </Link>
-        <ChevronRight className="size-3.5 opacity-60" aria-hidden />
-        <span className="font-medium text-[var(--ink)]">{product.name}</span>
-      </div>
+      <DeskPageLabel label={product.name} />
 
       <section className="rounded-2xl border border-border bg-[var(--surface)] p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">

@@ -15,6 +15,7 @@ import {
   Timeline,
   type WorkflowStep,
 } from "@/components/detail";
+import { DeskPageLabel } from "@/components/desk-page-label";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import {
@@ -561,8 +562,8 @@ export default async function LeadDetailPage({
 
   return (
     <div className="mx-auto w-full max-w-[min(100%,1680px)] space-y-[18px] rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
+      <DeskPageLabel label={lead.leadNumber} />
       <PageHeader
-        breadcrumb={`Leads / ${lead.leadNumber}`}
         title={lead.leadNumber}
         status={lead.status}
         source={lead.source}
