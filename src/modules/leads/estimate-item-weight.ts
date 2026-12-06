@@ -151,6 +151,7 @@ export function requiresDimensionsForPieceWeight(configId: string | null) {
     "farma",
     "laser_cut_farma",
     "circle",
+    "laser_cut_circle",
     "rod",
     "round_rod",
     "square_rod",
@@ -243,7 +244,8 @@ function estimateWithDimensions(
   let unitKg: number | null = null;
   let usedBrochureFormula = false;
 
-  if (config === "circle") {
+  if (config === "circle" || config === "laser_cut_circle") {
+    // Size² × 4 × thickness → g/pc (Size from diameter mm→inches; thickness mm or gauge→mm).
     const d = diameterMm(specs);
     const t = thicknessMm(specs);
     if (d != null && t != null) {

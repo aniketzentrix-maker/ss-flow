@@ -113,25 +113,36 @@ export const DESIGN_FILE_MIME_TYPES = new Set([
 ]);
 export const DESIGN_FILE_EXTENSIONS = new Set(["pdf", "dxf", "dwg", "png", "jpg", "jpeg", "webp"]);
 
+const circleFields: ProductSpecField[] = [
+  { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
+  { key: "finish", label: "Finish", type: "select", required: true, pricing: true },
+  { key: "thickness", label: "Thickness", type: "select", required: true, unit: "mm", pricing: true },
+  {
+    key: "diameter",
+    label: "Diameter / Size",
+    type: "number",
+    required: true,
+    unit: "mm",
+    placeholder: "Enter diameter in mm (Size for weight)",
+    pricing: true,
+  },
+];
+
 const circleConfig: ProductSpecConfig = {
   id: "circle",
   matchSkus: ["SSM-MFG-CIRCLE", "CIRCLE"],
   matchNames: ["circle"],
   hiddenKeys: ["edgeType"],
-  fields: [
-    { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
-    { key: "finish", label: "Finish", type: "select", required: true, pricing: true },
-    { key: "thickness", label: "Thickness", type: "select", required: true, unit: "mm", pricing: true },
-    {
-      key: "diameter",
-      label: "Diameter",
-      type: "number",
-      required: true,
-      unit: "mm",
-      placeholder: "Enter value in numbers",
-      pricing: true,
-    },
-  ],
+  fields: circleFields,
+};
+
+/** Same weight formula as Circle: Size² × 4 × thickness (mm/gauge). */
+const laserCutCircleConfig: ProductSpecConfig = {
+  id: "laser_cut_circle",
+  matchSkus: ["SSM-MFG-LASER-CIRCLE", "LASER-CIRCLE", "LASER_CUT_CIRCLE"],
+  matchNames: ["laser cut circle", "lasercut circle"],
+  hiddenKeys: ["edgeType"],
+  fields: circleFields,
 };
 
 const farmaConfig: ProductSpecConfig = {
@@ -414,6 +425,7 @@ const semiFinishUtensilsConfig: ProductSpecConfig = {
 };
 
 export const PRODUCT_FIELD_CONFIG: readonly ProductSpecConfig[] = [
+  laserCutCircleConfig,
   circleConfig,
   farmaConfig,
   laserCutFarmaConfig,

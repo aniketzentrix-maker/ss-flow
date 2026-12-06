@@ -112,7 +112,7 @@ export async function leadProductCatalog(plantIds: string[]) {
     if (
       s.startsWith("SSM-MFG-") ||
       ["CIRCLE", "FARMA", "FARMA-1"].includes(s) ||
-      /^(circle|farma|laser cut farma|semi finish)/.test(n)
+      /^(circle|farma|laser cut|semi finish)/.test(n)
     ) {
       return BUSINESS_ROOTS.manufactured.code;
     }
@@ -124,6 +124,9 @@ export async function leadProductCatalog(plantIds: string[]) {
     const n = name.trim().toLowerCase();
     const s = sku.trim().toUpperCase();
     if (/laser cut farma/i.test(n) || s === "SSM-MFG-LASER-FARMA") return "laser_cut_farma";
+    if (/laser[\s_-]*cut[\s_-]*circle/i.test(n) || s === "SSM-MFG-LASER-CIRCLE" || s === "LASER-CIRCLE") {
+      return "laser_cut_circle";
+    }
     if (/semi[\s_-]*finish/i.test(n) || s.startsWith("SSM-MFG-SEMI-FINISH")) return "semi_finish_utensils";
     if (n === "farma" || s === "SSM-MFG-FARMA" || s === "FARMA" || s === "FARMA-1") return "farma";
     if (n === "circle" || s === "SSM-MFG-CIRCLE" || s === "CIRCLE") return "circle";

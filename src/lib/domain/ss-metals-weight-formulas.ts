@@ -4,7 +4,7 @@
  *
  * | Product | Formula | Result | Inputs |
  * |---------|---------|--------|--------|
- * | Sheet Circle | Size² × 3.976 × T | g/piece | Size inches, T mm |
+ * | Sheet Circle / Laser Cut Circle | Size² × 4 × T | g/piece | Size inches, T mm (or gauge→mm) |
  * | Sheet Blank / Sheet / Farma | S1 × S2 × 7.85 × T | kg/piece | S1,S2 metres, T mm |
  * | Round Wire/Rod | D² × 0.0019 | kg/ft | D mm |
  * | Rect/Square Wire/Rod | L × B × 0.0024 | kg/ft | L,B mm cross-section |
@@ -21,8 +21,8 @@ export const ROUND_WIRE_ROD_KG_PER_FT_FACTOR = 0.0019;
 /** Rectangle/square wire/rod: Length × Breadth × 0.0024 → kg per ft (cross-section mm). */
 export const SQUARE_WIRE_ROD_KG_PER_FT_FACTOR = 0.0024;
 
-/** Sheet circle: Size × Size × 3.976 × Thickness → grams per piece (Size inches, T mm). */
-export const CIRCLE_GM_FACTOR = 3.976;
+/** Sheet circle / laser cut circle: Size × Size × 4 × Thickness → grams per piece (Size inches, T mm). */
+export const CIRCLE_GM_FACTOR = 4;
 
 /** Sheet blank / plate / farma: Size1 × Size2 × 7.85 × thickness (sizes metres, T mm → kg). */
 export const STEEL_DENSITY_FACTOR = 7.85;

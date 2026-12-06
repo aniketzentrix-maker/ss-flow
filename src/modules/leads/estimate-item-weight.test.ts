@@ -147,15 +147,25 @@ test("sheet plate weight from brochure 7.85 density", () => {
   assert.equal(kg, "25.12");
 });
 
-test("circle from diameter and thickness uses brochure formula", () => {
-  // 254 mm (=10 in) × 1 mm → 0.3976 kg → formatKg 0.398
+test("circle from diameter and thickness uses Size² × 4 × T", () => {
+  // 254 mm (=10 in) × 1 mm → 10×10×4×1 = 400 g = 0.4 kg
   const kg = estimateLeadItemWeightKg({
     configId: "circle",
     uom: "PCS",
     quantity: "1",
     specs: { diameter: "254", thickness: "1" },
   });
-  assert.equal(kg, "0.398");
+  assert.equal(kg, "0.4");
+});
+
+test("laser cut circle uses the same Size² × 4 × T formula", () => {
+  const kg = estimateLeadItemWeightKg({
+    configId: "laser_cut_circle",
+    uom: "PCS",
+    quantity: "2",
+    specs: { diameter: "254", thickness: "1" },
+  });
+  assert.equal(kg, "0.8");
 });
 
 test("square_rod uses L×B×0.0024", () => {
@@ -300,7 +310,7 @@ test("edit helper: circle, pipe, blank/sheet, quantity and UOM parity with creat
     fields: {},
   });
   assert.equal(createCircle, editCircle);
-  assert.equal(createCircle, "0.795");
+  assert.equal(createCircle, "0.8");
 
   const pipe = estimateEditedLeadItemWeightKg({
     configId: "pipe",

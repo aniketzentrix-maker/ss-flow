@@ -26,10 +26,10 @@ test("round wire/rod 4 mm × 12 ft matches chart 0.36 kg", () => {
   assert.equal(Number(kg.toFixed(2)), 0.36);
 });
 
-test("circle formula: Size(in)² × 3.976 × T → kg", () => {
-  // 10 inch diameter = 254 mm, T = 1 mm → 10×10×3.976×1 = 397.6 g = 0.3976 kg
+test("circle formula: Size(in)² × 4 × T → kg", () => {
+  // 10 inch diameter = 254 mm, T = 1 mm → 10×10×4×1 = 400 g = 0.4 kg
   const kg = circleWeightKg(254, 1);
-  assert.ok(Math.abs(kg - 0.3976) < 1e-6);
+  assert.ok(Math.abs(kg - 0.4) < 1e-9);
 });
 
 test("sheet blank / plate uses 7.85 density with metre sizes", () => {
