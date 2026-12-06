@@ -48,7 +48,8 @@ export async function GET(request: Request) {
       });
     }
 
-    if (fieldName === "finish") {
+    // Wire uses finishOrCondition; same Finish Master associations as finish.
+    if (fieldName === "finish" || fieldName === "finishOrCondition") {
       let finishes;
       if (productId) {
         finishes = await listCompatibleFinishesForProduct(productId, session.plantIds);
@@ -104,7 +105,7 @@ export const POST = actionAny([...SPEC_OPTION_PERMS], specOptionCreateSchema, as
     };
   }
 
-  if (body.fieldName === "finish") {
+  if (body.fieldName === "finish" || body.fieldName === "finishOrCondition") {
     const res = await createOrReuseFinish(session, {
       name: body.value,
       description: body.description,

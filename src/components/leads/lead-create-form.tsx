@@ -1034,7 +1034,10 @@ function LeadItemFields({
 
             if (field.type === "select") {
               const draftMaster =
-                (field.key === "grade" || field.key === "finish") && canManageProducts;
+                (field.key === "grade" ||
+                  field.key === "finish" ||
+                  field.key === "finishOrCondition") &&
+                canManageProducts;
               return (
                 <LeadField key={field.key} label={field.label}>
                   <CreatableSpecSelect
@@ -1196,7 +1199,9 @@ function LeadItemFields({
                     onChange={(val) => setFallbackSpec(key, val)}
                     options={optionsFor(key)}
                     canCreate={canManageProducts}
-                    draftOnly={key === "grade" || key === "finish"}
+                    draftOnly={
+                      key === "grade" || key === "finish" || key === "finishOrCondition"
+                    }
                     categoryId={categoryId}
                     productId={parentProductId}
                     ariaLabel={`Select or add ${specLabel(key)}`}

@@ -181,7 +181,9 @@ export function CreatableSpecSelect({
   const formattedOptions = useMemo(() => {
     const map = new Map<string, SpecOption>();
     // Grade/Finish on a selected product: only catalog associations (not old variant free-text).
-    const catalogMasterField = fieldName === "grade" || fieldName === "finish";
+    // Wire uses finishOrCondition — same Finish Master list as finish.
+    const catalogMasterField =
+      fieldName === "grade" || fieldName === "finish" || fieldName === "finishOrCondition";
     const catalogOnly = catalogMasterField && Boolean(productId);
     const allOptions = catalogOnly
       ? [...fetchedOptions, ...createdOptions]
