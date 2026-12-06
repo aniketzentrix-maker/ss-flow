@@ -1,5 +1,7 @@
 "use client";
 
+import { formatShortInputDate } from "@/lib/format";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1799,7 +1801,7 @@ function LeadItemFields({
         </LeadField>
         {isItemPromisedLate ? (
           <div className="rounded-lg border border-red-700 bg-red-600 p-3 text-sm text-white md:col-span-4">
-            <span className="font-semibold">Notice:</span> Promised delivery ({itemPromisedDeliveryDate}) is later than required delivery ({itemRequiredDeliveryDate}) for this product.
+            <span className="font-semibold">Notice:</span> Promised delivery ({formatShortInputDate(itemPromisedDeliveryDate)}) is later than required delivery ({formatShortInputDate(itemRequiredDeliveryDate)}) for this product.
           </div>
         ) : null}
         <LeadField label="Description" className="md:col-span-2">

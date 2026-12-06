@@ -1058,6 +1058,7 @@ export const leadItemsUpdateSchema = z.object({
     .array(
       z.object({
         id: z.string().uuid(),
+        sku: z.string().trim().max(120).nullable().optional(),
         itemDescription: z.string().max(500).nullable().optional(),
         quantity: qty,
         uom: z.string().max(12).optional(),

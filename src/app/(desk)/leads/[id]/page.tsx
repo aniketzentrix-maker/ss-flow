@@ -1,19 +1,19 @@
+import { parseSpecifications } from "@/modules/leads/parse-specifications";
+import { CreateDialog } from "@/components/create-dialog";
+import { LeadStageTracker } from "@/components/leads/lead-stage-tracker";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LeadDetailActions } from "@/components/leads/lead-detail-actions";
 import { LeadRequestedItemsPanel } from "@/components/leads/lead-requested-items-panel";
 import {
-  CalloutBanner,
   DetailActionLink,
   FieldGrid,
   KeyValueList,
   PageHeader,
-  ProgressStepper,
   SectionCard,
   StatusBadge,
   StatusHistoryList,
   Timeline,
-  type WorkflowStep,
 } from "@/components/detail";
 import { DeskPageLabel } from "@/components/desk-page-label";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -23,7 +23,7 @@ import {
   resolveProductFieldConfig,
 } from "@/lib/domain/product-spec-fields";
 import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
-import { labelFor, when } from "@/lib/format";
+import { formatDate, labelFor, when } from "@/lib/format";
 import { computeLineAmountForUom } from "@/modules/leads/quotations/pricing";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
@@ -39,36 +39,17 @@ import { listSentQuotationsForLead } from "@/modules/leads/quotations/queries";
 import { materialAvailableQtyMap } from "@/modules/leads/stock-check";
 import { leadOrderTypeLabel } from "@/modules/leads/order-type";
 import { lostReasonLabel } from "@/modules/leads/lost-reason";
-import { leadCanConvert, leadCanVerify, leadPriorityLabel, leadSourceLabel } from "@/modules/leads/status";
+import {
+  leadCanConvert,
+  leadCanVerify,
+  leadPriorityLabel,
+  leadSourceLabel,
+} from "@/modules/leads/status";
 import { prisma } from "@/db";
 import { leadDetail } from "@/modules/leads/queries";
 import { listCategories, listSalesOrderProducts } from "@/lib/queries";
 
 type SpecRecord = Record<string, unknown>;
-
-function parseSpecifications(value: unknown): SpecRecord {
-  if (value && typeof value === "object" && !Array.isArray(value))
-    return value as SpecRecord;
-  if (typeof value !== "string" || !value.trim()) return {};
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      return parsed as SpecRecord;
-  } catch {
-    // Older leads can contain a plain key:value specification string.
-  }
-  return Object.fromEntries(
-    value
-      .split(/[;\n\u00b7]/)
-      .map((part) => {
-        const separator = part.indexOf(":");
-        return separator < 0
-          ? [part.trim(), ""]
-          : [part.slice(0, separator).trim(), part.slice(separator + 1).trim()];
-      })
-      .filter(([key]) => key),
-  );
-}
 
 function cleanValue(value: unknown): string {
   if (value == null || value === "") return "—";
@@ -135,21 +116,30 @@ function collectLeadItemSpecEntries(row: LeadItemSpecRow) {
   const specs = row.specs;
   const picked: { label: string; value: string }[] = [];
   const add = (label: string, value: unknown) => {
-    if (value != null && value !== "") picked.push({ label, value: cleanValue(value) });
+    if (value != null && value !== "")
+      picked.push({ label, value: cleanValue(value) });
   };
   add("Design form", specs.designForm ?? specs.design_form ?? specs.form);
   add("Dimensions", specs.dimensions ?? row.dimensions);
   add("Drawing reference", specs.drawingReference ?? specs.drawing_reference);
-  add("Product SKU", row.sku);
-  add("Compatible utensil type", specs.compatibleUtensilType ?? specs.compatible_utensil_type);
-  add("Product name", specs.productName ?? specs.product_name ?? row.description);
+  add(
+    "Compatible utensil type",
+    specs.compatibleUtensilType ?? specs.compatible_utensil_type,
+  );
+  add(
+    "Product name",
+    specs.productName ?? specs.product_name ?? row.description,
+  );
   add("Finish", row.mfgFinish ?? specs.finish);
   add("Size / capacity", row.mfgSizeOrCapacity);
   add("Packing", row.mfgPacking);
   if (row.mfgLogoRequired) add("Logo required", "Yes");
   add("Artwork URL", row.mfgArtworkUrl);
   if (row.mfgPricingBasis)
-    add("Pricing basis", row.mfgPricingBasis === "PER_KG" ? "Per kg" : "Per pcs");
+    add(
+      "Pricing basis",
+      row.mfgPricingBasis === "PER_KG" ? "Per kg" : "Per pcs",
+    );
   if (row.mfgInStock != null)
     add("Fulfillment", row.mfgInStock ? "In stock" : "Must produce");
   if (row.mfgLeadDays != null) add("Est. lead time (days)", row.mfgLeadDays);
@@ -166,6 +156,8 @@ function collectLeadItemSpecEntries(row: LeadItemSpecRow) {
     "drawingReference",
     "drawing_reference",
     "productSku",
+    "requestedSku",
+    "ratePending",
     "sku",
     "compatibleUtensilType",
     "compatible_utensil_type",
@@ -191,7 +183,10 @@ function collectLeadItemSpecEntries(row: LeadItemSpecRow) {
 
 function formatItemDimensions(
   specs: SpecRecord,
-  item: { product?: { width?: unknown; length?: unknown } | null; sizeOrCapacity?: string | null },
+  item: {
+    product?: { width?: unknown; length?: unknown } | null;
+    sizeOrCapacity?: string | null;
+  },
 ) {
   const parts: string[] = [];
   const width = specs.width ?? item.product?.width;
@@ -201,9 +196,12 @@ function formatItemDimensions(
   if (width != null && width !== "" && length != null && length !== "")
     parts.push(`${cleanValue(width)} × ${cleanValue(length)}`);
   else if (width != null && width !== "") parts.push(`W ${cleanValue(width)}`);
-  else if (length != null && length !== "") parts.push(`L ${cleanValue(length)}`);
-  if (diameter != null && diameter !== "") parts.push(`Ø ${cleanValue(diameter)}`);
-  if (size != null && size !== "" && parts.length === 0) parts.push(cleanValue(size));
+  else if (length != null && length !== "")
+    parts.push(`L ${cleanValue(length)}`);
+  if (diameter != null && diameter !== "")
+    parts.push(`Ø ${cleanValue(diameter)}`);
+  if (size != null && size !== "" && parts.length === 0)
+    parts.push(cleanValue(size));
   if (specs.dimensions != null && specs.dimensions !== "" && parts.length === 0)
     return cleanValue(specs.dimensions);
   return parts.length ? parts.join(" · ") : "—";
@@ -232,9 +230,10 @@ function specCell(entries: { label: string; value: string }[]) {
   );
 }
 
-function specsAlreadyInColumns(row: LeadItemSpecRow & { finish: string; packing: string; diameter: string }) {
+function specsAlreadyInColumns(
+  row: LeadItemSpecRow & { finish: string; packing: string; diameter: string },
+) {
   const skip = new Set<string>(["Product name"]);
-  if (row.sku && row.sku !== "—") skip.add("Product SKU");
   if (row.grade && row.grade !== "—") skip.add("Grade");
   if (row.thickness && row.thickness !== "—") skip.add("Thickness");
   if (row.dimensions && row.dimensions !== "—") skip.add("Dimensions");
@@ -242,7 +241,11 @@ function specsAlreadyInColumns(row: LeadItemSpecRow & { finish: string; packing:
   if (row.packing && row.packing !== "—") skip.add("Packing");
   if (row.diameter && row.diameter !== "—") skip.add("Diameter");
   const length = row.specs.length;
-  if (length != null && length !== "" && row.dimensions.includes(cleanValue(length)))
+  if (
+    length != null &&
+    length !== "" &&
+    row.dimensions.includes(cleanValue(length))
+  )
     skip.add("Length");
   return skip;
 }
@@ -259,8 +262,7 @@ export default async function LeadDetailPage({
   if (!lead) notFound();
 
   /** Success create already raised quote ± SO — detail is read-only for conversion CTAs. */
-  const dealClosed =
-    Boolean(lead.salesOrder) || lead.status === "CONVERTED";
+  const dealClosed = Boolean(lead.salesOrder) || lead.status === "CONVERTED";
   const canConvert =
     !dealClosed &&
     session.permissions.has("lead.convert") &&
@@ -277,7 +279,8 @@ export default async function LeadDetailPage({
     fulfillmentPreviewStatuses.includes(
       lead.status as (typeof fulfillmentPreviewStatuses)[number],
     ) &&
-    (session.permissions.has("lead.manage") || session.permissions.has("lead.convert"));
+    (session.permissions.has("lead.manage") ||
+      session.permissions.has("lead.convert"));
   const needsSalesProducts = canConvert || showFulfillmentPreview;
   const showLeadPipelineActions =
     !dealClosed &&
@@ -302,35 +305,23 @@ export default async function LeadDetailPage({
       lead.plantId,
       salesProducts.map((product) => product.id),
     );
-    for (const [productId, qty] of stockByProduct) productStock[productId] = qty;
+    for (const [productId, qty] of stockByProduct)
+      productStock[productId] = qty;
   }
   const categoryNames = new Map(
     categories.map((category) => [category.id, category.name]),
   );
-  const workflow: WorkflowStep[] = [];
-  for (const history of [...lead.statusHistory].reverse()) {
-    if (!workflow.some((step) => step.name === history.newStatus)) {
-      workflow.push({
-        name: history.newStatus,
-        date: history.createdAt,
-        note: history.changedBy.name,
-      });
-    }
-  }
-  if (!workflow.length)
-    workflow.push({
-      name: lead.status,
-      date: lead.createdAt,
-      note: "Enquiry received",
-    });
-
   const rows = lead.items.map((item) => {
     const specs = parseSpecifications(item.specifications);
     const categoryId =
       typeof specs.categoryId === "string" ? specs.categoryId : "";
     const dimensions = formatItemDimensions(specs, item);
     const sku = cleanValue(
-      item.productVariant?.sku ?? item.product?.code ?? specs.productSku ?? specs.sku,
+      specs.requestedSku ??
+        item.productVariant?.sku ??
+        item.product?.code ??
+        specs.productSku ??
+        specs.sku,
     );
     const finish = cleanValue(item.finish ?? specs.finish);
     const packing = cleanValue(item.packing);
@@ -343,7 +334,9 @@ export default async function LeadDetailPage({
       specs,
       item.gaugeThicknessMm?.toString() ?? item.product?.thickness?.toString(),
     );
-    const diameterParts = diameterKey ? inchDimensionDisplayParts(diameterKey, specs) : null;
+    const diameterParts = diameterKey
+      ? inchDimensionDisplayParts(diameterKey, specs)
+      : null;
     const baseRow: LeadItemSpecRow = {
       specs,
       description: String(
@@ -378,7 +371,9 @@ export default async function LeadDetailPage({
       packing,
       diameter: diameterPlain,
     });
-    const inlineSpecs = allSpecs.filter((entry) => !skipLabels.has(entry.label));
+    const inlineSpecs = allSpecs.filter(
+      (entry) => !skipLabels.has(entry.label),
+    );
     return {
       category:
         item.product?.productCategory?.name ??
@@ -396,12 +391,14 @@ export default async function LeadDetailPage({
       diameterParts,
       thicknessParts,
       packing,
-      inlineSpecs: specCell(inlineSpecs),
+      inlineSpecs: inlineSpecs.length ? specCell(inlineSpecs) : null,
       quantity: item.quantity.toString(),
       uom: item.uom,
       weight: cleanValue(
         estimateEditedLeadItemWeightKg({
-          configId: resolveProductFieldConfig(item.parentProduct ?? item.product)?.id ?? null,
+          configId:
+            resolveProductFieldConfig(item.parentProduct ?? item.product)?.id ??
+            null,
           uom: item.uom,
           quantity: item.quantity.toString(),
           baseSpecs: specs,
@@ -411,7 +408,8 @@ export default async function LeadDetailPage({
       pricingBasis: item.pricingBasis,
       priceOffered: item.priceOffered?.toString() ?? "",
       gstPercent: normalizeProductGst(
-        item.parentProduct?.gstPercent?.toString() ?? item.product?.taxRate?.toString(),
+        item.parentProduct?.gstPercent?.toString() ??
+          item.product?.taxRate?.toString(),
       ),
       requiredDelivery: item.requiredDeliveryDate
         ? when(item.requiredDeliveryDate)
@@ -433,12 +431,19 @@ export default async function LeadDetailPage({
     totalWeightKg?: string,
   ) => {
     if (!rate.trim()) return "—";
-    const amount = computeLineAmountForUom({ qty, rate, quantityUom: uom, pricingBasis, totalWeightKg });
+    const amount = computeLineAmountForUom({
+      qty,
+      rate,
+      quantityUom: uom,
+      pricingBasis,
+      totalWeightKg,
+    });
     if (amount == null) return "—";
     const taxable = Number(amount);
     const pct = Number(gstPercent);
     if (!Number.isFinite(taxable)) return "—";
-    if (!Number.isFinite(pct) || pct <= 0) return formatPrice(taxable.toFixed(2));
+    if (!Number.isFinite(pct) || pct <= 0)
+      return formatPrice(taxable.toFixed(2));
     return formatPrice((taxable * (1 + pct / 100)).toFixed(2));
   };
   const canEditRequestedItems =
@@ -452,7 +457,9 @@ export default async function LeadDetailPage({
     const specs = parseSpecifications(item.specifications);
     const thicknessEdit =
       item.gaugeThicknessMm?.toString() ||
-      (typeof specs.thicknessConvertedMm === "string" ? specs.thicknessConvertedMm : "") ||
+      (typeof specs.thicknessConvertedMm === "string"
+        ? specs.thicknessConvertedMm
+        : "") ||
       (typeof specs.thickness === "string" ? specs.thickness : "") ||
       "";
     const diameterEdit =
@@ -466,22 +473,28 @@ export default async function LeadDetailPage({
         sku:
           typeof specs.productSku === "string"
             ? specs.productSku
-            : item.product?.code ?? "",
+            : (item.product?.code ?? ""),
         name:
           typeof specs.productName === "string"
             ? specs.productName
-            : item.product?.name ?? "",
+            : (item.product?.name ?? ""),
       },
     );
     const editableFields = {
       grade: row.grade === "—" ? "" : row.grade,
       thickness: thicknessEdit,
       finish: row.finish === "—" ? "" : row.finish,
-      width: specs.width != null && specs.width !== "" ? String(specs.width) : "",
-      length: specs.length != null && specs.length !== "" ? String(specs.length) : "",
+      width:
+        specs.width != null && specs.width !== "" ? String(specs.width) : "",
+      length:
+        specs.length != null && specs.length !== "" ? String(specs.length) : "",
       diameter: diameterEdit,
-      sizeMm: specs.sizeMm != null && specs.sizeMm !== "" ? String(specs.sizeMm) : "",
-      breadth: specs.breadth != null && specs.breadth !== "" ? String(specs.breadth) : "",
+      sizeMm:
+        specs.sizeMm != null && specs.sizeMm !== "" ? String(specs.sizeMm) : "",
+      breadth:
+        specs.breadth != null && specs.breadth !== ""
+          ? String(specs.breadth)
+          : "",
       outerDiameterMm:
         specs.outerDiameterMm != null && specs.outerDiameterMm !== ""
           ? String(specs.outerDiameterMm)
@@ -506,13 +519,13 @@ export default async function LeadDetailPage({
         quantity: row.quantity,
         baseSpecs: specs,
         fields: editableFields,
-        }) ?? "";
+      }) ?? "";
 
     return {
       id: item.id,
       category: row.category,
       description: row.description === "—" ? "" : row.description,
-      sku: row.sku,
+      sku: row.sku === "—" ? "" : row.sku,
       ...editableFields,
       packing: row.packing === "—" ? "" : row.packing,
       quantity: row.quantity,
@@ -538,8 +551,12 @@ export default async function LeadDetailPage({
       weight: liveWeight,
       weightConfigId: weightConfig?.id ?? null,
       baseSpecs: specs,
-      thicknessDisplay: <SpecConversionCell parts={row.thicknessParts} />,
-      diameterDisplay: <SpecConversionCell parts={row.diameterParts} />,
+      thicknessDisplay: row.thicknessParts ? (
+        <SpecConversionCell parts={row.thicknessParts} />
+      ) : null,
+      diameterDisplay: row.diameterParts ? (
+        <SpecConversionCell parts={row.diameterParts} />
+      ) : null,
       dimensionsDisplay: row.dimensions,
       specificationsDisplay: row.inlineSpecs,
       requiredDeliveryLabel: row.requiredDelivery,
@@ -561,8 +578,7 @@ export default async function LeadDetailPage({
   }));
 
   return (
-    <div className="mx-auto w-full max-w-[min(100%,1680px)] space-y-[18px] rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
-      <DeskPageLabel label={lead.leadNumber} />
+    <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
       <PageHeader
         title={lead.leadNumber}
         status={lead.status}
@@ -570,362 +586,340 @@ export default async function LeadDetailPage({
         meta={`Created ${when(lead.createdAt)} · ${leadSourceLabel(lead.source)} · ${leadOrderTypeLabel(lead.orderType)} · ${leadPriorityLabel(lead.priority)} priority`}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {session.permissions.has("lead.manage") && lead.status !== "CONVERTED" ? (
-              <DetailActionLink
-                href={lead.status === "DRAFT" ? `/leads/new?draftId=${encodeURIComponent(lead.id)}` : `/leads/${lead.id}/edit`}
-              >
-                {lead.status === "DRAFT" ? "Resume lead" : "Edit lead"}
+            {session.permissions.has("lead.manage") &&
+            lead.status === "DRAFT" ? (
+              <DetailActionLink href={`/leads/new?draftId=${encodeURIComponent(lead.id)}`}>
+                Resume lead
               </DetailActionLink>
             ) : null}
             {lead.salesOrder ? (
               <DetailActionLink href={`/sales/${lead.salesOrder.id}`}>
-                View sales order {lead.salesOrder.number}
+                Sales Order
               </DetailActionLink>
-            ) : null}
+            ) : (
+              <div className="flex flex-col items-start gap-1 sm:items-end">
+                <button type="button" disabled className="btn-ghost cursor-default opacity-60">
+                  Sales Order
+                </button>
+                <span className="text-xs text-muted">No linked sales order yet</span>
+              </div>
+            )}
           </div>
         }
       />
 
-      <ProgressStepper steps={workflow} />
-
-      {sentQuotations.length ? (
-        <LeadSentQuotationDownloads quotations={sentQuotations} />
-      ) : null}
-
+      <LeadStageTracker status={lead.status} history={statusHistory} />
       {staleLevel !== "none" || followUpOverdue ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
           <LeadStaleBadge level={staleLevel} />
           {followUpOverdue ? (
-            <span className="text-xs font-semibold text-danger">Next follow-up overdue</span>
+            <span className="text-xs font-semibold text-danger">
+              Next follow-up overdue
+            </span>
           ) : null}
         </div>
       ) : null}
 
-      <div className="grid min-w-0 gap-[18px] lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-          <SectionCard title="Customer & contact">
-            <FieldGrid
-              fields={[
-                { label: "Customer / company", value: companyName },
-                {
-                  label: "Contact person",
-                  value: contactName,
-                  subline: lead.contactDesignation || undefined,
-                },
-                {
-                  label: "Phone / email",
-                  value: lead.phone,
-                  subline: lead.email || undefined,
-                },
-                {
-                  label: "Customer record",
-                  value: lead.customer
-                    ? `${lead.customer.code} · ${lead.customer.name}`
-                    : "—",
-                  subline: lead.gstin ? `GSTIN ${lead.gstin}` : leadPriorityLabel(lead.priority),
-                },
-                { label: "Address", value: lead.address || "—" },
-                {
-                  label: "Enquiry date / time",
-                  value: lead.queryDate
-                    ? `${when(lead.queryDate)}${lead.queryTime ? ` · ${lead.queryTime.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}` : ""}`
-                    : "—",
-                },
-              ]}
-            />
-            {lead.notes || lead.officeRemarks ? (
-              <div className="mt-3 grid gap-3 border-t border-[var(--detail-border)] pt-3 sm:grid-cols-2">
-                {lead.notes ? (
-                  <div>
-                    <p className="text-[9px] font-semibold uppercase tracking-wide text-[var(--detail-muted)]">
-                      Customer remarks
-                    </p>
-                    <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
-                      {lead.notes}
-                    </p>
-                  </div>
-                ) : null}
-                {lead.officeRemarks ? (
-                  <div>
-                    <p className="text-[9px] font-semibold uppercase tracking-wide text-[var(--detail-muted)]">
-                      Commercial remarks
-                    </p>
-                    <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
-                      {lead.officeRemarks}
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </SectionCard>
-
-        <aside className="min-w-0 lg:row-span-1">
-          <SectionCard title="Order & follow-up">
-            <KeyValueList
-              rows={[
-                {
-                  label: "Linked sales order",
-                  value: lead.salesOrder ? (
-                    <span className="inline-flex flex-wrap items-center justify-end gap-1">
-                      <Link
-                        className="text-[var(--detail-blue)] hover:underline"
-                        href={`/sales/${lead.salesOrder.id}`}
-                      >
-                        {lead.salesOrder.number}
-                      </Link>
-                      <StatusBadge status={lead.salesOrder.status} />
-                    </span>
-                  ) : (
-                    "—"
-                  ),
-                  subline: lead.salesOrder
-                    ? `Status · ${labelFor(lead.salesOrder.status)}`
-                    : undefined,
-                },
-                ...(lead.repeatOrderFollowUpAt
+      <div className="lead-action-buttons flex flex-wrap gap-2">
+        <CreateDialog wide closeOnSave={false} label="Quotations" title="Quotations">
+          {sentQuotations.length ? (
+            <LeadSentQuotationDownloads quotations={sentQuotations} />
+          ) : null}
+          <LeadQuotationsPanel
+            leadId={lead.id}
+            canManage={canManageQuotations}
+            canApprove={canApproveQuotations}
+          />
+        </CreateDialog>
+        {showLeadPipelineActions ? (
+          <LeadDetailActions
+            leadId={lead.id}
+            status={lead.status}
+            orderType={lead.orderType}
+            canVerify={
+              session.permissions.has("lead.verify") &&
+              leadCanVerify(lead.status)
+            }
+            canManage={session.permissions.has("lead.manage")}
+            canConvert={canConvert}
+            showFulfillmentPreview={showFulfillmentPreview}
+            productStock={needsSalesProducts ? productStock : undefined}
+            products={needsSalesProducts ? salesProducts : []}
+            customer={{
+              name: companyName,
+              contact: contactName,
+              phone: lead.phone,
+              email: lead.email,
+              address: lead.address,
+              linked: lead.customer?.name ?? null,
+            }}
+            items={lead.items.map((item) => ({
+              id: item.id,
+              productId: item.productId,
+              productName:
+                item.product?.name ??
+                item.itemDescription ??
+                "Requested item",
+              quantity: item.quantity.toString(),
+              uom: item.uom,
+              targetPrice: item.targetPrice?.toString() ?? "",
+              configuredPrice: item.product?.sellingPrice?.toString() ?? "",
+              specifications: parseSpecifications(item.specifications),
+            }))}
+            requiredDeliveryDate={
+              lead.requiredDeliveryDate?.toISOString().slice(0, 10) ?? ""
+            }
+            promisedDeliveryDate={
+              lead.promisedDeliveryDate?.toISOString().slice(0, 10) ?? ""
+            }
+            competitorName={lead.competitorName ?? ""}
+            competitorRate={lead.competitorRate?.toString() ?? ""}
+          />
+        ) : null}
+        <CreateDialog
+          secondary
+          label="Order & follow-up"
+          title="Order & follow-up"
+        >
+          <KeyValueList
+            rows={[
+              {
+                label: "Linked sales order",
+                value: lead.salesOrder ? (
+                  <span className="inline-flex flex-wrap items-center justify-end gap-1">
+                    <Link
+                      className="text-[var(--detail-blue)] hover:underline"
+                      href={`/sales/${lead.salesOrder.id}`}
+                    >
+                      {lead.salesOrder.number}
+                    </Link>
+                    <StatusBadge status={lead.salesOrder.status} />
+                  </span>
+                ) : (
+                  "—"
+                ),
+                subline: lead.salesOrder
+                  ? `Status · ${labelFor(lead.salesOrder.status)}`
+                  : undefined,
+              },
+              ...(lead.repeatOrderFollowUpAt
+                ? [
+                    {
+                      label: "Repeat order follow-up",
+                      value: when(lead.repeatOrderFollowUpAt),
+                      subline: lead.repeatOrderFollowUpDays
+                        ? `Every ${lead.repeatOrderFollowUpDays} days (configured)`
+                        : undefined,
+                    },
+                  ]
+                : lead.status === "CONVERTED" && lead.repeatOrderFollowUpDays
                   ? [
                       {
                         label: "Repeat order follow-up",
-                        value: when(lead.repeatOrderFollowUpAt),
-                        subline: lead.repeatOrderFollowUpDays
-                          ? `Every ${lead.repeatOrderFollowUpDays} days (configured)`
-                          : undefined,
-                      },
-                    ]
-                  : lead.status === "CONVERTED" && lead.repeatOrderFollowUpDays
-                    ? [
-                        {
-                          label: "Repeat order follow-up",
-                          value: "Completed or pending notification",
-                          subline: `${lead.repeatOrderFollowUpDays}-day schedule`,
-                        },
-                      ]
-                    : []),
-                {
-                  label: "Required delivery",
-                  value: lead.requiredDeliveryDate
-                    ? when(lead.requiredDeliveryDate)
-                    : "—",
-                },
-                {
-                  label: "Promised delivery",
-                  value: lead.promisedDeliveryDate
-                    ? when(lead.promisedDeliveryDate)
-                    : "—",
-                  subline:
-                    lead.requiredDeliveryDate &&
-                    lead.promisedDeliveryDate &&
-                    new Date(lead.promisedDeliveryDate).getTime() >
-                      new Date(lead.requiredDeliveryDate).getTime()
-                      ? "Later than requested"
-                      : undefined,
-                },
-                {
-                  label: "Assigned salesperson",
-                  value: lead.assignee?.name || "Unassigned",
-                },
-                {
-                  label: "Next follow-up",
-                  value: lead.nextFollowUpAt ? (
-                    <span className={followUpOverdue ? "font-semibold text-danger" : undefined}>
-                      {when(lead.nextFollowUpAt)}
-                    </span>
-                  ) : (
-                    "—"
-                  ),
-                },
-                {
-                  label: "Last activity",
-                  value: lead.lastActivityAt ? when(lead.lastActivityAt) : "—",
-                },
-                {
-                  label: "First response",
-                  value:
-                    lead.firstResponseMinutes != null
-                      ? `${lead.firstResponseMinutes} min`
-                      : lead.firstContactedAt
-                        ? when(lead.firstContactedAt)
-                        : "—",
-                },
-                {
-                  label: "Attended by",
-                  value: lead.attendedBy?.name || "—",
-                },
-                {
-                  label: "Official follow-up (Result)",
-                  value: lead.result ? (
-                    <StatusBadge status={lead.result} />
-                  ) : (
-                    "—"
-                  ),
-                  subline:
-                    lead.result === "FAILURE" && lead.resultReason
-                      ? `Reason · ${lead.resultReason}`
-                      : lead.result === "SUCCESS"
-                        ? "Deal closed as success from office follow-up"
-                        : undefined,
-                },
-                ...(lead.officeRemarks
-                  ? [
-                      {
-                        label: "Office remarks",
-                        value: lead.officeRemarks,
+                        value: "Completed or pending notification",
+                        subline: `${lead.repeatOrderFollowUpDays}-day schedule`,
                       },
                     ]
                   : []),
-                {
-                  label: "Verified",
-                  value: lead.verifiedAt
-                    ? lead.verifiedBy?.name || "Verified"
-                    : "—",
-                  subline: lead.verifiedAt ? when(lead.verifiedAt) : undefined,
-                },
-                ...(lead.status === "LOST" || lead.status === "REJECTED"
-                  ? [
-                      {
-                        label: lead.status === "LOST" ? "Lost reason" : "Rejected reason",
-                        value: lead.lostReasonCode
-                          ? lostReasonLabel(
-                              lead.lostReasonCode,
-                              lead.status as "LOST" | "REJECTED",
-                            )
-                          : lead.lostReason ?? "—",
-                        subline: lead.lostReasonNote ?? undefined,
-                      },
-                    ]
-                  : []),
-                ...(lead.competitorName || lead.competitorRate
-                  ? [
-                      {
-                        label: "Competitor",
-                        value: lead.competitorName ?? "—",
-                        subline: lead.competitorRate
-                          ? `Rate ${lead.competitorRate.toString()}`
-                          : undefined,
-                      },
-                    ]
-                  : []),
-                ...(lead.customerTargetRate
-                  ? [
-                      {
-                        label: "Customer target rate",
-                        value: lead.customerTargetRate.toString(),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-            {lead.verificationNotes ? (
-              <p className="mt-2 border-t border-[var(--detail-border)] pt-2 text-[9px] text-[var(--ink-muted)]">
-                {lead.verificationNotes}
-              </p>
-            ) : null}
-          </SectionCard>
-        </aside>
-      </div>
-
-      <SectionCard title="Requested items" count={lead.items.length}>
-        <LeadRequestedItemsPanel
-          leadId={lead.id}
-          canEdit={canEditRequestedItems}
-          items={editableItems}
-        />
-      </SectionCard>
-
-      {session.permissions.has("lead.view") || session.permissions.has("lead.manage") ? (
-        <LeadQuotationsPanel
-          leadId={lead.id}
-          canManage={canManageQuotations}
-          canApprove={canApproveQuotations}
-        />
-      ) : null}
-
-      {lead.salesOrder ? (
-            <CalloutBanner
-              title="Converted to sales order"
-              description={
-                <>
-                  Order{" "}
-                  <Link
-                    className="font-medium text-[var(--detail-blue)] hover:underline"
-                    href={`/sales/${lead.salesOrder.id}`}
+              {
+                label: "Required delivery",
+                value: lead.requiredDeliveryDate
+                  ? when(lead.requiredDeliveryDate)
+                  : "—",
+              },
+              {
+                label: "Promised delivery",
+                value: lead.promisedDeliveryDate
+                  ? when(lead.promisedDeliveryDate)
+                  : "—",
+                subline:
+                  lead.requiredDeliveryDate &&
+                  lead.promisedDeliveryDate &&
+                  new Date(lead.promisedDeliveryDate).getTime() >
+                    new Date(lead.requiredDeliveryDate).getTime()
+                    ? "Later than requested"
+                    : undefined,
+              },
+              {
+                label: "Assigned salesperson",
+                value: lead.assignee?.name || "Unassigned",
+              },
+              {
+                label: "Next follow-up",
+                value: lead.nextFollowUpAt ? (
+                  <span
+                    className={
+                      followUpOverdue ? "font-semibold text-danger" : undefined
+                    }
                   >
-                    {lead.salesOrder.number}
-                  </Link>{" "}
-                  · current status{" "}
-                  <StatusBadge status={lead.salesOrder.status} />
-                  {lead.convertedAt ? (
-                    <span className="text-muted"> · converted {when(lead.convertedAt)}</span>
-                  ) : null}
-                </>
-              }
-              action={
-                <DetailActionLink href={`/sales/${lead.salesOrder.id}`}>
-                  Open sales order
-                </DetailActionLink>
-              }
-            />
-          ) : null}
-
-          {showLeadPipelineActions ? (
-            <LeadDetailActions
-              leadId={lead.id}
-              status={lead.status}
-              orderType={lead.orderType}
-              canVerify={
-                session.permissions.has("lead.verify") &&
-                leadCanVerify(lead.status)
-              }
-              canManage={session.permissions.has("lead.manage")}
-              canConvert={canConvert}
-              showFulfillmentPreview={showFulfillmentPreview}
-              productStock={needsSalesProducts ? productStock : undefined}
-              products={needsSalesProducts ? salesProducts : []}
-              customer={{
-                name: companyName,
-                contact: contactName,
-                phone: lead.phone,
-                email: lead.email,
-                address: lead.address,
-                linked: lead.customer?.name ?? null,
-              }}
-              items={lead.items.map((item) => ({
-                id: item.id,
-                productId: item.productId,
-                productName:
-                  item.product?.name ??
-                  item.itemDescription ??
-                  "Requested item",
-                quantity: item.quantity.toString(),
-                uom: item.uom,
-                targetPrice: item.targetPrice?.toString() ?? "",
-                configuredPrice: item.product?.sellingPrice?.toString() ?? "",
-                specifications: parseSpecifications(item.specifications),
-              }))}
-              requiredDeliveryDate={
-                lead.requiredDeliveryDate?.toISOString().slice(0, 10) ?? ""
-              }
-              promisedDeliveryDate={
-                lead.promisedDeliveryDate?.toISOString().slice(0, 10) ?? ""
-              }
-              competitorName={lead.competitorName ?? ""}
-              competitorRate={lead.competitorRate?.toString() ?? ""}
-              customerTargetRate={lead.customerTargetRate?.toString() ?? ""}
-            />
-          ) : null}
-
-      <div className="grid gap-[18px] lg:grid-cols-2">
-        <SectionCard title="Activity history" count={lead.activities.length}>
-          <Timeline
-            items={lead.activities.map((activity) => ({
-              title: labelFor(activity.activityType),
-              description: activity.description,
-              date: activity.createdAt,
-              user: activity.performedBy.name,
-            }))}
+                    {when(lead.nextFollowUpAt)}
+                  </span>
+                ) : (
+                  "—"
+                ),
+              },
+              {
+                label: "Last activity",
+                value: lead.lastActivityAt ? when(lead.lastActivityAt) : "—",
+              },
+              {
+                label: "First response",
+                value:
+                  lead.firstResponseMinutes != null
+                    ? `${lead.firstResponseMinutes} min`
+                    : lead.firstContactedAt
+                      ? when(lead.firstContactedAt)
+                      : "—",
+              },
+              {
+                label: "Attended by",
+                value: lead.attendedBy?.name || "—",
+              },
+              {
+                label: "Official follow-up (Result)",
+                value: lead.result ? <StatusBadge status={lead.result} /> : "—",
+                subline:
+                  lead.result === "FAILURE" && lead.resultReason
+                    ? `Reason · ${lead.resultReason}`
+                    : lead.result === "SUCCESS"
+                      ? "Deal closed as success from office follow-up"
+                      : undefined,
+              },
+              ...(lead.officeRemarks
+                ? [
+                    {
+                      label: "Office remarks",
+                      value: lead.officeRemarks,
+                    },
+                  ]
+                : []),
+              {
+                label: "Verified",
+                value: lead.verifiedAt
+                  ? lead.verifiedBy?.name || "Verified"
+                  : "—",
+                subline: lead.verifiedAt ? when(lead.verifiedAt) : undefined,
+              },
+              ...(lead.status === "LOST" || lead.status === "REJECTED"
+                ? [
+                    {
+                      label:
+                        lead.status === "LOST"
+                          ? "Lost reason"
+                          : "Rejected reason",
+                      value: lead.lostReasonCode
+                        ? lostReasonLabel(
+                            lead.lostReasonCode,
+                            lead.status as "LOST" | "REJECTED",
+                          )
+                        : (lead.lostReason ?? "—"),
+                      subline: lead.lostReasonNote ?? undefined,
+                    },
+                  ]
+                : []),
+              ...(lead.competitorName || lead.competitorRate
+                ? [
+                    {
+                      label: "Competitor",
+                      value: lead.competitorName ?? "—",
+                      subline: lead.competitorRate
+                        ? `Rate ${lead.competitorRate.toString()}`
+                        : undefined,
+                    },
+                  ]
+                : []),
+              ...(lead.customerTargetRate
+                ? [
+                    {
+                      label: "Customer target rate",
+                      value: lead.customerTargetRate.toString(),
+                    },
+                  ]
+                : []),
+            ]}
           />
+          {lead.verificationNotes ? (
+            <p className="mt-2 border-t border-[var(--detail-border)] pt-2 text-[9px] text-[var(--ink-muted)]">
+              {lead.verificationNotes}
+            </p>
+          ) : null}
+          {lead.convertedAt ? (
+            <p className="text-sm">Converted {when(lead.convertedAt)}</p>
+          ) : null}
+        </CreateDialog>
+        <CreateDialog secondary label="History" title="Lead history">
+          <div className="grid gap-[18px] lg:grid-cols-2">
+            <SectionCard
+              title="Activity history"
+              count={lead.activities.length}
+            >
+              <Timeline
+                items={lead.activities.map((activity) => ({
+                  title: labelFor(activity.activityType),
+                  description: activity.description,
+                  date: activity.createdAt,
+                  user: activity.performedBy.name,
+                }))}
+              />
+            </SectionCard>
+            <SectionCard
+              title="Status history"
+              count={lead.statusHistory.length}
+            >
+              <StatusHistoryList items={statusHistory} />
+            </SectionCard>
+          </div>
+        </CreateDialog>
+      </div>
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        <SectionCard title="Customer & contact">
+          <FieldGrid
+            fields={[
+              { label: "Customer / company", value: companyName },
+              {
+                label: "Contact person",
+                value: contactName,
+                subline: lead.contactDesignation || undefined,
+              },
+              {
+                label: "Phone / email",
+                value: lead.phone ? (
+                  <a href={`tel:${lead.phone}`} className="hover:underline">
+                    {lead.phone}
+                  </a>
+                ) : undefined,
+                subline: lead.email ? (
+                  <a href={`mailto:${lead.email}`} className="hover:underline">
+                    {lead.email}
+                  </a>
+                ) : undefined,
+              },
+              {
+                label: "Customer record",
+                value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
+                subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
+              },
+              { label: "Address", value: lead.address },
+              {
+                label: "Enquiry date / time",
+                value: [
+                  lead.queryDate && formatDate(lead.queryDate),
+                  lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
+                ].filter(Boolean).join(" · "),
+              },
+            ]}
+          />
+          <div className="mt-3 border-t border-border pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
+          </div>
         </SectionCard>
-        <SectionCard title="Status history" count={lead.statusHistory.length}>
-          <StatusHistoryList items={statusHistory} />
+        <SectionCard title="Required items" count={lead.items.length}>
+          <LeadRequestedItemsPanel
+            leadId={lead.id}
+            canEdit={canEditRequestedItems}
+            items={editableItems}
+          />
         </SectionCard>
       </div>
     </div>

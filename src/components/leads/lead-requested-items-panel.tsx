@@ -1,10 +1,11 @@
-"use client";
+﻿"use client";
+
+import { formatShortInputDate } from "@/lib/format";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, X } from "lucide-react";
 import { toast } from "@/components/toast";
-import { DataTable } from "@/components/detail";
 import { Field } from "@/components/ui";
 import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import {
@@ -56,63 +57,21 @@ export type LeadRequestedItemDraft = {
 const fieldClass =
   "h-11 w-full rounded-[10px] border border-border bg-card px-3 text-sm text-foreground outline-none transition placeholder:text-muted/70 focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25";
 
-const baseColumns = [
-  { key: "category", label: "Category", minWidth: 100 },
-  { key: "description", label: "Material / description", minWidth: 160 },
-  { key: "sku", label: "SKU", minWidth: 120 },
-  { key: "grade", label: "Grade", minWidth: 56 },
-  { key: "thickness", label: "Thickness", minWidth: 72 },
-  { key: "finish", label: "Finish", minWidth: 56 },
-  { key: "dimensions", label: "Dimensions", minWidth: 88 },
-  { key: "diameter", label: "Diameter", minWidth: 72 },
-  { key: "packing", label: "Packing", minWidth: 88 },
-  { key: "specifications", label: "Specifications", minWidth: 200 },
-  { key: "quantity", label: "Qty", align: "right" as const, minWidth: 48 },
-  { key: "uom", label: "UOM", minWidth: 44 },
-  { key: "offerRate", label: "Offered to customer", align: "right" as const, minWidth: 100 },
-  { key: "gstPercent", label: "GST", align: "right" as const, minWidth: 56 },
-  { key: "amountInclGst", label: "Amount incl. GST", align: "right" as const, minWidth: 110 },
-  { key: "requiredDelivery", label: "Required", minWidth: 96 },
-  { key: "promisedDelivery", label: "Promised", minWidth: 96 },
-  { key: "weight", label: "Est. weight (kg)", align: "right" as const, minWidth: 110 },
-];
-
-function dash(value: string) {
-  return value.trim() ? value : "—";
-}
-
-function weightDisplayCell(row: LeadRequestedItemDraft) {
-  const total = dash(row.weight);
-  const calculation = calculateLeadItemWeightKg({
-    configId: row.weightConfigId,
-    uom: row.uom || "PCS",
-    quantity: row.quantity || "1",
-    specs: buildWeightSpecsFromEditableFields(row.baseSpecs, draftWeightFields(row)),
-  });
-  const perPieceWeightLabel =
-    calculation.status === "calculated" && normalizeUom(row.uom || "") === "PCS"
-      ? formatPerPieceWeightLabel(calculation.unitWeightKg)
-      : null;
-
-  if (!perPieceWeightLabel) return total;
-
+function ItemFacts({ fields }: { fields: [string, ReactNode][] }) {
   return (
-    <div className="space-y-0.5 text-right">
-      <div className="font-bold tabular-nums">{total}</div>
-      <div className="text-[9px] font-normal leading-snug text-[var(--detail-muted)]">
-        Per pcs: <span className="font-medium text-[var(--detail-text)]">{perPieceWeightLabel}</span>
-      </div>
-    </div>
+    <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-x-8 gap-y-5 [word-spacing:0.04em]">
+      {fields
+        .filter(
+          ([, value]) => value != null && value !== "" && value !== "\u2014",
+        )
+        .map(([label, value]) => (
+          <div key={label} className="min-w-0 max-w-full break-words">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="mt-1 text-sm font-medium leading-relaxed">{value}</dd>
+          </div>
+        ))}
+    </dl>
   );
-}
-
-function formatDimensions(width: string, length: string) {
-  const w = width.trim();
-  const l = length.trim();
-  if (w && l) return `${w} × ${l}`;
-  if (w) return `W ${w}`;
-  if (l) return `L ${l}`;
-  return "—";
 }
 
 function draftWeightFields(draft: LeadRequestedItemDraft) {
@@ -137,7 +96,8 @@ function showField(
   key: keyof LeadRequestedItemDraft,
   configs: string[],
 ) {
-  if (draft.weightConfigId && configs.includes(draft.weightConfigId)) return true;
+  if (draft.weightConfigId && configs.includes(draft.weightConfigId))
+    return true;
   const value = draft[key];
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -167,11 +127,14 @@ export function LeadRequestedItemsPanel({
   const weightCalculation = useMemo(() => {
     if (!draft) return null;
     return calculateLeadItemWeightKg({
-        configId: draft.weightConfigId,
-        uom: draft.uom || "PCS",
-        quantity: draft.quantity || "1",
-        specs: buildWeightSpecsFromEditableFields(draft.baseSpecs, draftWeightFields(draft)),
-      });
+      configId: draft.weightConfigId,
+      uom: draft.uom || "PCS",
+      quantity: draft.quantity || "1",
+      specs: buildWeightSpecsFromEditableFields(
+        draft.baseSpecs,
+        draftWeightFields(draft),
+      ),
+    });
   }, [draft]);
   const autoEstimatedWeight =
     weightCalculation?.status === "calculated" ? weightCalculation.totalWeightKg : "";
@@ -179,61 +142,6 @@ export function LeadRequestedItemsPanel({
     weightCalculation?.status === "calculated" && normalizeUom(draft?.uom || "") === "PCS"
       ? formatPerPieceWeightLabel(weightCalculation.unitWeightKg)
       : null;
-
-  const columns = canEdit
-    ? [...baseColumns, { key: "actions", label: "Action", align: "center" as const, minWidth: 64 }]
-    : baseColumns;
-
-  const displayRows = items.map((row) => {
-    const late =
-      Boolean(row.requiredDeliveryDate) &&
-      Boolean(row.promisedDeliveryDate) &&
-      row.promisedDeliveryDate > row.requiredDeliveryDate;
-
-    return {
-      category: row.category,
-      description: row.description || "—",
-      sku: row.sku,
-      grade: dash(row.grade),
-      thickness: row.thicknessDisplay ?? dash(row.thickness),
-      finish: dash(row.finish),
-      dimensions: row.dimensionsDisplay ?? formatDimensions(row.width, row.length),
-      diameter: row.diameterDisplay ?? dash(row.diameter),
-      packing: dash(row.packing),
-      specifications: row.specificationsDisplay ?? "—",
-      quantity: row.quantity,
-      uom: row.uom,
-      offerRate: row.offerRate.trim() ? `₹${row.offerRate}` : "—",
-      gstPercent: row.gstPercent,
-      amountInclGst: row.amountInclGst,
-      requiredDelivery: row.requiredDeliveryLabel || row.requiredDeliveryDate || "—",
-      promisedDelivery: (
-        <div className="space-y-1">
-          <span>{row.promisedDeliveryLabel || row.promisedDeliveryDate || "—"}</span>
-          {late ? (
-            <p className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-              Later than required
-            </p>
-          ) : null}
-        </div>
-      ),
-      weight: weightDisplayCell(row),
-      actions: canEdit ? (
-        <button
-          type="button"
-          className="inline-flex size-8 items-center justify-center rounded-lg border border-border text-info transition hover:border-info/40 hover:bg-info/10"
-          aria-label={`Edit ${row.description || "item"}`}
-          title="Edit item"
-          onClick={() => {
-            const next = { ...row };
-            setDraft(next);
-          }}
-        >
-          <Pencil className="size-3.5" strokeWidth={2.2} />
-        </button>
-      ) : null,
-    };
-  });
 
   function patchDraft(patch: Partial<LeadRequestedItemDraft>) {
     setDraft((current) => (current ? { ...current, ...patch } : current));
@@ -251,23 +159,34 @@ export function LeadRequestedItemsPanel({
       return;
     }
     const offerRate = draft.offerRate.trim();
-    if (offerRate && (!(Number(offerRate) > 0) || !/^\d+(\.\d{1,4})?$/.test(offerRate))) {
+    if (
+      offerRate &&
+      (!(Number(offerRate) > 0) || !/^\d+(\.\d{1,4})?$/.test(offerRate))
+    ) {
       toast.error("Enter a rate greater than zero (e.g. 120 or 120.50).");
       return;
     }
     setSaving(true);
     try {
       const calculation = calculateLeadItemWeightKg({
-          configId: draft.weightConfigId,
-          uom: draft.uom || "PCS",
-          quantity: draft.quantity || "1",
-          specs: buildWeightSpecsFromEditableFields(draft.baseSpecs, draftWeightFields(draft)),
-        });
-      if (calculation.status === "incomplete" && normalizeUom(draft.uom) === "PCS" && requiresDimensionsForPieceWeight(draft.weightConfigId)) {
+        configId: draft.weightConfigId,
+        uom: draft.uom || "PCS",
+        quantity: draft.quantity || "1",
+        specs: buildWeightSpecsFromEditableFields(
+          draft.baseSpecs,
+          draftWeightFields(draft),
+        ),
+      });
+      if (
+        calculation.status === "incomplete" &&
+        normalizeUom(draft.uom) === "PCS" &&
+        requiresDimensionsForPieceWeight(draft.weightConfigId)
+      ) {
         toast.error(calculation.message);
         return;
       }
-      const estimatedWeight = calculation.status === "calculated" ? calculation.totalWeightKg : "";
+      const estimatedWeight =
+        calculation.status === "calculated" ? calculation.totalWeightKg : "";
 
       const response = await fetch(`/api/v1/leads/${leadId}/items`, {
         method: "POST",
@@ -280,6 +199,9 @@ export function LeadRequestedItemsPanel({
             {
               id: draft.id,
               itemDescription: draft.description.trim() || null,
+              sku: draft.sku.trim() === items.find((item) => item.id === draft.id)?.sku
+                ? undefined
+                : draft.sku.trim() || null,
               quantity: draft.quantity.trim(),
               uom: draft.uom.trim() || "PCS",
               grade: draft.grade.trim() || null,
@@ -332,30 +254,79 @@ export function LeadRequestedItemsPanel({
     ? showField(draft, "breadth", ["square_rod", "wire", "farma"]) || showSize
     : false;
   const showOd = draft
-    ? showField(draft, "outerDiameterMm", ["pipe"]) || draft.weightConfigId === "pipe"
+    ? showField(draft, "outerDiameterMm", ["pipe"]) ||
+      draft.weightConfigId === "pipe"
     : false;
   const showWireDiameter = draft
     ? showField(draft, "wireDiameterMm", ["wire"]) ||
-      (draft.weightConfigId === "wire" && !/square|rect/i.test(draft.crossSection))
+      (draft.weightConfigId === "wire" &&
+        !/square|rect/i.test(draft.crossSection))
     : false;
   const showCutLength = draft
-    ? showField(draft, "cutLengthMm", ["wire"]) || draft.weightConfigId === "wire"
+    ? showField(draft, "cutLengthMm", ["wire"]) ||
+      draft.weightConfigId === "wire"
     : false;
   const showCrossSection = draft
-    ? showField(draft, "crossSection", ["wire"]) || draft.weightConfigId === "wire"
+    ? showField(draft, "crossSection", ["wire"]) ||
+      draft.weightConfigId === "wire"
     : false;
 
   return (
     <div className="space-y-3">
-      {canEdit ? (
-        <p className="px-4 pt-1 text-xs text-muted">
-          Official follow-up is Pending — use the edit icon on a row to change that item.
-        </p>
+      {items.length === 0 ? (
+        <p className="text-sm text-muted">No items requested.</p>
       ) : null}
-
-      <div className="-mx-4 -mb-4">
-        <DataTable minTableWidth={canEdit ? 1600 : 1540} columns={columns} rows={displayRows} />
-      </div>
+      {items.map((row) => (
+        <article
+          key={row.id}
+          className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:p-6"
+        >
+          <header className="flex items-start justify-between gap-3">
+            <div className="min-w-0 max-w-full break-words">
+              {row.category && row.category !== "\u2014" ? (
+                <p className="text-xs text-muted">{row.category}</p>
+              ) : null}
+              <h3 className="text-xl font-semibold">
+                {row.description || "Requested item"}
+              </h3>
+              <p className="mt-1 text-sm font-semibold">
+                {row.quantity} {formatUomLabel(row.uom)}
+              </p>
+            </div>
+            {canEdit ? (
+              <button
+                type="button"
+                className="btn-ghost inline-flex shrink-0 items-center gap-2"
+                aria-label={`Edit ${row.description || "item"}`}
+                onClick={() => setDraft({ ...row })}
+              >
+                <Pencil size={15} /> Edit item
+              </button>
+            ) : null}
+          </header>
+          <ItemFacts
+            fields={[
+              ["SKU", row.sku],
+              ["Grade", row.grade],
+              ["Thickness", row.thicknessDisplay ?? row.thickness],
+              ["Finish", row.finish],
+              ["Dimensions", row.dimensionsDisplay],
+              ["Diameter", row.diameterDisplay ?? row.diameter],
+              ["Packing", row.packing],
+              ["Specifications", row.specificationsDisplay],
+              ["Estimated weight (kg)", row.weight],
+              ["Offer rate", row.offerRate ? "₹" + row.offerRate : ""],
+              ["GST", row.gstPercent],
+              ["Amount incl. GST", row.amountInclGst],
+              ["Required delivery", row.requiredDeliveryLabel],
+              ["Promised delivery", row.promisedDeliveryLabel],
+            ]}
+          />
+          {row.requiredDeliveryDate && row.promisedDeliveryDate > row.requiredDeliveryDate ? (
+            <p className="text-sm text-danger">Promised delivery is later than required.</p>
+          ) : null}
+        </article>
+      ))}
 
       {draft ? (
         <div
@@ -373,7 +344,10 @@ export function LeadRequestedItemsPanel({
           >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h3 id="edit-requested-item-title" className="text-base font-semibold tracking-tight">
+                <h3
+                  id="edit-requested-item-title"
+                  className="text-base font-semibold tracking-tight"
+                >
                   Edit requested item
                 </h3>
                 <p className="mt-1 text-sm text-muted">
@@ -397,21 +371,35 @@ export function LeadRequestedItemsPanel({
                 <input
                   className={fieldClass}
                   value={draft.description}
-                  onChange={(event) => patchDraft({ description: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ description: event.target.value })
+                  }
+                />
+              </Field>
+              <Field label="SKU">
+                <input
+                  className={fieldClass}
+                  value={draft.sku}
+                  maxLength={120}
+                  onChange={(event) => patchDraft({ sku: event.target.value })}
                 />
               </Field>
               <Field label="Grade">
                 <input
                   className={fieldClass}
                   value={draft.grade}
-                  onChange={(event) => patchDraft({ grade: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ grade: event.target.value })
+                  }
                 />
               </Field>
               <Field label="Thickness (mm)">
                 <input
                   className={fieldClass}
                   value={draft.thickness}
-                  onChange={(event) => patchDraft({ thickness: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ thickness: event.target.value })
+                  }
                   placeholder="e.g. 0.9"
                 />
               </Field>
@@ -419,14 +407,18 @@ export function LeadRequestedItemsPanel({
                 <input
                   className={fieldClass}
                   value={draft.finish}
-                  onChange={(event) => patchDraft({ finish: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ finish: event.target.value })
+                  }
                 />
               </Field>
               <Field label="Packing">
                 <input
                   className={fieldClass}
                   value={draft.packing}
-                  onChange={(event) => patchDraft({ packing: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ packing: event.target.value })
+                  }
                 />
               </Field>
               {showCrossSection ? (
@@ -459,7 +451,9 @@ export function LeadRequestedItemsPanel({
                 <input
                   className={fieldClass}
                   value={draft.width}
-                  onChange={(event) => patchDraft({ width: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ width: event.target.value })
+                  }
                 />
               </Field>
               <Field
@@ -472,14 +466,18 @@ export function LeadRequestedItemsPanel({
                 <input
                   className={fieldClass}
                   value={draft.length}
-                  onChange={(event) => patchDraft({ length: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ length: event.target.value })
+                  }
                 />
               </Field>
               <Field label="Diameter">
                 <input
                   className={fieldClass}
                   value={draft.diameter}
-                  onChange={(event) => patchDraft({ diameter: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ diameter: event.target.value })
+                  }
                 />
               </Field>
               {showOd ? (
@@ -487,7 +485,9 @@ export function LeadRequestedItemsPanel({
                   <input
                     className={fieldClass}
                     value={draft.outerDiameterMm}
-                    onChange={(event) => patchDraft({ outerDiameterMm: event.target.value })}
+                    onChange={(event) =>
+                      patchDraft({ outerDiameterMm: event.target.value })
+                    }
                   />
                 </Field>
               ) : null}
@@ -496,7 +496,9 @@ export function LeadRequestedItemsPanel({
                   <input
                     className={fieldClass}
                     value={draft.wireDiameterMm}
-                    onChange={(event) => patchDraft({ wireDiameterMm: event.target.value })}
+                    onChange={(event) =>
+                      patchDraft({ wireDiameterMm: event.target.value })
+                    }
                   />
                 </Field>
               ) : null}
@@ -505,7 +507,9 @@ export function LeadRequestedItemsPanel({
                   <input
                     className={fieldClass}
                     value={draft.sizeMm}
-                    onChange={(event) => patchDraft({ sizeMm: event.target.value })}
+                    onChange={(event) =>
+                      patchDraft({ sizeMm: event.target.value })
+                    }
                   />
                 </Field>
               ) : null}
@@ -520,7 +524,9 @@ export function LeadRequestedItemsPanel({
                   <input
                     className={fieldClass}
                     value={draft.breadth}
-                    onChange={(event) => patchDraft({ breadth: event.target.value })}
+                    onChange={(event) =>
+                      patchDraft({ breadth: event.target.value })
+                    }
                   />
                 </Field>
               ) : null}
@@ -529,7 +535,9 @@ export function LeadRequestedItemsPanel({
                   <input
                     className={fieldClass}
                     value={draft.cutLengthMm}
-                    onChange={(event) => patchDraft({ cutLengthMm: event.target.value })}
+                    onChange={(event) =>
+                      patchDraft({ cutLengthMm: event.target.value })
+                    }
                   />
                 </Field>
               ) : null}
@@ -540,7 +548,9 @@ export function LeadRequestedItemsPanel({
                   min="0.001"
                   step="any"
                   value={draft.quantity}
-                  onChange={(event) => patchDraft({ quantity: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ quantity: event.target.value })
+                  }
                 />
               </Field>
               <Field label="Unit">
@@ -559,11 +569,14 @@ export function LeadRequestedItemsPanel({
                   min="0.01"
                   step="any"
                   value={draft.offerRate}
-                  onChange={(event) => patchDraft({ offerRate: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ offerRate: event.target.value })
+                  }
                   placeholder="Required for quotation"
                 />
                 <span className="mt-1 block text-xs text-muted">
-                  Saved on this lead item and used when generating the final quotation.
+                  Saved on this lead item and used when generating the final
+                  quotation.
                 </span>
               </Field>
               <Field label="Est. weight (kg)">
@@ -572,7 +585,9 @@ export function LeadRequestedItemsPanel({
                   value={autoEstimatedWeight}
                   readOnly
                   placeholder={
-                    autoEstimatedWeight ? undefined : "Complete dimensions to calculate"
+                    autoEstimatedWeight
+                      ? undefined
+                      : "Complete dimensions to calculate"
                   }
                 />
                 {perPieceWeightLabel ? (
@@ -590,7 +605,9 @@ export function LeadRequestedItemsPanel({
                   className={fieldClass}
                   type="date"
                   value={draft.requiredDeliveryDate}
-                  onChange={(event) => patchDraft({ requiredDeliveryDate: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ requiredDeliveryDate: event.target.value })
+                  }
                 />
               </Field>
               <Field label="Promised delivery">
@@ -598,15 +615,18 @@ export function LeadRequestedItemsPanel({
                   className={fieldClass}
                   type="date"
                   value={draft.promisedDeliveryDate}
-                  onChange={(event) => patchDraft({ promisedDeliveryDate: event.target.value })}
+                  onChange={(event) =>
+                    patchDraft({ promisedDeliveryDate: event.target.value })
+                  }
                 />
               </Field>
             </div>
 
             {promisedLate ? (
               <p className="mt-4 rounded-lg border border-red-700 bg-red-600 p-3 text-sm text-white">
-                <span className="font-semibold">Notice:</span> Promised delivery (
-                {draft.promisedDeliveryDate}) is later than required ({draft.requiredDeliveryDate}).
+                <span className="font-semibold">Notice:</span> Promised delivery
+                ({formatShortInputDate(draft.promisedDeliveryDate)}) is later than required (
+                {formatShortInputDate(draft.requiredDeliveryDate)}).
               </p>
             ) : null}
 

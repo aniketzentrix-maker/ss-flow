@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+.lead-action-buttons {
+  counter-reset: lead-action;
+}
+
+.lead-action-buttons > button[aria-haspopup="dialog"] {
+  counter-increment: lead-action;
+}
+
+.lead-action-buttons > button[aria-haspopup="dialog"]::before {
+  content: counter(lead-action) ".";
+  margin-inline-end: 0.4em;
+  font-variant-numeric: tabular-nums;
+}
+
 :root {
   --font-ui: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono-ui: "IBM Plex Mono", ui-monospace, monospace;
