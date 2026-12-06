@@ -656,7 +656,9 @@ export default async function LeadDetailPage({
             items={lead.items.map((item) => ({
               id: item.id,
               productId: item.productId,
+              parentProductId: item.parentProductId,
               productName:
+                item.parentProduct?.name ??
                 item.product?.name ??
                 item.itemDescription ??
                 "Requested item",
