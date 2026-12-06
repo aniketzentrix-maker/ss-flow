@@ -180,7 +180,12 @@ export function CreatableSpecSelect({
   // Normalize all options to { value, label } and sort them
   const formattedOptions = useMemo(() => {
     const map = new Map<string, SpecOption>();
-    const allOptions = [...fetchedOptions, ...rawOptions, ...createdOptions];
+    // Grade/Finish on a selected product: only catalog associations (not old variant free-text).
+    const catalogMasterField = fieldName === "grade" || fieldName === "finish";
+    const catalogOnly = catalogMasterField && Boolean(productId);
+    const allOptions = catalogOnly
+      ? [...fetchedOptions, ...createdOptions]
+      : [...fetchedOptions, ...rawOptions, ...createdOptions];
     for (const opt of allOptions) {
       if (opt == null) continue;
       const rawVal = typeof opt === "object" && opt !== null && "value" in opt ? (opt as SpecOption).value : opt;
@@ -199,7 +204,7 @@ export function CreatableSpecSelect({
       }
     }
 
-    // Keep legacy/saved free-text value visible even if not in original options
+    // Keep currently selected value visible (e.g. draft/edit), but do not inject other variant leftovers.
     const strVal = typeof value === "string" ? value : String(value ?? "");
     if (strVal && strVal.trim()) {
       const trimmedVal = strVal.trim();
@@ -213,7 +218,7 @@ export function CreatableSpecSelect({
     }
 
     return Array.from(map.values()).sort((a, b) => compareSpecOptions(a.value, b.value, fieldName));
-  }, [fetchedOptions, rawOptions, createdOptions, value, unit, isNumeric, fieldName]);
+  }, [fetchedOptions, rawOptions, createdOptions, value, unit, isNumeric, fieldName, productId]);
 
   // Filter options based on search query
   const filteredOptions = useMemo(() => {
