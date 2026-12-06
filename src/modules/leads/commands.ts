@@ -25,7 +25,6 @@ import {
 } from "@/modules/leads/status";
 import { markQuotationAccepted } from "@/modules/leads/quotations/commands";
 import { quotationCanAcceptOnConvert } from "@/modules/leads/quotations/status";
-import { resolveSalesMaterialId } from "@/modules/leads/resolve-sales-product";
 import { formatLostReasonLegacyColumn } from "@/modules/leads/lost-reason";
 import {
   addCalendarDays,
@@ -328,15 +327,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       if (!line.itemDescription?.trim() && parent?.name) {
         line.itemDescription = parent.name;
       }
-      // Keep a sales MaterialMaster link from the selected parent product when possible,
-      // so convert → sales order does not show "product pending".
-      const linkedMaterialId = await resolveSalesMaterialId(tx, {
-        plantId,
-        productId: line.productId ?? null,
-        parentProductId,
-        specifications: formSpecs,
-      });
-      line.productId = linkedMaterialId ?? undefined;
+      line.productId = undefined;
       line.productVariantId = undefined;
       // Keep lead-entered rates so quotation can use them even without a catalog variant yet.
     }
@@ -1072,30 +1063,17 @@ export async function convertLeadToSalesOrder(
           ]),
       );
 
-      const specificationsByItem = new Map(
-        lead.items.map((item) => {
-          const specifications =
-            item.specifications && typeof item.specifications === "object" && !Array.isArray(item.specifications)
-              ? (item.specifications as Record<string, unknown>)
-              : {};
-          return [item.id, specifications] as const;
-        }),
-      );
-
-      const resolvedByLeadItem = new Map<string, string>();
-      for (const item of lead.items) {
-        const selection = input.lines.find((line) => line.leadItemId === item.id);
-        const quoted = quotationItemsByLeadItem.get(item.id);
-        const productId = await resolveSalesMaterialId(tx, {
-          plantId,
-          productId: selection?.productId ?? quoted?.productId ?? item.productId,
-          parentProductId: item.parentProductId,
-          specifications: specificationsByItem.get(item.id),
-        });
-        if (productId) resolvedByLeadItem.set(item.id, productId);
-      }
-
-      const resolvedProductIds = [...new Set(resolvedByLeadItem.values())];
+      const resolvedProductIds = [
+        ...new Set(
+          lead.items
+            .map((item) => {
+              const selection = input.lines.find((line) => line.leadItemId === item.id);
+              const quoted = quotationItemsByLeadItem.get(item.id);
+              return selection?.productId ?? quoted?.productId ?? item.productId ?? null;
+            })
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
       const products = resolvedProductIds.length
         ? await tx.materialMaster.findMany({
             where: {
@@ -1118,23 +1096,13 @@ export async function convertLeadToSalesOrder(
       for (const item of lead.items) {
         const selection = input.lines.find((line) => line.leadItemId === item.id);
         const quoted = quotationItemsByLeadItem.get(item.id);
-        const productId = resolvedByLeadItem.get(item.id);
-        if (!productId) {
-          throw new AppError(
-            400,
-            "VALIDATION",
-            `Select a sales product for ${item.itemDescription || item.parentProductId || "each requested item"}.`,
-          );
-        }
+        const productId = selection?.productId ?? quoted?.productId ?? item.productId;
+        if (!productId) throw new AppError(400, "VALIDATION", `Select a sales product for ${item.itemDescription || "each requested item"}.`);
         const product = productById.get(productId);
         if (!product) throw new AppError(400, "VALIDATION", "Select an active sales product for every requested item.");
-        const specifications = specificationsByItem.get(item.id) ?? {};
-        if (!item.productId || item.productId !== productId) {
-          await tx.leadItem.update({
-            where: { id: item.id },
-            data: { productId },
-          });
-        }
+        const specifications = item.specifications && typeof item.specifications === "object" && !Array.isArray(item.specifications)
+          ? item.specifications as Record<string, unknown>
+          : {};
         const inStock = selection?.inStock ?? item.inStock ?? null;
         const leadTimeDays = selection?.estimatedLeadTimeDays ?? item.estimatedLeadTimeDays ?? null;
         if (inStock != null || leadTimeDays != null) {

@@ -43,7 +43,6 @@ import {
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
 import { calculateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
-import { resolveSalesMaterialId } from "@/modules/leads/resolve-sales-product";
 
 type Tx = Prisma.TransactionClient;
 
@@ -268,27 +267,6 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
     if (line.leadItemId) {
       const leadItem = leadItemById.get(line.leadItemId);
       if (!productId) productId = leadItem?.productId ?? null;
-      if (!productId && leadItem?.parentProductId) {
-        const specs =
-          leadItem.specifications &&
-          typeof leadItem.specifications === "object" &&
-          !Array.isArray(leadItem.specifications)
-            ? (leadItem.specifications as Record<string, unknown>)
-            : {};
-        productId = await resolveSalesMaterialId(tx, {
-          plantId,
-          productId: null,
-          parentProductId: leadItem.parentProductId,
-          specifications: specs,
-        });
-        if (productId && !leadItem.productId) {
-          await tx.leadItem.update({
-            where: { id: leadItem.id },
-            data: { productId },
-          });
-          leadItem.productId = productId;
-        }
-      }
       if (leadItem) {
         const lineSource = {
           itemDescription: leadItem.itemDescription,

@@ -16,7 +16,6 @@ import {
   type LeadStatus,
 } from "@/modules/leads/status";
 import { lostReasonOptions } from "@/modules/leads/lost-reason";
-import { pickSalesProductIdFromCatalog } from "@/modules/leads/resolve-sales-product";
 
 const VERIFY_CHECKS = [
   {
@@ -53,27 +52,8 @@ export function LeadDetailActions({
   canConvert: boolean;
   canManage: boolean;
   customer: { name: string; contact: string; phone: string; email: string | null; address: string | null; linked: string | null };
-  items: {
-    id: string;
-    productId: string | null;
-    parentProductId?: string | null;
-    productName: string;
-    quantity: string;
-    uom: string;
-    targetPrice: string;
-    configuredPrice: string;
-    specifications: Record<string, unknown>;
-  }[];
-  products: {
-    id: string;
-    name: string;
-    uom: string;
-    categoryId: string;
-    parentName?: string;
-    parentProductId?: string;
-    specs?: Record<string, unknown>;
-    minOrderQty?: string | null;
-  }[];
+  items: { id: string; productId: string | null; productName: string; quantity: string; uom: string; targetPrice: string; configuredPrice: string; specifications: Record<string, unknown> }[];
+  products: { id: string; name: string; uom: string; categoryId: string; minOrderQty?: string | null }[];
   promisedDate?: string;
   requiredDeliveryDate?: string;
   promisedDeliveryDate?: string;
@@ -116,11 +96,8 @@ export function LeadDetailActions({
   const [productSelections, setProductSelections] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       items
-        .map((item) => {
-          const productId = pickSalesProductIdFromCatalog(item, products);
-          return productId ? ([item.id, productId] as const) : null;
-        })
-        .filter((row): row is readonly [string, string] => Boolean(row)),
+        .filter((item) => item.productId && products.some((product) => product.id === item.productId))
+        .map((item) => [item.id, item.productId!]),
     ),
   );
   const [prices, setPrices] = useState<Record<string, string>>(() =>
@@ -190,15 +167,10 @@ export function LeadDetailActions({
         if (line.leadItemId && line.rate) nextPrices[line.leadItemId] = line.rate;
         if (line.leadItemId && line.productId) nextProducts[line.leadItemId] = line.productId;
       }
-      for (const item of items) {
-        if (nextProducts[item.id]) continue;
-        const resolved = pickSalesProductIdFromCatalog(item, products);
-        if (resolved) nextProducts[item.id] = resolved;
-      }
       setPrices((current) => ({ ...current, ...nextPrices }));
       setProductSelections((current) => ({ ...current, ...nextProducts }));
     })();
-  }, [acceptedQuotationId, items, products]);
+  }, [acceptedQuotationId]);
 
   return (
     <>
@@ -629,8 +601,9 @@ export function LeadDetailActions({
               {items.map((item) => {
                 const productId =
                   productSelections[item.id] ??
-                  pickSalesProductIdFromCatalog(item, products) ??
-                  "";
+                  (item.productId && products.some((p) => p.id === item.productId)
+                    ? item.productId
+                    : "");
                 const product = productId ? products.find((p) => p.id === productId) : undefined;
                 const qty = Number(item.quantity) || 0;
                 const available = productId ? (stockByProduct[productId] ?? 0) : 0;
