@@ -499,7 +499,7 @@ export async function createLeadManual(
 ) {
   allow(session, "lead.manage");
   const plantId = primaryPlant(session);
-  // Hash outside the command transaction — argon2 must not hold a DB connection open.
+  // Hash outside the command transaction — bcrypt must not hold a DB connection open.
   const needsPortalUser = !input.customerId && Boolean(input.email?.trim());
   const portalPasswordHash = needsPortalUser
     ? await hashPassword(randomPortalPassword())

@@ -66,7 +66,7 @@ export async function resolveOrCreateCustomerForLead(
     email?: string | null;
     customerType?: CustomerType | string | null;
     defaultAdvanceAmount?: string | number | null;
-    /** Prefetch argon2 outside the DB transaction when creating a portal user. */
+    /** Prefetch bcrypt outside the DB transaction when creating a portal user. */
     portalPasswordHash?: string;
   },
   auditUserId: string,

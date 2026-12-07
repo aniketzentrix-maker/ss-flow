@@ -5,15 +5,18 @@ import {
   findLoginAccountByEmail,
   findLoginAccountByEmployeeCode,
 } from "@/lib/auth/login-account";
-import { verifyPassword } from "@/lib/auth/password";
+import {
+  assertLoginNotLocked,
+  clearLoginFailures,
+  recordLoginFailure,
+} from "@/lib/auth/login-lockout";
+import { hashPassword, passwordNeedsRehash, verifyPassword } from "@/lib/auth/password";
 import { cookieName } from "@/lib/auth/session";
 import { withDbRetry } from "@/lib/db/retry";
 import { permissionsForSession } from "@/lib/rbac/authz";
 import { AppError } from "@/lib/errors";
 import { hashSecret, newSecret, uuidv7 } from "@/lib/ids";
 import { loginSchema } from "@/lib/schemas";
-
-const attempts = new Map<string, { count: number; at: number }>();
 
 function logLoginPerf(parts: Record<string, number>) {
   if (process.env.NODE_ENV !== "development" && process.env.LOGIN_PERF !== "1") return;
@@ -28,13 +31,9 @@ export async function POST(request: Request) {
   const timing: Record<string, number> = {};
   try {
     assertSameOrigin(request);
-    const ip = request.headers.get("x-forwarded-for") ?? "local";
-    const current = attempts.get(ip);
-    if (current && Date.now() - current.at < 60_000 && current.count > 8) {
-      throw new AppError(429, "RATE_LIMIT", "Too many sign-in attempts.");
-    }
     const body = await readJson(request, loginSchema);
     const loginId = body.email.trim();
+    assertLoginNotLocked(loginId);
 
     let mark = performance.now();
     let account = await findLoginAccountByEmail(loginId.toLowerCase());
@@ -53,16 +52,16 @@ export async function POST(request: Request) {
     timing.passwordVerify = performance.now() - mark;
 
     if (!account || account.disabledAt || !passwordOk) {
-      attempts.set(ip, { count: (current?.count ?? 0) + 1, at: Date.now() });
       timing.total = performance.now() - totalStart;
       logLoginPerf(timing);
+      recordLoginFailure(loginId);
       throw new AppError(
         401,
         "INVALID_LOGIN",
         "Employee ID or password is incorrect.",
       );
     }
-    attempts.delete(ip);
+    clearLoginFailures(loginId);
 
     const roles = new Set(account.roles);
     // Customer portal is temporarily disabled — staff (employee-linked) accounts still work.
@@ -72,6 +71,17 @@ export async function POST(request: Request) {
         "FORBIDDEN",
         "Customer portal login is temporarily disabled.",
       );
+    }
+
+    // Upgrade legacy argon2 (or other non-bcrypt) hashes to bcrypt after a successful login.
+    if (passwordNeedsRehash(account.passwordHash)) {
+      const nextHash = await hashPassword(body.password);
+      void withDbRetry(() =>
+        prisma.user.update({
+          where: { id: account.id },
+          data: { passwordHash: nextHash },
+        }),
+      ).catch(() => undefined);
     }
 
     const token = newSecret();
