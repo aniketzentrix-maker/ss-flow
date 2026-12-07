@@ -249,9 +249,8 @@ type LineAmountResult =
   | { amount?: undefined; basis?: undefined; missing: string };
 
 /**
- * Line amount from catalog unit rate + demand qty/UOM.
- * ₹/kg with kg demand → qty × rate; ₹/piece with pieces → qty × rate;
- * demand in pieces with ₹/kg rate → est. weight × rate (or explain what's missing).
+ * Line taxable amount: estimated weight × offer rate when weight is known;
+ * otherwise qty converted into the rate UOM × rate.
  */
 function leadLineAmount(
   unitPrice: string,
@@ -262,6 +261,10 @@ function leadLineAmount(
 ): LineAmountResult | null {
   const rate = Number(unitPrice);
   if (!Number.isFinite(rate) || rate <= 0) return null;
+  const weight = Number(estimatedWeightKg);
+  if (Number.isFinite(weight) && weight > 0) {
+    return { amount: weight * rate, basis: "weight" };
+  }
   const rateQuantity = quantityInRateUom(
     quantity,
     demandUom,
@@ -271,13 +274,10 @@ function leadLineAmount(
   if (rateQuantity == null) {
     return {
       missing:
-        "The quantity cannot be converted to the price unit. Complete dimensions or select a compatible unit.",
+        "Estimated weight is required for final amount (weight × rate + GST). Complete dimensions or enter weight.",
     };
   }
-  const basis = rateUom.trim().toUpperCase() === "KG" && demandUom.trim().toUpperCase() === "PCS"
-    ? "weight"
-    : "quantity";
-  return { amount: rateQuantity * rate, basis };
+  return { amount: rateQuantity * rate, basis: "quantity" };
 }
 
 function LeadField({
@@ -1747,7 +1747,7 @@ function LeadItemFields({
                   ) : null}
                 </div>
               </LeadField>
-              <LeadField label="Line amount" detail="excl. GST">
+              <LeadField label="Line amount" detail="est. weight × rate, excl. GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
                   readOnly
@@ -1762,6 +1762,10 @@ function LeadItemFields({
                 />
                 {lineTotal?.missing ? (
                   <p className="mt-1 text-[11px] font-medium text-warning">{lineTotal.missing}</p>
+                ) : lineTotal?.basis === "weight" && autoEstimatedWeight ? (
+                  <p className="mt-1 text-[11px] text-muted">
+                    {autoEstimatedWeight} kg × {formatInr(Number(unitPrice) || 0)}
+                  </p>
                 ) : null}
               </LeadField>
               <LeadField label="GST">
@@ -1772,7 +1776,7 @@ function LeadItemFields({
                   value={selectedParent ? `${gstPercent}%` : "—"}
                 />
               </LeadField>
-              <LeadField label="Final amount" detail="incl. GST">
+              <LeadField label="Final amount" detail="weight × rate + GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90 font-semibold`}
                   readOnly

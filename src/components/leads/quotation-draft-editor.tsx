@@ -6,6 +6,7 @@ import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { toast } from "@/components/toast";
 import {
+  computeFinalAmountInclusiveOfGst,
   computeLineAmountForUom,
   computeQuotationTotals,
   lineDiscountPct,
@@ -384,13 +385,18 @@ export function QuotationDraftEditor({
             quantity: line.qty,
             specs: line.weightSpecs,
           });
-          const lineTotal = computeLineAmountForUom({
+          const estimatedWeightKg =
+            weight.status === "calculated" ? weight.totalWeightKg : null;
+          const taxableAmount = computeLineAmountForUom({
             qty: line.qty,
             rate: line.offerRate || "0",
             quantityUom: line.uom,
             pricingBasis: line.pricingBasis,
-            totalWeightKg: weight.status === "calculated" ? weight.totalWeightKg : null,
-          }) ?? "—";
+            totalWeightKg: estimatedWeightKg,
+          });
+          const finalAmount = taxableAmount
+            ? computeFinalAmountInclusiveOfGst(taxableAmount, line.gstPercent)
+            : null;
           // Rate unit follows pricing basis (₹/kg vs ₹/pcs), not demand qty UOM.
           const rateUnit = formatRateLabel({
             pricingBasis: line.pricingBasis,
@@ -410,10 +416,26 @@ export function QuotationDraftEditor({
                 <div>
                   <p className="font-medium text-sm">{line.title}</p>
                   {line.subtitle ? <p className="text-xs text-muted">{line.subtitle}</p> : null}
+                  {estimatedWeightKg ? (
+                    <p className="mt-0.5 text-xs text-muted">
+                      Est. weight {estimatedWeightKg} kg × offer rate
+                      {taxableAmount ? ` = ₹${taxableAmount} + GST` : ""}
+                    </p>
+                  ) : null}
                 </div>
-                <p className="text-sm tabular-nums">
-                  Line total <span className="font-semibold">₹{lineTotal}</span>
-                </p>
+                <div className="text-right text-sm tabular-nums">
+                  <p>
+                    Final amount{" "}
+                    <span className="font-semibold">
+                      {finalAmount != null ? `₹${finalAmount}` : "—"}
+                    </span>
+                  </p>
+                  {taxableAmount && finalAmount ? (
+                    <p className="text-xs text-muted">
+                      Taxable ₹{taxableAmount} + GST {line.gstPercent}%
+                    </p>
+                  ) : null}
+                </div>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 <Field label="Quantity">

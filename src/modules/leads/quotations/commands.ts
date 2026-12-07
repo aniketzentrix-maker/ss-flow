@@ -329,13 +329,19 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
           ),
         })
       : null;
+    const storedWeight = relatedLeadItem?.estimatedWeight?.toString() ?? null;
+    const totalWeightKg =
+      weightCalculation?.status === "calculated"
+        ? weightCalculation.totalWeightKg
+        : storedWeight && Number(storedWeight) > 0
+          ? storedWeight
+          : null;
     const amount = computeLineAmountForUom({
       qty: line.qty,
       rate: line.rate,
       quantityUom,
       pricingBasis: line.pricingBasis,
-      totalWeightKg:
-        weightCalculation?.status === "calculated" ? weightCalculation.totalWeightKg : null,
+      totalWeightKg,
     });
     if (amount == null) {
       throw new AppError(400, "VALIDATION", "Cannot calculate this line amount from the selected quantity and price units.");

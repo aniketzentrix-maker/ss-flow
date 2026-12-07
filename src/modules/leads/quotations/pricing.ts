@@ -42,6 +42,34 @@ export function computeLineAmount(qty: string, rate: string) {
   return (q * r).toFixed(2);
 }
 
+/** Taxable line amount: estimated weight (kg) × offer rate. */
+export function computeTaxableFromWeight(totalWeightKg: string | null | undefined, rate: string) {
+  const weight = Number(totalWeightKg);
+  const offerRate = Number(rate);
+  if (!Number.isFinite(weight) || weight <= 0 || !Number.isFinite(offerRate) || offerRate < 0) {
+    return null;
+  }
+  return (weight * offerRate).toFixed(2);
+}
+
+/** Final line amount: taxable + GST. */
+export function computeFinalAmountInclusiveOfGst(
+  taxableAmount: string | null | undefined,
+  gstPercent: string | number | null | undefined,
+) {
+  const base = Number(taxableAmount);
+  if (!Number.isFinite(base)) return null;
+  const pct = Number(gstPercent ?? 0);
+  if (!Number.isFinite(pct) || pct <= 0) return base.toFixed(2);
+  return (base * (1 + pct / 100)).toFixed(2);
+}
+
+/**
+ * Line taxable amount.
+ * Preferred formula for every product: estimated weight × offer rate.
+ * Falls back to qty/UOM conversion when weight is unavailable
+ * (e.g. PER_PIECE with no weight estimate).
+ */
 export function computeLineAmountForUom(input: {
   qty: string;
   rate: string;
@@ -49,6 +77,12 @@ export function computeLineAmountForUom(input: {
   pricingBasis?: string | null;
   totalWeightKg?: string | null;
 }) {
+  const rate = Number(input.rate);
+  if (!Number.isFinite(rate) || rate < 0) return null;
+
+  const fromWeight = computeTaxableFromWeight(input.totalWeightKg, input.rate);
+  if (fromWeight != null) return fromWeight;
+
   const rateUom =
     input.pricingBasis?.toUpperCase() === "PER_KG"
       ? "KG"
@@ -61,8 +95,7 @@ export function computeLineAmountForUom(input: {
     rateUom,
     input.totalWeightKg,
   );
-  const rate = Number(input.rate);
-  if (rateQuantity == null || !Number.isFinite(rate)) return null;
+  if (rateQuantity == null) return null;
   return (rateQuantity * rate).toFixed(2);
 }
 

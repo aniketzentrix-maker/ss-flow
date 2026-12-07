@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  computeFinalAmountInclusiveOfGst,
   computeLineAmount,
   computeLineAmountForUom,
   computeQuotationTotals,
+  computeTaxableFromWeight,
   lineDiscountPct,
   quotationNeedsDiscountApproval,
   quotationNeedsPricingApproval,
@@ -32,11 +34,8 @@ describe("quotation pricing", () => {
     assert.equal(computeLineAmount("10", "25.5"), "255.00");
   });
 
-  it("uses the quantity UOM and price basis when calculating line amount", () => {
-    assert.equal(
-      computeLineAmountForUom({ qty: "1", rate: "22", quantityUom: "MT", pricingBasis: "PER_KG" }),
-      "22000.00",
-    );
+  it("prefers estimated weight × offer rate for line amount", () => {
+    assert.equal(computeTaxableFromWeight("3.925", "22"), "86.35");
     assert.equal(
       computeLineAmountForUom({
         qty: "1000",
@@ -46,6 +45,25 @@ describe("quotation pricing", () => {
         totalWeightKg: "3.925",
       }),
       "86.35",
+    );
+    // Even when qty is already in kg, estimated weight wins when provided.
+    assert.equal(
+      computeLineAmountForUom({
+        qty: "1000",
+        rate: "22",
+        quantityUom: "KG",
+        pricingBasis: "PER_KG",
+        totalWeightKg: "950",
+      }),
+      "20900.00",
+    );
+    assert.equal(computeFinalAmountInclusiveOfGst("1000", "18"), "1180.00");
+  });
+
+  it("falls back to quantity UOM conversion when weight is missing", () => {
+    assert.equal(
+      computeLineAmountForUom({ qty: "1", rate: "22", quantityUom: "MT", pricingBasis: "PER_KG" }),
+      "22000.00",
     );
     assert.equal(
       computeLineAmountForUom({ qty: "1000", rate: "22", quantityUom: "KG", pricingBasis: "PER_KG" }),

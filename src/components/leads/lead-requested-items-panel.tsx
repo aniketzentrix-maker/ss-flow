@@ -37,7 +37,10 @@ export type LeadRequestedItemDraft = {
   uom: string;
   offerRate: string;
   gstPercent: string;
-  amountInclGst: string;
+  /** Qty × offer rate + GST. */
+  amountInclGstPcs: string;
+  /** Estimated weight × offer rate + GST. */
+  amountInclGstKg: string;
   requiredDeliveryDate: string;
   promisedDeliveryDate: string;
   weight: string;
@@ -317,7 +320,8 @@ export function LeadRequestedItemsPanel({
               ["Estimated weight (kg)", row.weight],
               ["Offer rate", row.offerRate ? "₹" + row.offerRate : ""],
               ["GST", row.gstPercent],
-              ["Amount incl. GST", row.amountInclGst],
+              ["Amount incl. GST (pcs)", row.amountInclGstPcs],
+              ["Amount incl. GST (kg)", row.amountInclGstKg],
               ["Required delivery", row.requiredDeliveryLabel],
               ["Promised delivery", row.promisedDeliveryLabel],
             ]}

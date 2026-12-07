@@ -24,7 +24,10 @@ import {
 } from "@/lib/domain/product-spec-fields";
 import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import { formatDate, labelFor, when } from "@/lib/format";
-import { computeLineAmountForUom } from "@/modules/leads/quotations/pricing";
+import {
+  computeFinalAmountInclusiveOfGst,
+  computeTaxableFromWeight,
+} from "@/modules/leads/quotations/pricing";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
 import { LeadQuotationsPanel } from "@/components/leads/lead-quotations-panel";
@@ -422,29 +425,26 @@ export default async function LeadDetailPage({
     };
   });
   const formatPrice = (value: string) => (value ? `₹${value}` : "—");
-  const formatAmountInclGst = (
-    qty: string,
+  /** Qty × offer rate + GST (piece / demand quantity basis). */
+  const formatAmountInclGstPcs = (qty: string, rate: string, gstPercent: string) => {
+    if (!rate.trim()) return "—";
+    const q = Number(qty);
+    const r = Number(rate);
+    if (!Number.isFinite(q) || q <= 0 || !Number.isFinite(r) || r < 0) return "—";
+    const final = computeFinalAmountInclusiveOfGst((q * r).toFixed(2), gstPercent);
+    return final ? formatPrice(final) : "—";
+  };
+  /** Estimated weight × offer rate + GST. */
+  const formatAmountInclGstKg = (
+    totalWeightKg: string | undefined,
     rate: string,
     gstPercent: string,
-    uom: string,
-    pricingBasis?: string | null,
-    totalWeightKg?: string,
   ) => {
     if (!rate.trim()) return "—";
-    const amount = computeLineAmountForUom({
-      qty,
-      rate,
-      quantityUom: uom,
-      pricingBasis,
-      totalWeightKg,
-    });
-    if (amount == null) return "—";
-    const taxable = Number(amount);
-    const pct = Number(gstPercent);
-    if (!Number.isFinite(taxable)) return "—";
-    if (!Number.isFinite(pct) || pct <= 0)
-      return formatPrice(taxable.toFixed(2));
-    return formatPrice((taxable * (1 + pct / 100)).toFixed(2));
+    const taxable = computeTaxableFromWeight(totalWeightKg, rate);
+    if (taxable == null) return "—";
+    const final = computeFinalAmountInclusiveOfGst(taxable, gstPercent);
+    return final ? formatPrice(final) : "—";
   };
   const canEditRequestedItems =
     session.permissions.has("lead.manage") &&
@@ -532,13 +532,15 @@ export default async function LeadDetailPage({
       uom: row.uom,
       offerRate: row.priceOffered,
       gstPercent: `${row.gstPercent}%`,
-      amountInclGst: formatAmountInclGst(
+      amountInclGstPcs: formatAmountInclGstPcs(
         row.quantity,
         row.priceOffered,
         row.gstPercent,
-        row.uom,
-        row.pricingBasis,
-        row.weight === "—" ? undefined : row.weight,
+      ),
+      amountInclGstKg: formatAmountInclGstKg(
+        liveWeight || (row.weight === "—" ? undefined : row.weight),
+        row.priceOffered,
+        row.gstPercent,
       ),
       requiredDeliveryDate: item.requiredDeliveryDate
         ? item.requiredDeliveryDate.toISOString().slice(0, 10)
