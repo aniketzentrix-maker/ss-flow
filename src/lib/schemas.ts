@@ -834,7 +834,7 @@ export const leadCreateSchema = z.object({
   contactDesignation: z.string().max(120).optional(),
   customerName: z.string().min(2).max(120),
   email: optionalEmail,
-  phone: mobileNumber,
+  phone: optionalMobileNumber,
   address: z.string().max(500).optional(),
   companyName: z.string().max(120).optional(),
   customerId: optionalUuid,

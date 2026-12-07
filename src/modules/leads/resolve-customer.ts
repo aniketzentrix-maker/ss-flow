@@ -56,7 +56,7 @@ export async function resolveOrCreateCustomerForLead(
   input: {
     customerId?: string;
     name: string;
-    phone: string;
+    phone?: string | null;
     email?: string | null;
     /** Prefetch argon2 outside the DB transaction when creating a portal user. */
     portalPasswordHash?: string;
@@ -71,7 +71,7 @@ export async function resolveOrCreateCustomerForLead(
 
   const email = input.email?.trim().toLowerCase() || "";
   const displayName = input.name.trim();
-  const phone = input.phone.trim();
+  const phone = input.phone?.trim() || "";
 
   if (email) {
     const existingUser = await tx.user.findFirst({

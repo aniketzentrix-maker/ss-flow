@@ -437,7 +437,7 @@ export async function createLeadManual(
     address?: string;
     customerName: string;
     email?: string;
-    phone: string;
+    phone?: string;
     companyName?: string;
     customerId?: string;
     source: LeadSource;
@@ -512,13 +512,14 @@ export async function createLeadManual(
 
       // Same customer may have many leads / sales orders — no duplicate soft-block on create.
       const customerName = input.contactPerson?.trim() || input.customerName.trim();
+      const phone = input.phone?.trim() || "";
       const customerId = await resolveOrCreateCustomerForLead(
         tx,
         plantId,
         {
           customerId: input.customerId,
           name: input.companyName?.trim() || customerName,
-          phone: input.phone,
+          phone,
           email: input.email,
           portalPasswordHash,
         },
@@ -543,7 +544,7 @@ export async function createLeadManual(
         customerName,
         email: input.email?.trim() || null,
         ...leadIdentityPatch({
-          phone: input.phone,
+          phone,
           email: input.email,
           gstin: input.gstin,
         }),

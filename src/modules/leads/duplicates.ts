@@ -182,14 +182,15 @@ export async function findOpenLeadForPublicMerge(
 }
 
 export function leadIdentityPatch(input: {
-  phone: string;
+  phone?: string | null;
   email?: string | null;
   gstin?: string | null;
   companyName?: string | null;
 }) {
+  const phone = input.phone?.trim() || "";
   return {
-    phone: input.phone.trim(),
-    phoneNormalized: normalizePhone(input.phone) || null,
+    phone,
+    phoneNormalized: normalizePhone(phone) || null,
     ...(input.email?.trim() ? { email: input.email.trim() } : {}),
     ...(normalizeGstin(input.gstin) ? { gstin: normalizeGstin(input.gstin) } : {}),
   };

@@ -2279,8 +2279,8 @@ export function LeadCreateForm({
           contactPerson: values.contactPerson,
           contactDesignation: values.contactDesignation || undefined,
           customerName: values.contactPerson,
-          phone: values.phone,
-          email: values.email || undefined,
+          phone: values.phone?.trim() || undefined,
+          email: values.email?.trim() || undefined,
           address: values.address || undefined,
           companyName: values.companyName || undefined,
           gstin: gstinRaw || undefined,
@@ -2499,7 +2499,7 @@ export function LeadCreateForm({
               {...form.register("gstin")}
             />
           </LeadField>
-          <LeadField label="Mobile" required>
+          <LeadField label="Mobile">
             <input
               className={fieldClass}
               type="tel"
@@ -2510,10 +2510,12 @@ export function LeadCreateForm({
                 const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
                 event.currentTarget.value = digits && !/^[6-9]/.test(digits) ? "" : digits;
               }}
-              placeholder="10-digit number"
-              required
+              placeholder="10-digit number (optional)"
               {...form.register("phone", {
-                validate: (value) => !value || /^[6-9]\d{9}$/.test(value) || "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
+                validate: (value) =>
+                  !value ||
+                  /^[6-9]\d{9}$/.test(value) ||
+                  "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
               })}
             />
           </LeadField>
@@ -2523,9 +2525,12 @@ export function LeadCreateForm({
               type="email"
               inputMode="email"
               pattern="[^\\s@]+@[^\\s@]+"
-              placeholder="name@company.com"
+              placeholder="name@company.com (optional)"
               {...form.register("email", {
-                validate: (value) => !value || /^[^\s@]+@[^\s@]+$/.test(value) || "Enter a valid email address containing @.",
+                validate: (value) =>
+                  !value ||
+                  /^[^\s@]+@[^\s@]+$/.test(value) ||
+                  "Enter a valid email address containing @.",
               })}
             />
           </LeadField>
