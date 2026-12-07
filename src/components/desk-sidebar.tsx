@@ -134,6 +134,7 @@ export function DeskSidebar({
         <Link
           key={href}
           href={href}
+          prefetch={false}
           aria-current={active ? "page" : undefined}
           onClick={() => {
             onNavigate?.();
@@ -153,6 +154,7 @@ export function DeskSidebar({
       <Link
         key={href}
         href={href}
+        prefetch={false}
         aria-current={active ? "page" : undefined}
         onClick={() => {
           onNavigate?.();

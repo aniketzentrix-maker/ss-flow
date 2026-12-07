@@ -577,6 +577,15 @@ export async function listEmployees(plantIds: string[]) {
   });
 }
 
+/** Assignee picker for lead create/edit — id + name only (avoids multi-second nested employee graph). */
+export async function listLeadFormEmployees(plantIds: string[]) {
+  return prisma.employee.findMany({
+    where: { plantId: { in: plantIds }, ...notDeleted, active: true },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+}
+
 /** All non-deleted employees (any plant) — for Reporting to / hierarchy pickers. */
 export async function listAllEmployeesForReporting() {
   return prisma.employee.findMany({

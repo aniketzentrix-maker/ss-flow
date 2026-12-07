@@ -5,7 +5,7 @@ import type { LeadRequestedItemDraft } from "@/components/leads/lead-requested-i
 import { requirePage } from "@/lib/access";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
-import { listEmployees, listLeadFormCustomers } from "@/lib/queries";
+import { listLeadFormCustomers, listLeadFormEmployees } from "@/lib/queries";
 import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import { normalizeLeadOrderType } from "@/modules/leads/order-type";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
@@ -61,7 +61,7 @@ export default async function EditLeadPage({
 
   const [customers, employees] = await Promise.all([
     listLeadFormCustomers(session.plantIds),
-    listEmployees(session.plantIds),
+    listLeadFormEmployees(session.plantIds),
   ]);
 
   const items: LeadRequestedItemDraft[] = lead.items.map((item) => {
@@ -172,10 +172,7 @@ export default async function EditLeadPage({
         canEditCustomer={canEditCustomer}
         canEditItems={canEditItems}
         customers={customers}
-        employees={employees.map((employee) => ({
-          id: employee.id,
-          name: employee.name,
-        }))}
+        employees={employees}
         defaultValues={{
           contactPerson: lead.contactPerson || lead.customerName || "",
           contactDesignation: lead.contactDesignation || "",

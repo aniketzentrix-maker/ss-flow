@@ -64,6 +64,7 @@ export function LeadDraftRecoveryBanner({
             <div className="flex items-center gap-2">
               <Link
                 href={`/leads/new?draftId=${encodeURIComponent(draft.id)}`}
+                prefetch={false}
                 className="btn-primary inline-flex h-9 items-center rounded-[10px] px-3 text-sm font-semibold text-white"
               >
                 Resume draft
