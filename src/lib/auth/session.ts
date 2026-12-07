@@ -19,50 +19,116 @@ export type SessionUser = {
   roles: Set<string>;
 };
 
+type SessionRow = {
+  id: string;
+  expiresAt: Date;
+  lastSeenAt: Date;
+  userId: string;
+  email: string;
+  name: string;
+  disabledAt: Date | null;
+  deletedAt: Date | null;
+  employeeId: string | null;
+  roles: unknown;
+  userPermissionCodes: unknown;
+  rolePermissionCodes: unknown;
+  plantRows: unknown;
+};
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+type PlantRow = { plantId: string; code: string };
+
+function asPlantRows(value: unknown): PlantRow[] {
+  if (!Array.isArray(value)) return [];
+  const rows: PlantRow[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const plantId = (item as { plantId?: unknown }).plantId;
+    const code = (item as { code?: unknown }).code;
+    if (typeof plantId === "string" && typeof code === "string") {
+      rows.push({ plantId, code });
+    }
+  }
+  return rows;
+}
+
 /**
  * Request-scoped session load. Layout + page share one DB round-trip per RSC render.
  * Do not use for cross-request caching — permissions stay per-request.
+ *
+ * Uses a single SQL statement: Prisma nested selects otherwise fire ~8 sequential
+ * Neon round-trips (~500–700ms each).
  */
 export const getSession = cache(async (): Promise<SessionUser | null> => {
   const started = performance.now();
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;
-  const session = await withDbRetry(() =>
-    prisma.session.findUnique({
-      where: { tokenHash: hashSecret(token) },
-      select: {
-        id: true,
-        expiresAt: true,
-        lastSeenAt: true,
-        user: {
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            disabledAt: true,
-            deletedAt: true,
-            employee: { select: { id: true } },
-            plantAccess: {
-              select: { plantId: true, plant: { select: { code: true } } },
-            },
-            userRoles: {
-              select: {
-                role: {
-                  select: {
-                    code: true,
-                    permissions: { select: { permission: { select: { code: true } } } },
-                  },
-                },
-              },
-            },
-            userPermissions: { select: { permission: { select: { code: true } } } },
-          },
-        },
-      },
-    }),
+  const tokenHash = hashSecret(token);
+
+  const rows = await withDbRetry(() =>
+    prisma.$queryRaw<SessionRow[]>`
+      SELECT
+        s.id,
+        s.expires_at AS "expiresAt",
+        s.last_seen_at AS "lastSeenAt",
+        u.id AS "userId",
+        u.email,
+        u.name,
+        u.disabled_at AS "disabledAt",
+        u.deleted_at AS "deletedAt",
+        e.id AS "employeeId",
+        COALESCE(
+          (
+            SELECT json_agg(r.code)
+            FROM ss_flow.user_roles ur
+            JOIN ss_flow.roles r ON r.id = ur.role_id
+            WHERE ur.user_id = u.id
+          ),
+          '[]'::json
+        ) AS roles,
+        COALESCE(
+          (
+            SELECT json_agg(p.code)
+            FROM ss_flow.user_permissions up
+            JOIN ss_flow.permissions p ON p.id = up.permission_id
+            WHERE up.user_id = u.id
+          ),
+          '[]'::json
+        ) AS "userPermissionCodes",
+        COALESCE(
+          (
+            SELECT json_agg(DISTINCT p.code)
+            FROM ss_flow.user_roles ur
+            JOIN ss_flow.role_permissions rp ON rp.role_id = ur.role_id
+            JOIN ss_flow.permissions p ON p.id = rp.permission_id
+            WHERE ur.user_id = u.id
+          ),
+          '[]'::json
+        ) AS "rolePermissionCodes",
+        COALESCE(
+          (
+            SELECT json_agg(json_build_object('plantId', upa.plant_id, 'code', pl.code))
+            FROM ss_flow.user_plant_access upa
+            JOIN ss_flow.plants pl ON pl.id = upa.plant_id
+            WHERE upa.user_id = u.id
+          ),
+          '[]'::json
+        ) AS "plantRows"
+      FROM ss_flow.sessions s
+      JOIN ss_flow.users u ON u.id = s.user_id
+      LEFT JOIN ss_flow.employees e ON e.user_id = u.id
+      WHERE s.token_hash = ${tokenHash}
+      LIMIT 1
+    `,
   );
-  if (!session || session.user.disabledAt || session.user.deletedAt) return null;
+
+  const session = rows[0];
+  if (!session || session.disabledAt || session.deletedAt) return null;
   const now = Date.now();
   if (session.expiresAt.getTime() < now || now - session.lastSeenAt.getTime() > IDLE_MS) {
     await withDbRetry(() => prisma.session.delete({ where: { id: session.id } })).catch(
@@ -76,21 +142,19 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
       prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }),
     ).catch(() => undefined);
   }
-  const roles = new Set(session.user.userRoles.map((link) => link.role.code));
-  const fromRoles: string[] = [];
-  for (const link of session.user.userRoles) {
-    for (const item of link.role.permissions) fromRoles.push(item.permission.code);
-  }
-  const fromUser = session.user.userPermissions.map((item) => item.permission.code);
+
+  const roles = new Set(asStringArray(session.roles));
+  const fromUser = asStringArray(session.userPermissionCodes);
+  const fromRoles = asStringArray(session.rolePermissionCodes);
   const permissions = permissionsForSession(roles, fromUser.length ? fromUser : fromRoles);
-  const activeEntityPlant = session.user.plantAccess.find(
-    (row) => row.plant.code === ACTIVE_ENTITY_PLANT_CODE,
+  const activeEntityPlant = asPlantRows(session.plantRows).find(
+    (row) => row.code === ACTIVE_ENTITY_PLANT_CODE,
   );
   const result = {
-    userId: session.user.id,
-    email: session.user.email,
-    name: session.user.name,
-    employeeId: session.user.employee?.id ?? null,
+    userId: session.userId,
+    email: session.email,
+    name: session.name,
+    employeeId: session.employeeId,
     // One active entity is used for app data. Plant IDs remain in the schema
     // for existing records and future expansion, but other plants are not
     // included in the current user's operational scope.

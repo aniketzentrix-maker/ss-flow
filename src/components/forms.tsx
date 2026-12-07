@@ -58,15 +58,20 @@ function PasswordField({
 }
 
 export function LoginForm() {
+  const router = useRouter();
   const { post, error, success, pending } = usePost();
   const form = useForm({ defaultValues: { email: "", password: "" } });
   const [visible, setVisible] = useState(false);
   return (
     <form
       className="space-y-5"
-      onSubmit={form.handleSubmit((values) =>
-        post("/api/v1/auth/login", values, { redirectTo: "/", silent: true }),
-      )}
+      onSubmit={form.handleSubmit(async (values) => {
+        const data = await post<{ redirect?: string }>("/api/v1/auth/login", values, {
+          silent: true,
+        });
+        // Prefer server homeFor target — avoids an extra "/" → getSession → redirect hop.
+        if (data?.redirect) router.push(data.redirect);
+      })}
     >
       <Field label="Email address" required>
         <div className="relative">
