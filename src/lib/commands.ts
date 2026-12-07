@@ -2871,6 +2871,7 @@ export async function updateUser(
   userId: string,
   input: {
     name: string;
+    email: string;
     phone?: string;
     roleCode: string;
     staffRoleCode?: string;
@@ -2893,6 +2894,7 @@ export async function updateUser(
   if (loginRoleCode === "admin" && !session.permissions.has("plant.manage")) {
     throw new AppError(403, "FORBIDDEN", "Only a plant administrator can assign the admin role.");
   }
+  const nextEmail = input.email.trim().toLowerCase();
   return runCommand({
     userId: session.userId,
     route: "user.update",
@@ -2913,6 +2915,12 @@ export async function updateUser(
       if (!user) throw new AppError(404, "NOT_FOUND", "User was not found.");
       const role = await tx.role.findUnique({ where: { code: loginRoleCode } });
       if (!role) throw new AppError(400, "VALIDATION", "Choose a valid role.");
+      if (nextEmail !== user.email.toLowerCase()) {
+        const duplicate = await tx.user.findFirst({
+          where: { email: nextEmail, id: { not: userId }, deletedAt: null },
+        });
+        if (duplicate) throw new AppError(409, "DUPLICATE", "That email is already registered.");
+      }
       const currentAdmin = user.userRoles.some((link) => link.role.code === "admin");
       if (currentAdmin && role.code !== "admin") await keepLastAdmin(tx, userId);
       await tx.userRole.deleteMany({ where: { userId } });
@@ -2960,7 +2968,7 @@ export async function updateUser(
               name: input.name,
               contact: input.addressLine,
               phone: input.phone,
-              email: user.email,
+              email: nextEmail,
             },
             session.userId,
           );
@@ -2985,6 +2993,7 @@ export async function updateUser(
         where: { id: userId },
         data: {
           name: input.name.trim(),
+          email: nextEmail,
           phone: nextPhone,
           customerId: input.roleCode === "customer" ? customerId : null,
           supplierId: input.roleCode === "supplier" ? supplierId : null,
@@ -3009,7 +3018,7 @@ export async function updateUser(
               code: user.employee.code,
               name: input.name.trim(),
               phone: nextPhone,
-              email: user.email,
+              email: nextEmail,
               departmentId: input.departmentId || null,
               designationId: designationFields.designationId,
               designation: designationFields.designation,
@@ -3029,7 +3038,7 @@ export async function updateUser(
               code,
               name: input.name.trim(),
               phone: nextPhone,
-              email: user.email,
+              email: nextEmail,
               departmentId: input.departmentId || null,
               designationId: designationFields.designationId,
               designation: designationFields.designation,
@@ -3041,12 +3050,13 @@ export async function updateUser(
           });
         }
       } else if (user.employee) {
-        // Keep linked HR phone in sync even when account type is not "employee".
+        // Keep linked HR profile in sync even when account type is not "employee".
         await tx.employee.update({
           where: { id: user.employee.id },
           data: {
             name: input.name.trim(),
             phone: nextPhone,
+            email: nextEmail,
           },
         });
       }
@@ -3056,7 +3066,7 @@ export async function updateUser(
         action: "user.update",
         resource: "user",
         resourceId: userId,
-        payload: { roleCode: role.code, accountType: input.roleCode },
+        payload: { roleCode: role.code, accountType: input.roleCode, email: nextEmail },
       });
       return { id: userId };
     },

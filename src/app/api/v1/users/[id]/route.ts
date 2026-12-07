@@ -15,6 +15,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         id,
         {
           name: body.name,
+          email: body.email,
           phone: body.phone,
           roleCode: body.roleCode,
           staffRoleCode: body.staffRoleCode,

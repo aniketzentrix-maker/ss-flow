@@ -632,6 +632,7 @@ export const userCreateSchema = z.object({
 
 export const userUpdateSchema = z.object({
   name: z.string().min(2, "Name is required"),
+  email: z.string().email("Enter a valid email"),
   phone: optionalMobileNumber,
   roleCode: userCreateRoleCodeSchema,
   password: z.union([z.literal(""), z.string().min(8, "Password must be at least 8 characters")]).optional(),

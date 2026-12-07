@@ -37,9 +37,9 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
     <DeskFormPage title="Edit user" backHref={`/users/${id}`} backLabel="Back to user">
       <UserEditForm
         userId={id}
-        email={user.email}
         employeeCodeLocked={Boolean(emp?.code)}
         defaultValues={{
+          email: user.email,
           name: user.name,
           phone: user.phone?.trim() || emp?.phone?.trim() || "",
           roleCode: accountType,

@@ -11,6 +11,7 @@ import { ROLE_LABELS } from "@/lib/permissions";
 const USER_ROLES = ["employee", "customer", "supplier"] as const;
 
 type FormValues = {
+  email: string;
   name: string;
   phone: string;
   roleCode: (typeof USER_ROLES)[number];
@@ -26,13 +27,11 @@ type FormValues = {
 
 export function UserEditForm({
   userId,
-  email,
   defaultValues,
   options,
   employeeCodeLocked = false,
 }: {
   userId: string;
-  email: string;
   defaultValues: FormValues;
   options: UserFormOptions;
   /** Existing employee ID must never change on edit. */
@@ -51,6 +50,7 @@ export function UserEditForm({
           `/api/v1/users/${userId}`,
           {
             ...values,
+            email: values.email.trim(),
             password: values.password || undefined,
             designationId: undefined,
             departmentId: values.departmentId || undefined,
@@ -68,7 +68,7 @@ export function UserEditForm({
       )}
     >
       <Field label="Email" required>
-        <input className={controlClass} value={email} readOnly disabled />
+        <input className={controlClass} type="email" required autoComplete="email" {...form.register("email")} />
       </Field>
       <Field label="Name" required>
         <input className={controlClass} required {...form.register("name")} />
