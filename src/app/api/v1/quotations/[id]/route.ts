@@ -31,6 +31,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
         notes: body.notes,
         includesMtc: body.includesMtc,
         thirdPartyInspection: body.thirdPartyInspection,
+        advancePayment: body.advancePayment,
         items: body.items,
       }, key),
     );

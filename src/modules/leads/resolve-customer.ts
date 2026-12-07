@@ -1,8 +1,14 @@
 import type { Prisma } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
 import { hashPassword } from "@/lib/auth/password";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { createCustomerInTx } from "@/lib/masters";
+import {
+  isCashCustomer,
+  normalizeCustomerType,
+  type CustomerType,
+} from "@/modules/customers/customer-type";
 
 type Tx = Prisma.TransactionClient;
 
@@ -58,14 +64,42 @@ export async function resolveOrCreateCustomerForLead(
     name: string;
     phone?: string | null;
     email?: string | null;
+    customerType?: CustomerType | string | null;
+    defaultAdvanceAmount?: string | number | null;
     /** Prefetch argon2 outside the DB transaction when creating a portal user. */
     portalPasswordHash?: string;
   },
   auditUserId: string,
 ): Promise<string> {
+  const customerType = normalizeCustomerType(input.customerType);
+  const advanceRaw =
+    input.defaultAdvanceAmount != null ? String(input.defaultAdvanceAmount).trim() : "";
+  const defaultAdvanceAmount =
+    isCashCustomer(customerType) && advanceRaw && Number(advanceRaw) >= 0
+      ? new Decimal(advanceRaw)
+      : null;
+
   if (input.customerId) {
     const customer = await tx.customer.findFirst({ where: { id: input.customerId, plantId } });
     if (!customer) throw new AppError(400, "VALIDATION", "Customer not found.");
+    if (input.customerType !== undefined || input.defaultAdvanceAmount !== undefined) {
+      const nextType =
+        input.customerType !== undefined
+          ? customerType
+          : normalizeCustomerType(customer.customerType);
+      const nextAdvance = isCashCustomer(nextType)
+        ? input.defaultAdvanceAmount !== undefined
+          ? defaultAdvanceAmount
+          : customer.defaultAdvanceAmount
+        : null;
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: {
+          customerType: nextType,
+          defaultAdvanceAmount: nextAdvance,
+        },
+      });
+    }
     return customer.id;
   }
 
@@ -98,7 +132,12 @@ export async function resolveOrCreateCustomerForLead(
   const customer = await createCustomerInTx(
     tx,
     plantId,
-    { name: displayName, phone },
+    {
+      name: displayName,
+      phone,
+      customerType,
+      defaultAdvanceAmount: defaultAdvanceAmount?.toString() ?? null,
+    },
     auditUserId,
   );
 

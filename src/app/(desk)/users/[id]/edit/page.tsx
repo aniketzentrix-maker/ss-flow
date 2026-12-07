@@ -26,10 +26,10 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
   const roleCodes = user.userRoles.map((link) => link.role.code);
   const staffRole =
     roleCodes.find((code) => (STAFF_LOGIN_ROLE_CODES as readonly string[]).includes(code)) ?? "operator";
-  let accountType: "employee" | "customer" | "supplier" = "employee";
-  if (user.customerId) accountType = "customer";
-  else if (user.supplierId || roleCodes.includes("supplier")) accountType = "supplier";
-  else if (user.employee || staffRole) accountType = "employee";
+  // Customer portal is temporarily disabled — legacy customer accounts edit as employee.
+  let accountType: "employee" | "supplier" = "employee";
+  if (user.supplierId || roleCodes.includes("supplier")) accountType = "supplier";
+  else accountType = "employee";
 
   const emp = user.employee;
 

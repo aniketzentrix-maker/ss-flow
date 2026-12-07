@@ -44,19 +44,25 @@ async function productIdsForCompatibilityLookup(productId: string, plantIds?: st
     where: { id: productId },
     select: { id: true, sku: true },
   });
-  if (!product) return [productId];
+  if (!product?.sku) return [productId];
 
   // Lead catalog may pick a different plant/SKU twin than the finishes/grades UI.
   // Include all active twins so associations show in lead create dropdowns.
   const twins = await prisma.product.findMany({
     where: {
       isActive: true,
-      sku: { equals: product.sku, mode: "insensitive" },
-      ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
+      OR: [
+        { id: productId },
+        {
+          sku: { equals: product.sku, mode: "insensitive" },
+          ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
+        },
+      ],
     },
     select: { id: true },
   });
-  return [...new Set([productId, ...twins.map((row) => row.id)])];
+  if (!twins.length) return [productId];
+  return [...new Set(twins.map((row) => row.id))];
 }
 
 export async function listCompatibleGradesForProduct(productId: string, plantIds?: string[]) {

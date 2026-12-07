@@ -26,7 +26,7 @@ export default async function UsersPage() {
   return (
     <DeskListShell
       title="Users"
-      detail="Create staff, customer, or supplier logins. Employee accounts include HR fields on the same form."
+      detail="Create staff or supplier logins. Customer portal is temporarily disabled. Employee accounts include HR fields on the same form."
       action={
         <DeskPrimaryCta href="/users/new" icon={Plus}>
           Create user

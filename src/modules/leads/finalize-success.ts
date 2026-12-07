@@ -3,6 +3,7 @@ import { plantIdsForSession } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { prisma } from "@/db";
 import { allow } from "@/modules/shared/allow";
+import { ensureLeadItemMaterialLink } from "@/modules/leads/apply-catalog-rate";
 import { changeLeadStatus, convertLeadToSalesOrder } from "@/modules/leads/commands";
 import {
   approveQuotation,
@@ -19,10 +20,26 @@ function followUpIsoDaysFromNow(days: number) {
   return d.toISOString();
 }
 
+function leadItemUnitRate(item: {
+  priceOffered?: { toString(): string } | null;
+  targetPrice?: { toString(): string } | null;
+  marketPrice?: { toString(): string } | null;
+}) {
+  return (
+    item.priceOffered?.toString()?.trim() ||
+    item.targetPrice?.toString()?.trim() ||
+    item.marketPrice?.toString()?.trim() ||
+    ""
+  );
+}
+
 /**
  * Office Result=SUCCESS shortcut after lead create:
  * - quotation: Contacted → draft → approve → send (MANUAL)
  * - sales_order: same, then convert to draft sales order
+ *
+ * Free-spec lines (parent product + specs + unit price, no catalog variant yet) are allowed.
+ * Before SO convert, missing MaterialMaster links are created/reused silently.
  */
 export async function finalizeSuccessfulLeadDeal(
   session: SessionUser,
@@ -58,7 +75,11 @@ export async function finalizeSuccessfulLeadDeal(
         select: {
           id: true,
           productId: true,
+          parentProductId: true,
+          productVariantId: true,
           itemDescription: true,
+          uom: true,
+          specifications: true,
           marketPrice: true,
           targetPrice: true,
           priceOffered: true,
@@ -79,19 +100,16 @@ export async function finalizeSuccessfulLeadDeal(
   }
 
   const unpriced = lead.items.filter((item) => {
-    const rate =
-      item.priceOffered?.toString()?.trim() ||
-      item.targetPrice?.toString()?.trim() ||
-      item.marketPrice?.toString()?.trim() ||
-      "";
+    const rate = leadItemUnitRate(item);
     const num = Number(rate);
-    return !item.productId || !rate || !Number.isFinite(num) || num <= 0;
+    const hasProductContext = Boolean(item.productId || item.parentProductId);
+    return !hasProductContext || !rate || !Number.isFinite(num) || num <= 0;
   });
   if (unpriced.length) {
     throw new AppError(
       400,
       "VALIDATION",
-      "Every item needs a linked product and a positive unit price before Success can create a quotation / sales order.",
+      "Every item needs a product and a positive unit price before Success can create a quotation / sales order.",
       {
         pendingItemIds: unpriced.map((row) => row.id),
       },
@@ -153,14 +171,51 @@ export async function finalizeSuccessfulLeadDeal(
     };
   }
 
+  // Link free-spec lines to MaterialMaster before convert (SalesOrderItem.productId is required).
+  const unmet = lead.items.filter((item) => !item.productId);
+  for (const item of unmet) {
+    if (!item.parentProductId) {
+      throw new AppError(
+        400,
+        "VALIDATION",
+        `Item "${item.itemDescription || "requested material"}" needs a product before sales order conversion.`,
+      );
+    }
+  }
+  await Promise.all(
+    unmet.map((item, index) =>
+      ensureLeadItemMaterialLink(
+        session,
+        {
+          leadId,
+          leadItemId: item.id,
+          parentProductId: item.parentProductId!,
+          specifications: item.specifications,
+          unitRate: leadItemUnitRate(item),
+          uom: item.uom,
+        },
+        key ? `${key}:ensure:${item.id}` : `ensure:${leadId}:${item.id}:${index}`,
+      ),
+    ),
+  );
+
   const refreshed = await prisma.lead.findFirst({
     where: { id: leadId },
     select: {
-      items: { select: { id: true, productId: true } },
+      items: { select: { id: true, productId: true, itemDescription: true } },
     },
   });
   if (!refreshed?.items.length) {
     throw new AppError(400, "VALIDATION", "Lead items missing after quotation send.");
+  }
+  const stillUnlinked = refreshed.items.filter((item) => !item.productId);
+  if (stillUnlinked.length) {
+    throw new AppError(
+      400,
+      "VALIDATION",
+      "Could not link every free-spec item to a sales product for conversion.",
+      { pendingItemIds: stillUnlinked.map((row) => row.id) },
+    );
   }
 
   const converted = await convertLeadToSalesOrder(

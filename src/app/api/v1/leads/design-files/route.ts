@@ -6,6 +6,7 @@ import { prisma } from "@/db";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import {
+  DESIGN_FILE_FORMAT_HINT,
   DESIGN_FILE_MAX_BYTES,
   DESIGN_FILE_MAX_COUNT,
   designFileExtension,
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
       throw new AppError(
         400,
         "VALIDATION",
-        `File "${invalidFile.name}" is not supported. Allowed formats: PDF, DXF, DWG, PNG, JPG, WebP under 10MB.`,
+        `File "${invalidFile.name}" is not supported. Allowed formats: ${DESIGN_FILE_FORMAT_HINT} under 10MB.`,
       );
     }
 

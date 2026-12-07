@@ -1,11 +1,43 @@
 import { notFound, redirect } from "next/navigation";
 import { DeskFormPage } from "@/components/desk";
-import { LeadEditDeliveryForm } from "@/components/leads/lead-edit-delivery-form";
+import { LeadEditForm } from "@/components/leads/lead-edit-form";
+import type { LeadRequestedItemDraft } from "@/components/leads/lead-requested-items-panel";
 import { requirePage } from "@/lib/access";
+import { normalizeProductGst } from "@/lib/domain/gst";
+import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
+import { listEmployees, listLeadFormCustomers } from "@/lib/queries";
+import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
+import { normalizeLeadOrderType } from "@/modules/leads/order-type";
+import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import { leadDetail } from "@/modules/leads/queries";
+import {
+  LEAD_SOURCES,
+  normalizeLeadPriority,
+  type LeadSource,
+} from "@/modules/leads/status";
+
+function asLeadSource(value: string): LeadSource {
+  return (LEAD_SOURCES as readonly string[]).includes(value)
+    ? (value as LeadSource)
+    : "OTHER";
+}
 
 function dateOnly(value: Date | null | undefined) {
   return value ? value.toISOString().slice(0, 10) : "";
+}
+
+function timeOnly(value: Date | null | undefined) {
+  if (!value) return "";
+  return value.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function specString(specs: Record<string, unknown>, key: string) {
+  const value = specs[key];
+  return typeof value === "string" ? value : value != null ? String(value) : "";
 }
 
 export default async function EditLeadPage({
@@ -17,27 +49,155 @@ export default async function EditLeadPage({
   const { id } = await params;
   const lead = await leadDetail(id, session.plantIds);
   if (!lead) notFound();
-  if (lead.status === "DRAFT") redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);
+  if (lead.status === "DRAFT") {
+    redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);
+  }
+
+  const canEditCustomer = true;
+  const canEditItems =
+    (lead.result ?? "PENDING").toUpperCase() === "PENDING" &&
+    lead.status !== "CONVERTED" &&
+    !lead.salesOrder;
+
+  const [customers, employees] = await Promise.all([
+    listLeadFormCustomers(session.plantIds),
+    listEmployees(session.plantIds),
+  ]);
+
+  const items: LeadRequestedItemDraft[] = lead.items.map((item) => {
+    const specs = parseSpecifications(item.specifications);
+    const weightConfig = resolveProductFieldConfig(
+      item.parentProduct ?? item.product,
+    );
+    const thickness =
+      item.gaugeThicknessMm?.toString() ||
+      specString(specs, "thicknessConvertedMm") ||
+      specString(specs, "thickness") ||
+      item.product?.thickness?.toString() ||
+      "";
+    const quantity = item.quantity.toString();
+    const offerRate = item.priceOffered?.toString() ?? "";
+    const gstPercent = normalizeProductGst(
+      item.parentProduct?.gstPercent?.toString() ??
+        item.product?.taxRate?.toString(),
+    );
+    const liveWeight =
+      estimateEditedLeadItemWeightKg({
+        configId: weightConfig?.id ?? null,
+        uom: item.uom,
+        quantity,
+        baseSpecs: specs,
+        fields: {
+          grade: item.mfgGrade ?? specString(specs, "grade"),
+          thickness,
+          finish: item.finish ?? specString(specs, "finish"),
+          width: specString(specs, "width"),
+          length: specString(specs, "length"),
+          diameter: specString(specs, "diameter"),
+          sizeMm: specString(specs, "sizeMm"),
+          breadth: specString(specs, "breadth"),
+          outerDiameterMm: specString(specs, "outerDiameterMm"),
+          wireDiameterMm: specString(specs, "wireDiameterMm"),
+          cutLengthMm: specString(specs, "cutLengthMm"),
+          crossSection: specString(specs, "crossSection"),
+        },
+      }) ?? "";
+
+    return {
+      id: item.id,
+      category:
+        item.product?.productCategory?.name ||
+        (typeof specs.categoryName === "string" ? specs.categoryName : "") ||
+        "—",
+      description:
+        (typeof specs.variantDisplayName === "string"
+          ? specs.variantDisplayName
+          : "") ||
+        item.product?.name ||
+        item.itemDescription ||
+        "Requested item",
+      sku:
+        specString(specs, "requestedSku") ||
+        item.productVariant?.sku ||
+        item.product?.code ||
+        specString(specs, "productSku") ||
+        specString(specs, "sku"),
+      grade:
+        item.mfgGrade ||
+        specString(specs, "grade") ||
+        item.product?.grade ||
+        "",
+      thickness,
+      finish: item.finish || specString(specs, "finish") || "",
+      width: specString(specs, "width"),
+      length: specString(specs, "length"),
+      diameter: specString(specs, "diameter"),
+      sizeMm: specString(specs, "sizeMm"),
+      breadth: specString(specs, "breadth"),
+      outerDiameterMm: specString(specs, "outerDiameterMm"),
+      wireDiameterMm: specString(specs, "wireDiameterMm"),
+      cutLengthMm: specString(specs, "cutLengthMm"),
+      crossSection: specString(specs, "crossSection"),
+      packing: item.packing ?? "",
+      quantity,
+      uom: item.uom,
+      offerRate,
+      gstPercent: `${gstPercent}%`,
+      amountInclGstPcs: "—",
+      amountInclGstKg: "—",
+      requiredDeliveryDate: dateOnly(
+        item.requiredDeliveryDate ?? item.expectedDeliveryDate,
+      ),
+      promisedDeliveryDate: dateOnly(item.promisedDeliveryDate),
+      weight: liveWeight,
+      weightConfigId: weightConfig?.id ?? null,
+      baseSpecs: specs,
+    };
+  });
+
+  const priority = normalizeLeadPriority(lead.priority);
+  const orderType = normalizeLeadOrderType(lead.orderType);
 
   return (
     <DeskFormPage
-      title="Edit lead"
-      detail="Update per-product required and promised delivery dates."
+      title={`Edit lead · ${lead.leadNumber}`}
+      detail="Update customer details and requested product lines."
       backHref={`/leads/${lead.id}`}
       boxed={false}
       wide
     >
-      <LeadEditDeliveryForm
+      <LeadEditForm
         leadId={lead.id}
         leadNumber={lead.leadNumber}
-        items={lead.items.map((item) => ({
-          id: item.id,
-          label: item.product?.name ?? item.itemDescription ?? "Requested item",
-          quantity: item.quantity.toString(),
-          uom: item.uom,
-          requiredDeliveryDate: dateOnly(item.requiredDeliveryDate ?? item.expectedDeliveryDate),
-          promisedDeliveryDate: dateOnly(item.promisedDeliveryDate),
+        canEditCustomer={canEditCustomer}
+        canEditItems={canEditItems}
+        customers={customers}
+        employees={employees.map((employee) => ({
+          id: employee.id,
+          name: employee.name,
         }))}
+        defaultValues={{
+          contactPerson: lead.contactPerson || lead.customerName || "",
+          contactDesignation: lead.contactDesignation || "",
+          phone: lead.phone || "",
+          email: lead.email || "",
+          address: lead.address || "",
+          companyName: lead.companyName || lead.customer?.name || "",
+          gstin: lead.gstin || "",
+          customerId: lead.customerId || "",
+          customerType: lead.customerType === "CASH" ? "CASH" : "CREDIT",
+          advancePayment: lead.advancePayment?.toString() || "0",
+          source: asLeadSource(lead.source),
+          priority,
+          assigneeId: lead.assigneeId || "",
+          notes: lead.notes || "",
+          queryDate: dateOnly(lead.queryDate),
+          queryTime: timeOnly(lead.queryTime),
+          orderType,
+          attendedById: lead.attendedById || "",
+          officeRemarks: lead.officeRemarks || "",
+        }}
+        items={items}
       />
     </DeskFormPage>
   );

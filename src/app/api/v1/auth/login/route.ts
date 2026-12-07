@@ -57,6 +57,15 @@ export async function POST(request: Request) {
       );
     }
     attempts.delete(ip);
+    const roles = new Set(user.userRoles.map((link) => link.role.code));
+    // Customer portal is temporarily disabled — staff (employee-linked) accounts still work.
+    if (roles.has("customer") && !user.employee) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Customer portal login is temporarily disabled.",
+      );
+    }
     const token = newSecret();
     await prisma.session.create({
       data: {
@@ -67,7 +76,6 @@ export async function POST(request: Request) {
         lastSeenAt: new Date(),
       },
     });
-    const roles = new Set(user.userRoles.map((link) => link.role.code));
     const fromRoles: string[] = [];
     for (const link of user.userRoles)
       for (const item of link.role.permissions) fromRoles.push(item.permission.code);

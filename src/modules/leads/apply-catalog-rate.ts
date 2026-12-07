@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession } from "@/lib/access";
+import { prisma } from "@/db";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit, runCommand } from "@/lib/inventory/post";
@@ -19,7 +20,7 @@ import {
   STALE_SPECIFICATION_CODE,
   STALE_SPECIFICATION_MESSAGE,
 } from "@/lib/domain/product-spec-fields";
-import { allow } from "@/modules/shared/allow";
+import { allowAny } from "@/modules/shared/allow";
 import {
   createOrReuseFinish,
   createOrReuseGrade,
@@ -116,8 +117,8 @@ export async function applyCatalogRate(
   input: ApplyCatalogRateInput,
   key: string | null,
 ): Promise<AppliedCatalogRateResult> {
-  // Lead desk users may create/reuse grade+finish and apply a catalog rate while quoting.
-  allow(session, "lead.manage");
+  // Lead desk / convert users may create/reuse grade+finish and apply a catalog rate while quoting.
+  allowAny(session, "lead.manage", "lead.convert");
   if (!key) throw new AppError(400, "IDEMPOTENCY_KEY_REQUIRED", "Send an Idempotency-Key header.");
 
   const unitRate = input.unitRate?.trim() ?? "";
@@ -628,5 +629,186 @@ export async function applyCatalogRate(
     },
   });
   return result as unknown as AppliedCatalogRateResult;
+}
+
+const NON_PRICING_SPEC_KEYS = new Set([
+  "ratePending",
+  "variantDisplayName",
+  "categoryId",
+  "categoryName",
+  "productId",
+  "productName",
+  "productSku",
+  "productVariantId",
+  "designFiles",
+  "designReference",
+]);
+
+function formSpecsFromLeadItem(specifications: unknown): Record<string, string> {
+  if (!specifications || typeof specifications !== "object" || Array.isArray(specifications)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(specifications as Record<string, unknown>)
+      .filter(([key, value]) => {
+        if (NON_PRICING_SPEC_KEYS.has(key)) return false;
+        if (value == null || typeof value === "object") return false;
+        return String(value).trim().length > 0;
+      })
+      .map(([key, value]) => [key, String(value).trim()]),
+  );
+}
+
+/**
+ * For Success → quotation/SO: if a lead line has parent + specs + rate but no MaterialMaster,
+ * silently create/reuse the catalog variant so convert can satisfy SalesOrderItem.productId.
+ * Staff never needs the Create Specification UI for this path.
+ *
+ * Fast path: if an active variant already matches the pricing fingerprint, only link the lead
+ * item (no grade/finish/create transaction). Slow path falls back to applyCatalogRate.
+ */
+export async function ensureLeadItemMaterialLink(
+  session: SessionUser,
+  input: {
+    leadId: string;
+    leadItemId: string;
+    parentProductId: string;
+    specifications?: unknown;
+    unitRate: string;
+    uom?: string | null;
+  },
+  key: string,
+): Promise<AppliedCatalogRateResult> {
+  allowAny(session, "lead.manage", "lead.convert");
+  const formSpecs = formSpecsFromLeadItem(input.specifications);
+  const plantIds = await plantIdsForSession(session);
+
+  const product = await prisma.product.findFirst({
+    where: {
+      id: input.parentProductId,
+      isActive: true,
+      ...(plantIds.length ? { plantId: { in: plantIds } } : {}),
+    },
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      plantId: true,
+      variants: {
+        where: { isActive: true },
+        select: {
+          id: true,
+          displayName: true,
+          materialMasterId: true,
+          grade: true,
+          finish: true,
+          thicknessMm: true,
+          widthMm: true,
+          lengthMm: true,
+          diameterMm: true,
+          attributes: true,
+          pricingFingerprint: true,
+          unit: { select: { symbol: true } },
+          materialMaster: { select: { id: true, sellingPrice: true } },
+        },
+      },
+    },
+  });
+  if (!product) {
+    throw new AppError(404, "NOT_FOUND", "Active parent product not found for lead item.");
+  }
+
+  const config = resolveProductFieldConfig(product);
+  const pricingKeys = config
+    ? activePricingMatchKeys(config, formSpecs)
+    : Object.keys(formSpecs).sort();
+  const fingerprint = buildNormalizedPricingFingerprint(formSpecs, pricingKeys, config);
+
+  const existing = product.variants.find((variant) => {
+    if (variant.pricingFingerprint && variant.pricingFingerprint === fingerprint) return true;
+    const otherAttrs =
+      variant.attributes && typeof variant.attributes === "object" && !Array.isArray(variant.attributes)
+        ? (variant.attributes as Record<string, unknown>)
+        : {};
+    const otherSpecs = flattenVariantSpecs({
+      grade: variant.grade,
+      finish: variant.finish,
+      thicknessMm: variant.thicknessMm?.toString() ?? null,
+      widthMm: variant.widthMm?.toString() ?? null,
+      lengthMm: variant.lengthMm?.toString() ?? null,
+      diameterMm: variant.diameterMm?.toString() ?? null,
+      attributes: otherAttrs,
+    });
+    return buildNormalizedPricingFingerprint(otherSpecs, pricingKeys, config) === fingerprint;
+  });
+
+  if (existing?.materialMasterId || existing?.materialMaster?.id) {
+    const materialMasterId = existing.materialMasterId ?? existing.materialMaster!.id;
+    const sellingPriceText =
+      existing.materialMaster?.sellingPrice?.toString()?.trim() || input.unitRate;
+    await prisma.leadItem.update({
+      where: { id: input.leadItemId },
+      data: {
+        parentProductId: product.id,
+        productVariantId: existing.id,
+        productId: materialMasterId,
+        // Keep lead-entered offer rates for quotation consistency; only fill blanks.
+        ...(input.unitRate
+          ? {
+              marketPrice: new Prisma.Decimal(input.unitRate),
+              targetPrice: input.unitRate,
+              priceOffered: new Prisma.Decimal(input.unitRate),
+            }
+          : {}),
+      },
+    });
+    return {
+      productId: product.id,
+      productVariantId: existing.id,
+      materialMasterId,
+      sellingPrice: sellingPriceText,
+      pricingFingerprint: fingerprint,
+      displayName: existing.displayName || product.name,
+      uom: existing.unit?.symbol || input.uom?.trim() || "PCS",
+      leadItemId: input.leadItemId,
+      appliedExistingRate: true,
+      specs: formSpecs,
+    };
+  }
+
+  try {
+    return await applyCatalogRate(
+      session,
+      {
+        productId: input.parentProductId,
+        specifications: formSpecs,
+        unitRate: input.unitRate,
+        uom: input.uom?.trim() || undefined,
+        expectedPricingFingerprint: fingerprint,
+        leadId: input.leadId,
+        leadItemId: input.leadItemId,
+      },
+      key,
+    );
+  } catch (error) {
+    if (error instanceof AppError && error.code === RATE_CONFLICT_CODE) {
+      // Lead rate may differ from master — still link the existing SKU for SO convert.
+      return applyCatalogRate(
+        session,
+        {
+          productId: input.parentProductId,
+          specifications: formSpecs,
+          unitRate: input.unitRate,
+          uom: input.uom?.trim() || undefined,
+          expectedPricingFingerprint: fingerprint,
+          leadId: input.leadId,
+          leadItemId: input.leadItemId,
+          applyExistingRate: true,
+        },
+        `${key}:existing`,
+      );
+    }
+    throw error;
+  }
 }
 

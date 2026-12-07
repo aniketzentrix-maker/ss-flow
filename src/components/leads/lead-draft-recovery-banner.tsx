@@ -82,19 +82,36 @@ export function LeadDraftRecoveryBanner({
 }
 
 export function LeadDiscardedDraftList({ drafts }: { drafts: LeadDiscardedDraftSummary[] }) {
-  if (!drafts.length) return null;
+  if (!drafts.length) {
+    return (
+      <section className="rounded-xl border border-border bg-card p-8 text-center">
+        <p className="text-sm font-semibold">No discarded leads</p>
+        <p className="mt-1 text-xs text-muted">Discarded drafts will appear here for audit.</p>
+      </section>
+    );
+  }
   return (
-    <section className="mb-4 rounded-xl border border-border bg-muted/20 p-4">
-      <p className="text-sm font-semibold">Discarded drafts</p>
+    <section className="rounded-xl border border-border bg-card p-4">
+      <p className="text-sm font-semibold">Discarded leads</p>
       <p className="mt-1 text-xs text-muted">These records stay available for audit and are not resumable.</p>
       <div className="mt-3 space-y-2">
         {drafts.map((draft) => (
-          <div key={draft.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card px-3 py-2 text-sm">
+          <div
+            key={draft.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-2 text-sm"
+          >
             <div>
-              <p className="font-medium">{draft.leadNumber}<span className="ml-2 text-xs font-normal text-danger">Discarded</span></p>
-              <p className="text-xs text-muted">{draft.companyName || draft.customerName || "Untitled"}</p>
+              <p className="font-medium">
+                {draft.leadNumber}
+                <span className="ml-2 text-xs font-normal text-danger">Discarded</span>
+              </p>
+              <p className="text-xs text-muted">
+                {draft.companyName || draft.customerName || "Untitled"}
+              </p>
             </div>
-            <p className="text-xs text-muted">By {draft.discardedBy} · {when(draft.discardedAt)}</p>
+            <p className="text-xs text-muted">
+              By {draft.discardedBy} · {when(draft.discardedAt)}
+            </p>
           </div>
         ))}
       </div>

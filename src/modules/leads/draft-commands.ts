@@ -37,6 +37,7 @@ export type LeadDraftUpsertInput = {
   result?: string;
   resultReason?: string;
   officeRemarks?: string;
+  customerType?: string;
   advancePayment?: string;
   orderType?: string;
 };
@@ -145,7 +146,12 @@ export async function upsertLeadDraft(
         address: input.address?.trim() || null,
         attendedById: input.attendedById || null,
         officeRemarks: input.officeRemarks?.trim() || null,
-        advancePayment: input.advancePayment?.trim() || "0",
+        customerType:
+          (input.customerType ?? "").trim().toUpperCase() === "CASH" ? "CASH" : "CREDIT",
+        advancePayment:
+          (input.customerType ?? "").trim().toUpperCase() === "CASH"
+            ? input.advancePayment?.trim() || "0"
+            : "0",
         result: input.result || "PENDING",
         resultReason: input.resultReason?.trim() || null,
         draftFormSnapshot: input.formSnapshot as Prisma.InputJsonValue,

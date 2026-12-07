@@ -1036,20 +1036,65 @@ export function MaterialForm({
 
 export function CustomerForm() {
   const { post, error, success, pending } = usePost();
-  const form = useForm({ defaultValues: { code: "", name: "", phone: "" } });
+  const form = useForm({
+    defaultValues: {
+      name: "",
+      phone: "",
+      customerType: "CREDIT" as "CASH" | "CREDIT",
+      defaultAdvanceAmount: "",
+    },
+  });
+  const customerType = useWatch({ control: form.control, name: "customerType" });
   return (
     <form
       className="grid gap-3 md:grid-cols-2"
       onSubmit={form.handleSubmit((values) =>
-        post("/api/v1/dispatch/customers", values, {
-          redirectTo: "/dispatch",
-          successMessage: "Customer created successfully.",
-        }),
+        post(
+          "/api/v1/dispatch/customers",
+          {
+            name: values.name,
+            phone: values.phone || undefined,
+            customerType: values.customerType,
+            defaultAdvanceAmount:
+              values.customerType === "CASH"
+                ? values.defaultAdvanceAmount || undefined
+                : undefined,
+          },
+          {
+            redirectTo: "/dispatch",
+            successMessage: "Customer created successfully.",
+          },
+        ),
       )}
     >
-      <Field label="Code" required><input className={controlClass} required {...form.register("code")} /></Field>
-      <Field label="Name" required><input className={controlClass} required {...form.register("name")} /></Field>
-      <Field label="Phone"><input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} /></Field>
+      <Field label="Name" required>
+        <input className={controlClass} required {...form.register("name")} />
+      </Field>
+      <Field label="Phone">
+        <input
+          className={controlClass}
+          {...mobileInputProps}
+          {...form.register("phone", mobileValidation)}
+        />
+      </Field>
+      <Field label="Customer type" required>
+        <select className={controlClass} required {...form.register("customerType")}>
+          <option value="CREDIT">Credit</option>
+          <option value="CASH">Cash</option>
+        </select>
+      </Field>
+      {customerType === "CASH" ? (
+        <Field label="Advance amount">
+          <input
+            className={controlClass}
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="0"
+            {...form.register("defaultAdvanceAmount")}
+          />
+        </Field>
+      ) : null}
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button pending={pending}>Create customer</Button>

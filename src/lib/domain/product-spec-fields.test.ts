@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  cutProfileIsOther,
+  cutProfileNeedsRemarks,
   extractDesignFileIds,
+  fieldIsVisible,
   findBestVariantForSpecs,
   invalidNumericSpecFields,
   isAllowedDesignFile,
   isProductComingSoon,
+  LASER_CUT_PROFILE_OPTIONS,
   missingRequiredSpecFields,
   normalizePricingSpecValue,
   pricingFieldKeys,
@@ -37,14 +41,14 @@ test("Circle config is Grade, Finish, Thickness, numeric Diameter and hides Edge
   ]);
 });
 
-test("Farma pricing keys exclude Production Remarks", () => {
+test("Farma fields are grade finish thickness length breadth only", () => {
   const config = resolveProductFieldConfig({ sku: "SSM-MFG-FARMA", name: "Farma" });
   assert.ok(config);
   assert.deepEqual(
     config.fields.map((field) => field.key),
-    ["grade", "finish", "thickness", "length", "breadth", "productionRemarks"],
+    ["grade", "finish", "thickness", "length", "breadth"],
   );
-  assert.equal(config.fields.find((f) => f.key === "productionRemarks")?.pricing, false);
+  assert.equal(config.fields.find((f) => f.key === "productionRemarks"), undefined);
   assert.deepEqual(
     pricingFieldKeys(config, {
       grade: "304",
@@ -52,7 +56,6 @@ test("Farma pricing keys exclude Production Remarks", () => {
       thickness: "0.8",
       length: "220",
       breadth: "180",
-      productionRemarks: "polish edges",
     }),
     ["grade", "finish", "thickness", "length", "breadth"],
   );
@@ -368,20 +371,65 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
 
   const laser = resolveProductFieldConfig({ sku: "SSM-MFG-LASER-FARMA", name: "Laser Cut Farma" });
   assert.ok(laser);
+  const cutProfileField = laser.fields.find((field) => field.key === "cutProfile");
+  assert.ok(cutProfileField);
+  assert.equal(cutProfileField.allowCreate, false);
+  assert.equal(cutProfileField.placeholder, "Select Cut Profile...");
+  assert.deepEqual(cutProfileField.options, [...LASER_CUT_PROFILE_OPTIONS]);
+  assert.equal(LASER_CUT_PROFILE_OPTIONS.length, 13);
+  assert.ok(LASER_CUT_PROFILE_OPTIONS.includes("Other"));
+
+  const otherField = laser.fields.find((field) => field.key === "cutProfileOther");
+  assert.ok(otherField);
+  assert.equal(otherField.required, true);
+  assert.equal(otherField.pricing, false);
+  assert.equal(fieldIsVisible(otherField, { cutProfile: "Round Hole" }), false);
+  assert.equal(fieldIsVisible(otherField, { cutProfile: "Other" }), true);
+  assert.equal(cutProfileIsOther("Other"), true);
+
+  const remarksField = laser.fields.find((field) => field.key === "cutProfileRemarks");
+  assert.ok(remarksField);
+  assert.equal(remarksField.pricing, false);
+  assert.equal(
+    fieldIsVisible(remarksField, { cutProfile: "Round Hole" }),
+    false,
+  );
+  assert.equal(
+    fieldIsVisible(remarksField, { cutProfile: "Custom Profile" }),
+    true,
+  );
+  assert.equal(cutProfileNeedsRemarks("Multiple Hole Pattern"), true);
+  assert.equal(cutProfileNeedsRemarks("Oval Slot"), false);
+
   assert.deepEqual(pricingFieldKeys(laser, {
     grade: "304",
     thickness: "1",
     finish: "2B",
-    cutProfile: "round",
+    cutProfile: "Round Hole",
+    dimensions: "100x100",
+    designReference: "DRW-1",
+  }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
+
+  assert.deepEqual(pricingFieldKeys(laser, {
+    grade: "304",
+    thickness: "1",
+    finish: "2B",
+    cutProfile: "Custom Profile",
+    cutProfileRemarks: "extra holes near rim",
     dimensions: "100x100",
     designReference: "DRW-1",
   }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
 });
 
 test("design file type and size rules accept drawings and reject others", () => {
-  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "application/octet-stream", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "application/octet-stream", size: 1024 }), false);
+  assert.equal(isAllowedDesignFile({ name: "part.pdf", type: "application/pdf", size: 1024 }), false);
+  assert.equal(isAllowedDesignFile({ name: "part.dwg", type: "application/acad", size: 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "part.exe", type: "application/octet-stream", size: 1024 }), false);
-  assert.equal(isAllowedDesignFile({ name: "huge.pdf", type: "application/pdf", size: 11 * 1024 * 1024 }), false);
+  assert.equal(isAllowedDesignFile({ name: "huge.jpg", type: "image/jpeg", size: 11 * 1024 * 1024 }), false);
+  assert.equal(isAllowedDesignFile({ name: "sketch.png", type: "image/png", size: 2048 }), true);
+  assert.equal(isAllowedDesignFile({ name: "sketch.jpg", type: "image/jpeg", size: 2048 }), true);
+  assert.equal(isAllowedDesignFile({ name: "sketch.jpeg", type: "image/jpeg", size: 2048 }), true);
   assert.deepEqual(extractDesignFileIds({ designFileIds: ["abc"] }), ["abc"]);
 });
 

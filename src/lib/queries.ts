@@ -754,10 +754,15 @@ export async function listLeadFormCustomers(plantIds: string[]) {
   });
   return rows.map((row) => {
     const lead = row.leads[0];
+    const customerType = (row.customerType === "CASH" ? "CASH" : "CREDIT") as
+      | "CASH"
+      | "CREDIT";
     return {
       id: row.id,
       code: row.code,
       name: row.name,
+      customerType,
+      defaultAdvanceAmount: row.defaultAdvanceAmount?.toString() ?? "",
       contactPerson:
         lead?.contactPerson?.trim() ||
         lead?.customerName?.trim() ||

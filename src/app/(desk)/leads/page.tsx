@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { LeadRowActions } from "@/components/leads/lead-row-actions";
 import { LeadListFilters } from "@/components/leads/lead-list-filters";
+import { LeadListTabs, type LeadListTab } from "@/components/leads/lead-list-tabs";
 import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -29,28 +30,36 @@ export default async function LeadsPage({
     unconfirmed?: string;
     stale?: string;
     page?: string;
+    tab?: string;
   }>;
 }) {
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
   const params = await searchParams;
   const page = Number(params.page ?? "1");
+  const canManage = session.permissions.has("lead.manage");
+  const activeTab: LeadListTab =
+    canManage && params.tab === "discarded" ? "discarded" : "all";
+  const showDiscardedTab = activeTab === "discarded";
+
   const [stats, list, employees, drafts, discardedDrafts] = await Promise.all([
     leadDashboardStats(plantIds),
-    listLeads({
-      plantIds,
-      q: params.q,
-      status: params.status,
-      source: params.source,
-      assigneeId: params.assigneeId,
-      overdueFollowUp: params.overdue === "1",
-      unconfirmedPromised: params.unconfirmed === "1",
-      stale: params.stale === "1",
-      page,
-    }),
+    showDiscardedTab
+      ? Promise.resolve({ rows: [] as LeadRow[], total: 0, page: 1, pageSize: 20 })
+      : listLeads({
+          plantIds,
+          q: params.q,
+          status: params.status,
+          source: params.source,
+          assigneeId: params.assigneeId,
+          overdueFollowUp: params.overdue === "1",
+          unconfirmedPromised: params.unconfirmed === "1",
+          stale: params.stale === "1",
+          page,
+        }),
     listEmployees(plantIds),
-    listMyLeadDrafts(session).catch(() => []),
-    listMyDiscardedLeadDrafts(session).catch(() => []),
+    canManage && !showDiscardedTab ? listMyLeadDrafts(session).catch(() => []) : Promise.resolve([]),
+    canManage ? listMyDiscardedLeadDrafts(session).catch(() => []) : Promise.resolve([]),
   ]);
 
   return (
@@ -65,7 +74,7 @@ export default async function LeadsPage({
           >
             Reports
           </Link>
-          {session.permissions.has("lead.manage") ? (
+          {canManage ? (
             <DeskPrimaryCta href="/leads/new" icon={Plus}>
               Create lead
             </DeskPrimaryCta>
@@ -88,83 +97,98 @@ export default async function LeadsPage({
           ))}
       </section>
 
-      <Suspense fallback={null}>
-        <LeadListFilters employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))} />
-      </Suspense>
-
-      {session.permissions.has("lead.manage") ? <LeadDraftRecoveryBanner drafts={drafts} /> : null}
-      {session.permissions.has("lead.manage") ? <LeadDiscardedDraftList drafts={discardedDrafts} /> : null}
-
-      <DataTable<LeadRow>
-        columns={[
-          {
-            id: "number",
-            header: "Lead #",
-            cell: (row) => row.leadNumber,
-          },
-          { id: "customer", header: "Customer", cell: (row) => row.customerName },
-          { id: "phone", header: "Phone", cell: (row) => row.phone },
-          {
-            id: "status",
-            header: "Status",
-            cell: (row) => (
-              <span className="inline-flex flex-wrap items-center gap-1">
-                <StatusBadge label={leadStatusLabel(row.status)} tone={leadStatusTone(row.status)} />
-                <LeadStaleBadge level={leadStaleLevel(row.status, row.lastActivityAt)} />
-              </span>
-            ),
-          },
-          { id: "source", header: "Source", cell: (row) => leadSourceLabel(row.source) },
-          { id: "assignee", header: "Assigned", cell: (row) => row.assignee?.name ?? "—" },
-          {
-            id: "followup",
-            header: "Next follow-up",
-            cell: (row) =>
-              row.nextFollowUpAt ? (
-                <span
-                  className={
-                    isFollowUpOverdue(row.status, row.nextFollowUpAt)
-                      ? "font-semibold text-danger"
-                      : ""
-                  }
-                >
-                  {when(row.nextFollowUpAt)}
-                </span>
-              ) : (
-                "—"
-              ),
-          },
-          {
-            id: "requiredDate",
-            header: "Required",
-            cell: (row) => (row.requiredDeliveryDate ? when(row.requiredDeliveryDate) : "—"),
-          },
-          {
-            id: "promisedDate",
-            header: "Promised",
-            cell: (row) => (row.promisedDeliveryDate ? when(row.promisedDeliveryDate) : "—"),
-          },
-          { id: "items", header: "Lines", cell: (row) => String(row._count.items) },
-          {
-            id: "actions",
-            header: "Actions",
-            cell: (row) => <LeadRowActions id={row.id} canDelete={session.permissions.has("lead.manage")} />,
-          },
-        ]}
-        rows={list.rows}
-        getRowKey={(row) => row.id}
-        getRowHref={(row) => `/leads/${row.id}`}
-        emptyTitle="No leads yet"
-        emptyDetail="Website enquiries and manual leads will appear here."
-      />
-
-      {list.total > list.pageSize ? (
-        <p className="text-sm text-muted">
-          Page {list.page} · {list.total} total ·{" "}
-          {page > 1 ? <Link href={`/leads?page=${page - 1}`}>Previous</Link> : null}{" "}
-          {page * list.pageSize < list.total ? <Link href={`/leads?page=${page + 1}`}>Next</Link> : null}
-        </p>
+      {canManage ? (
+        <LeadListTabs active={activeTab} discardedCount={discardedDrafts.length} />
       ) : null}
+
+      {showDiscardedTab ? (
+        <LeadDiscardedDraftList drafts={discardedDrafts} />
+      ) : (
+        <>
+          <Suspense fallback={null}>
+            <LeadListFilters
+              employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))}
+            />
+          </Suspense>
+
+          {canManage ? <LeadDraftRecoveryBanner drafts={drafts} /> : null}
+
+          <DataTable<LeadRow>
+            columns={[
+              {
+                id: "number",
+                header: "Lead #",
+                cell: (row) => row.leadNumber,
+              },
+              { id: "customer", header: "Customer", cell: (row) => row.customerName },
+              { id: "phone", header: "Phone", cell: (row) => row.phone },
+              {
+                id: "status",
+                header: "Status",
+                cell: (row) => (
+                  <span className="inline-flex flex-wrap items-center gap-1">
+                    <StatusBadge label={leadStatusLabel(row.status)} tone={leadStatusTone(row.status)} />
+                    <LeadStaleBadge level={leadStaleLevel(row.status, row.lastActivityAt)} />
+                  </span>
+                ),
+              },
+              { id: "source", header: "Source", cell: (row) => leadSourceLabel(row.source) },
+              { id: "assignee", header: "Assigned", cell: (row) => row.assignee?.name ?? "—" },
+              {
+                id: "followup",
+                header: "Next follow-up",
+                cell: (row) =>
+                  row.nextFollowUpAt ? (
+                    <span
+                      className={
+                        isFollowUpOverdue(row.status, row.nextFollowUpAt)
+                          ? "font-semibold text-danger"
+                          : ""
+                      }
+                    >
+                      {when(row.nextFollowUpAt)}
+                    </span>
+                  ) : (
+                    "—"
+                  ),
+              },
+              {
+                id: "requiredDate",
+                header: "Required",
+                cell: (row) => (row.requiredDeliveryDate ? when(row.requiredDeliveryDate) : "—"),
+              },
+              {
+                id: "promisedDate",
+                header: "Promised",
+                cell: (row) => (row.promisedDeliveryDate ? when(row.promisedDeliveryDate) : "—"),
+              },
+              { id: "items", header: "Lines", cell: (row) => String(row._count.items) },
+              {
+                id: "actions",
+                header: "Actions",
+                cell: (row) => (
+                  <LeadRowActions id={row.id} canDelete={canManage} />
+                ),
+              },
+            ]}
+            rows={list.rows}
+            getRowKey={(row) => row.id}
+            getRowHref={(row) => `/leads/${row.id}`}
+            emptyTitle="No leads yet"
+            emptyDetail="Website enquiries and manual leads will appear here."
+          />
+
+          {list.total > list.pageSize ? (
+            <p className="text-sm text-muted">
+              Page {list.page} · {list.total} total ·{" "}
+              {page > 1 ? <Link href={`/leads?page=${page - 1}`}>Previous</Link> : null}{" "}
+              {page * list.pageSize < list.total ? (
+                <Link href={`/leads?page=${page + 1}`}>Next</Link>
+              ) : null}
+            </p>
+          ) : null}
+        </>
+      )}
     </DeskListShell>
   );
 }

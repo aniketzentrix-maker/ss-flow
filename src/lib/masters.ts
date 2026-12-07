@@ -1,18 +1,36 @@
 import type { SessionUser } from "@/lib/auth/session";
+import { Decimal } from "@prisma/client/runtime/library";
 import { prisma } from "@/db";
 import { primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit, COMMAND_TX_OPTS, nextNumber, runCommand } from "@/lib/inventory/post";
+import {
+  isCashCustomer,
+  normalizeCustomerType,
+  type CustomerType,
+} from "@/modules/customers/customer-type";
 
 type CommandTx = Parameters<Parameters<typeof runCommand>[0]["run"]>[0];
 
 export async function createCustomerInTx(
   tx: CommandTx,
   plantId: string,
-  input: { name: string; phone?: string | null },
+  input: {
+    name: string;
+    phone?: string | null;
+    customerType?: CustomerType | string | null;
+    defaultAdvanceAmount?: string | number | null;
+  },
   auditUserId: string,
 ) {
+  const customerType = normalizeCustomerType(input.customerType);
+  const advanceRaw =
+    input.defaultAdvanceAmount != null ? String(input.defaultAdvanceAmount).trim() : "";
+  const defaultAdvanceAmount =
+    isCashCustomer(customerType) && advanceRaw && Number(advanceRaw) >= 0
+      ? new Decimal(advanceRaw)
+      : null;
   const code = await nextNumber(tx, plantId, "CUS");
   const customer = await tx.customer.create({
     data: {
@@ -21,6 +39,8 @@ export async function createCustomerInTx(
       code,
       name: input.name.trim(),
       phone: input.phone?.trim() || null,
+      customerType,
+      defaultAdvanceAmount,
     },
   });
   await audit(tx, {
@@ -184,7 +204,16 @@ export async function createDie(
   });
 }
 
-export async function createCustomer(session: SessionUser, input: { name: string; phone?: string }, key: string | null) {
+export async function createCustomer(
+  session: SessionUser,
+  input: {
+    name: string;
+    phone?: string;
+    customerType?: string;
+    defaultAdvanceAmount?: string;
+  },
+  key: string | null,
+) {
   allow(session, "dispatch.manage");
   const plantId = primaryPlant(session);
   return runCommand({
@@ -195,10 +224,19 @@ export async function createCustomer(session: SessionUser, input: { name: string
       const customer = await createCustomerInTx(
         tx,
         plantId,
-        { name: input.name, phone: input.phone },
+        {
+          name: input.name,
+          phone: input.phone,
+          customerType: input.customerType,
+          defaultAdvanceAmount: input.defaultAdvanceAmount,
+        },
         session.userId,
       );
-      return { id: customer.id, code: customer.code };
+      return {
+        id: customer.id,
+        code: customer.code,
+        customerType: customer.customerType,
+      };
     },
   });
 }

@@ -97,7 +97,7 @@ export function UsersTable({
         emptyDetail={
           roleFilter
             ? "Try another role or clear the filter."
-            : "Create admin, manager, employee, customer, or supplier logins."
+            : "Create admin, manager, employee, or supplier logins. Customer portal is temporarily disabled."
         }
         emptyAction={
           !roleFilter ? (

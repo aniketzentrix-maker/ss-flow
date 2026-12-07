@@ -585,10 +585,29 @@ export const dieSchema = z.object({
     .or(z.literal("")),
 });
 
-export const customerSchema = z.object({
-  name: z.string().min(2, "Customer name is required"),
-  phone: optionalMobileNumber,
-});
+export const customerTypeSchema = z.enum(["CASH", "CREDIT"]);
+
+export const customerSchema = z
+  .object({
+    name: z.string().min(2, "Customer name is required"),
+    phone: optionalMobileNumber,
+    customerType: customerTypeSchema.optional().default("CREDIT"),
+    defaultAdvanceAmount: z
+      .string()
+      .regex(/^\d+(\.\d{1,2})?$/, "Enter a valid amount.")
+      .optional()
+      .or(z.literal("")),
+  })
+  .superRefine((value, ctx) => {
+    if (value.customerType === "CASH") return;
+    if (value.defaultAdvanceAmount && Number(value.defaultAdvanceAmount) > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["defaultAdvanceAmount"],
+        message: "Advance amount applies only to cash customers.",
+      });
+    }
+  });
 
 export const userRoleCodeSchema = z.enum([
   "admin",
@@ -603,7 +622,8 @@ export const userRoleCodeSchema = z.enum([
   "qc",
 ]);
 
-export const userCreateRoleCodeSchema = z.enum(["employee", "customer", "supplier"]);
+/** Customer portal logins are temporarily disabled — omit "customer". */
+export const userCreateRoleCodeSchema = z.enum(["employee", "supplier"]);
 
 const userAccountEmployeeFields = {
   staffRoleCode: userRoleCodeSchema.optional(),
@@ -851,6 +871,7 @@ export const leadCreateSchema = z.object({
   result: z.enum(["PENDING", "SUCCESS", "FAILURE"]).optional(),
   resultReason: z.string().max(200).optional(),
   officeRemarks: z.string().max(2000).optional(),
+  customerType: customerTypeSchema.optional().default("CREDIT"),
   advancePayment: z.string().regex(/^\d+(\.\d{1,2})?$/, "Enter a valid amount.").optional(),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
   items: z.array(leadItemSchema).min(1),
@@ -883,6 +904,7 @@ export const leadDraftUpsertSchema = z.object({
   result: z.enum(["PENDING", "SUCCESS", "FAILURE"]).optional(),
   resultReason: z.string().optional().or(z.literal("")),
   officeRemarks: z.string().optional().or(z.literal("")),
+  customerType: customerTypeSchema.optional(),
   advancePayment: z.string().optional().or(z.literal("")),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
 });
@@ -998,6 +1020,12 @@ export const quotationUpdateSchema = z.object({
   notes: z.string().max(2000).optional(),
   includesMtc: z.boolean().optional(),
   thirdPartyInspection: z.boolean().optional(),
+  /** Synced onto the parent lead (shown on quotation PDF as Advance Payment). */
+  advancePayment: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/, "Enter a valid amount.")
+    .optional()
+    .or(z.literal("")),
   items: z.array(quotationLineWriteSchema).min(1),
 });
 
@@ -1052,6 +1080,34 @@ const optionalLeadItemRate = z
     },
     { message: "Enter a rate greater than zero (e.g. 120 or 120.50)" },
   );
+
+/** Update customer / header fields on a non-converted lead. */
+export const leadHeaderUpdateSchema = z.object({
+  contactPerson: z.string().min(2).max(120).optional().or(z.literal("")),
+  contactDesignation: z.string().max(120).optional().or(z.literal("")),
+  customerName: z.string().min(2).max(120).optional(),
+  email: optionalEmail,
+  phone: optionalMobileNumber,
+  address: z.string().max(500).optional().or(z.literal("")),
+  companyName: z.string().max(120).optional().or(z.literal("")),
+  customerId: optionalUuid,
+  source: leadSourceSchema.optional(),
+  priority: z.enum(["HOT", "WARM", "COLD", "low", "normal", "high", "urgent"]).optional(),
+  gstin: gstinSchema,
+  assigneeId: optionalUuid,
+  notes: z.string().max(2000).optional().or(z.literal("")),
+  queryDate: z.string().optional().or(z.literal("")),
+  queryTime: z.string().optional().or(z.literal("")),
+  orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),
+  attendedById: optionalUuid,
+  officeRemarks: z.string().max(2000).optional().or(z.literal("")),
+  customerType: customerTypeSchema.optional(),
+  advancePayment: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/, "Enter a valid amount.")
+    .optional()
+    .or(z.literal("")),
+});
 
 /** Patch requested items on a pending (official follow-up) lead. */
 export const leadItemsUpdateSchema = z.object({

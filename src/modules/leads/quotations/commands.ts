@@ -83,6 +83,8 @@ export type QuotationHeaderWrite = {
   notes?: string;
   includesMtc?: boolean;
   thirdPartyInspection?: boolean;
+  /** Updates lead.advancePayment (quotation PDF reads from lead). */
+  advancePayment?: string;
   items?: QuotationLineWrite[];
 };
 
@@ -545,6 +547,67 @@ export async function createQuotationDraft(
   });
 }
 
+/** When a senior/admin changes pricing, notify the employee who created the lead. */
+export async function notifyLeadCreatorOfSeniorPriceChange(
+  tx: Tx,
+  input: {
+    session: SessionUser;
+    plantId: string;
+    leadId: string;
+    leadNumber: string;
+    leadCreatedById: string | null | undefined;
+    summary: string;
+  },
+) {
+  const creatorId = input.leadCreatedById?.trim();
+  if (!creatorId || creatorId === input.session.userId) return;
+
+  const isSeniorOfCreator = await sessionCanApproveQuotationPricing(tx, input.session, {
+    plantId: input.plantId,
+    createdById: creatorId,
+  });
+  if (!isSeniorOfCreator) return;
+
+  await notifyUsers(tx, {
+    userIds: [creatorId],
+    type: "quotation.price_updated_by_senior",
+    title: "Senior updated pricing on your lead",
+    body: `${input.leadNumber} — ${input.session.name || "Senior"} changed ${input.summary}.`,
+    href: `/leads/${input.leadId}`,
+    payload: {
+      leadId: input.leadId,
+      updatedById: input.session.userId,
+    },
+  });
+}
+
+function quotationRatesChanged(
+  previous: { leadItemId: string | null; rate: Decimal; listRate: Decimal | null }[],
+  next: { leadItemId: string | null; rate: Decimal; listRate: Decimal | null }[],
+) {
+  const prevByLeadItem = new Map(
+    previous
+      .filter((row) => row.leadItemId)
+      .map((row) => [
+        row.leadItemId!,
+        {
+          rate: row.rate.toString(),
+          listRate: row.listRate?.toString() ?? "",
+        },
+      ]),
+  );
+  if (previous.length !== next.length) return true;
+  for (const row of next) {
+    const key = row.leadItemId;
+    if (!key) continue;
+    const prev = prevByLeadItem.get(key);
+    if (!prev) return true;
+    if (prev.rate !== row.rate.toString()) return true;
+    if (prev.listRate !== (row.listRate?.toString() ?? "")) return true;
+  }
+  return false;
+}
+
 export async function updateQuotationDraft(
   session: SessionUser,
   quotationId: string,
@@ -560,6 +623,10 @@ export async function updateQuotationDraft(
     run: async (tx) => {
       const existing = await tx.quotation.findFirst({
         where: { id: quotationId, plantId: { in: plantIds } },
+        include: {
+          items: { select: { leadItemId: true, rate: true, listRate: true } },
+          lead: { select: { id: true, leadNumber: true, createdById: true } },
+        },
       });
       if (!existing) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
       if (!quotationIsEditable(existing.status)) {
@@ -581,6 +648,7 @@ export async function updateQuotationDraft(
           rate: row.rate.toString(),
         })),
       );
+      const ratesChanged = quotationRatesChanged(existing.items, itemRows);
 
       await tx.quotationItem.deleteMany({ where: { quotationId } });
       await tx.quotation.update({
@@ -609,12 +677,32 @@ export async function updateQuotationDraft(
       });
 
       await syncLeadItemPricesFromLines(tx, mergedLines);
+
+      if (input.advancePayment !== undefined) {
+        const advance = input.advancePayment.trim() || "0";
+        await tx.lead.update({
+          where: { id: existing.leadId },
+          data: { advancePayment: new Decimal(advance) },
+        });
+      }
+
       await addLeadActivity(tx, {
         leadId: existing.leadId,
         userId: session.userId,
         activityType: "quotation",
         description: "Quotation draft pricing saved on lead items (market & offer rates).",
       });
+
+      if (ratesChanged) {
+        await notifyLeadCreatorOfSeniorPriceChange(tx, {
+          session,
+          plantId: existing.plantId,
+          leadId: existing.lead.id,
+          leadNumber: existing.lead.leadNumber,
+          leadCreatedById: existing.lead.createdById,
+          summary: `pricing on ${existing.quotationNumber} v${existing.version}`,
+        });
+      }
 
       return { id: quotationId };
     },

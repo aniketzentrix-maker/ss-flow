@@ -35,6 +35,84 @@ export type CreatableSpecSelectProps = {
   onOptionAdded?: (option: SpecOption) => void;
 };
 
+const CATALOG_MASTER_FIELDS = new Set(["grade", "finish", "finishOrCondition"]);
+
+type SpecOptionsCacheEntry = {
+  options: SpecOption[];
+  fetchedAt: number;
+};
+
+const SPEC_OPTIONS_CACHE = new Map<string, SpecOptionsCacheEntry>();
+const SPEC_OPTIONS_INFLIGHT = new Map<string, Promise<SpecOption[]>>();
+const SPEC_OPTIONS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function specOptionsCacheKey(fieldName: string, productId?: string, categoryId?: string) {
+  // Grade/finish are product-scoped; categoryId is unused by the API and must not bust the cache.
+  if (CATALOG_MASTER_FIELDS.has(fieldName)) {
+    return `${fieldName}::product:${productId || ""}`;
+  }
+  return `${fieldName}::product:${productId || ""}::category:${categoryId || ""}`;
+}
+
+function rememberSpecOptions(cacheKey: string, options: SpecOption[]) {
+  SPEC_OPTIONS_CACHE.set(cacheKey, { options, fetchedAt: Date.now() });
+}
+
+function readCachedSpecOptions(cacheKey: string): SpecOption[] | null {
+  const hit = SPEC_OPTIONS_CACHE.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() - hit.fetchedAt > SPEC_OPTIONS_CACHE_TTL_MS) {
+    SPEC_OPTIONS_CACHE.delete(cacheKey);
+    return null;
+  }
+  return hit.options;
+}
+
+async function fetchSpecOptions(params: {
+  fieldName: string;
+  productId?: string;
+  categoryId?: string;
+}): Promise<SpecOption[]> {
+  const { fieldName, productId, categoryId } = params;
+  const cacheKey = specOptionsCacheKey(fieldName, productId, categoryId);
+  const cached = readCachedSpecOptions(cacheKey);
+  if (cached) return cached;
+
+  const inflight = SPEC_OPTIONS_INFLIGHT.get(cacheKey);
+  if (inflight) return inflight;
+
+  const request = (async () => {
+    const search = new URLSearchParams({ fieldName, active: "true" });
+    if (productId) search.set("productId", productId);
+    if (categoryId && !CATALOG_MASTER_FIELDS.has(fieldName)) {
+      search.set("categoryId", categoryId);
+    }
+
+    const res = await fetch(`/api/v1/masters/spec-options?${search.toString()}`);
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.error?.message || "Failed to load options");
+
+    const options = ((json?.data?.options ?? []) as SpecOption[])
+      .filter((opt) => opt?.value?.trim())
+      .map((opt) => ({
+        id: opt.id,
+        value: String(opt.value).trim(),
+        label: (opt.label || opt.value).trim(),
+        unit: opt.unit,
+      }));
+
+    rememberSpecOptions(cacheKey, options);
+    return options;
+  })();
+
+  SPEC_OPTIONS_INFLIGHT.set(cacheKey, request);
+  try {
+    return await request;
+  } finally {
+    SPEC_OPTIONS_INFLIGHT.delete(cacheKey);
+  }
+}
+
 const NUMERIC_FIELDS = new Set([
   "thickness",
   "width",
@@ -128,32 +206,39 @@ export function CreatableSpecSelect({
   }, [fieldName]);
 
   // Load catalog-associated grade/finish (and other master spec options) for the selected product.
+  // Grade/finish ignore categoryId — product auto-sets category and must not retrigger a slow refetch.
+  // Fixed option lists (canCreate=false with provided options) never merge master/API values.
+  const hasFixedOptions = !canCreate && rawOptions.length > 0;
+  const hideSearch = CATALOG_MASTER_FIELDS.has(fieldName);
+  const scopedCategoryId = CATALOG_MASTER_FIELDS.has(fieldName) ? undefined : categoryId;
   useEffect(() => {
     let cancelled = false;
-    setFetchedOptions([]);
     if (!fieldName) return;
+    if (hasFixedOptions) {
+      setFetchedOptions([]);
+      setOptionsLoading(false);
+      return;
+    }
 
-    const params = new URLSearchParams({ fieldName, active: "true" });
-    if (productId) params.set("productId", productId);
-    if (categoryId) params.set("categoryId", categoryId);
+    const cacheKey = specOptionsCacheKey(fieldName, productId, scopedCategoryId);
+    const cached = readCachedSpecOptions(cacheKey);
+    if (cached) {
+      setFetchedOptions(cached);
+      setOptionsLoading(false);
+      return;
+    }
 
+    // Avoid showing the previous product's grades/finishes while the next list loads.
+    setFetchedOptions([]);
     setOptionsLoading(true);
     void (async () => {
       try {
-        const res = await fetch(`/api/v1/masters/spec-options?${params.toString()}`);
-        const json = await res.json().catch(() => null);
-        if (cancelled || !res.ok) return;
-        const options = (json?.data?.options ?? []) as SpecOption[];
-        setFetchedOptions(
-          options
-            .filter((opt) => opt?.value?.trim())
-            .map((opt) => ({
-              id: opt.id,
-              value: String(opt.value).trim(),
-              label: (opt.label || opt.value).trim(),
-              unit: opt.unit,
-            })),
-        );
+        const options = await fetchSpecOptions({
+          fieldName,
+          productId,
+          categoryId: scopedCategoryId,
+        });
+        if (!cancelled) setFetchedOptions(options);
       } catch {
         if (!cancelled) setFetchedOptions([]);
       } finally {
@@ -164,7 +249,7 @@ export function CreatableSpecSelect({
     return () => {
       cancelled = true;
     };
-  }, [fieldName, productId, categoryId]);
+  }, [fieldName, productId, scopedCategoryId, hasFixedOptions]);
 
   // Modal / Inline Add State
   const [isAdding, setIsAdding] = useState(false);
@@ -180,11 +265,10 @@ export function CreatableSpecSelect({
   // Normalize all options to { value, label } and sort them
   const formattedOptions = useMemo(() => {
     const map = new Map<string, SpecOption>();
-    // Grade/Finish on a selected product: only catalog associations (not old variant free-text).
-    // Wire uses finishOrCondition — same Finish Master list as finish.
-    const catalogMasterField =
-      fieldName === "grade" || fieldName === "finish" || fieldName === "finishOrCondition";
-    const catalogOnly = catalogMasterField && Boolean(productId);
+    // Grade/Finish on a selected product: prefer catalog associations (not old variant free-text).
+    // While the first fetch is in flight, keep variant options visible so the dropdown is not empty.
+    const catalogMasterField = CATALOG_MASTER_FIELDS.has(fieldName);
+    const catalogOnly = catalogMasterField && Boolean(productId) && !optionsLoading;
     const allOptions = catalogOnly
       ? [...fetchedOptions, ...createdOptions]
       : [...fetchedOptions, ...rawOptions, ...createdOptions];
@@ -220,7 +304,7 @@ export function CreatableSpecSelect({
     }
 
     return Array.from(map.values()).sort((a, b) => compareSpecOptions(a.value, b.value, fieldName));
-  }, [fetchedOptions, rawOptions, createdOptions, value, unit, isNumeric, fieldName, productId]);
+  }, [fetchedOptions, rawOptions, createdOptions, value, unit, isNumeric, fieldName, productId, optionsLoading]);
 
   // Filter options based on search query
   const filteredOptions = useMemo(() => {
@@ -249,14 +333,14 @@ export function CreatableSpecSelect({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen]);
 
-  // Auto focus search when dropdown opens
+  // Auto focus search when dropdown opens (skipped for Grade / Finish)
   useEffect(() => {
-    if (isOpen && !isAdding) {
+    if (isOpen && !isAdding && !hideSearch) {
       setTimeout(() => {
         searchInputRef.current?.focus();
       }, 50);
     }
-  }, [isOpen, isAdding]);
+  }, [isOpen, isAdding, hideSearch]);
 
   // Auto focus input when add form opens
   useEffect(() => {
@@ -359,6 +443,12 @@ export function CreatableSpecSelect({
       setCreatedOptions((prev) => [...prev, createdOpt]);
       onChange(createdOpt.value);
       onOptionAdded?.(createdOpt);
+      const cacheKey = specOptionsCacheKey(fieldName, productId, scopedCategoryId);
+      const cached = readCachedSpecOptions(cacheKey) ?? fetchedOptions;
+      rememberSpecOptions(cacheKey, [
+        ...cached.filter((opt) => normalize(opt.value) !== normalize(createdOpt.value)),
+        createdOpt,
+      ]);
 
       // Broadcast event so other spec dropdowns on the screen see the new option
       window.dispatchEvent(
@@ -438,31 +528,33 @@ export function CreatableSpecSelect({
         <div className="absolute left-0 top-full z-50 mt-1.5 w-full min-w-[220px] rounded-xl border border-border bg-card p-1.5 shadow-xl animate-in fade-in zoom-in-95">
           {!isAdding ? (
             <>
-              {/* Search Box */}
-              <div className="relative mb-1 px-1">
-                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      setIsOpen(false);
-                    } else if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (filteredOptions.length === 1) {
-                        onChange(filteredOptions[0].value);
+              {/* Search Box — hidden for Grade / Finish / Finish-or-condition */}
+              {!hideSearch ? (
+                <div className="relative mb-1 px-1">
+                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
                         setIsOpen(false);
-                      } else if (!hasExactMatch && search.trim() && canCreate) {
-                        handleOpenAdd(search.trim());
+                      } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (filteredOptions.length === 1) {
+                          onChange(filteredOptions[0].value);
+                          setIsOpen(false);
+                        } else if (!hasExactMatch && search.trim() && canCreate) {
+                          handleOpenAdd(search.trim());
+                        }
                       }
-                    }
-                  }}
-                  placeholder={`Search ${label.toLowerCase()}…`}
-                  className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-2 text-xs text-foreground outline-none focus:border-info focus:ring-1 focus:ring-info"
-                />
-              </div>
+                    }}
+                    placeholder={`Search ${label.toLowerCase()}…`}
+                    className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-2 text-xs text-foreground outline-none focus:border-info focus:ring-1 focus:ring-info"
+                  />
+                </div>
+              ) : null}
 
               {/* Options List */}
               <ul
@@ -475,8 +567,7 @@ export function CreatableSpecSelect({
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     Loading {label.toLowerCase()} options…
                   </li>
-                ) : null}
-                {filteredOptions.length > 0 ? (
+                ) : filteredOptions.length > 0 ? (
                   filteredOptions.map((opt) => {
                     const isSelected = opt.value === value;
                     return (
@@ -505,11 +596,17 @@ export function CreatableSpecSelect({
                     No matching {label.toLowerCase()} found.
                   </li>
                 )}
+                {optionsLoading && filteredOptions.length > 0 ? (
+                  <li className="flex items-center gap-2 px-2.5 py-2 text-[11px] text-muted">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Updating {label.toLowerCase()} list…
+                  </li>
+                ) : null}
               </ul>
 
-              {/* Bottom Action: + Add New Option */}
-              <div className="mt-1 border-t border-border pt-1">
-                {canCreate ? (
+              {/* Bottom Action: + Add New Option (hidden for fixed option lists) */}
+              {canCreate ? (
+                <div className="mt-1 border-t border-border pt-1">
                   <button
                     type="button"
                     onClick={() => handleOpenAdd()}
@@ -522,21 +619,8 @@ export function CreatableSpecSelect({
                         : `+ Add new ${label.toLowerCase()}`}
                     </span>
                   </button>
-                ) : (
-                  <div
-                    title={permissionHint}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs text-muted bg-muted/10 cursor-not-allowed opacity-75"
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <Plus className="h-3.5 w-3.5 shrink-0" />
-                      + Add new {label.toLowerCase()}
-                    </span>
-                    <span className="text-[10px] font-normal italic text-muted-foreground ml-1 shrink-0">
-                      (Ask an admin to add this)
-                    </span>
-                  </div>
-                )}
-              </div>
+                </div>
+              ) : null}
             </>
           ) : (
             /* Inline Add Dialog */

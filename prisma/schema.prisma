@@ -1174,6 +1174,10 @@ model Customer {
   code      String
   name      String
   phone     String?
+  /** CASH | CREDIT — how this customer typically pays. */
+  customerType String     @default("CREDIT") @map("customer_type")
+  /** Suggested advance when customerType is CASH. */
+  defaultAdvanceAmount Decimal? @map("default_advance_amount") @db.Decimal(18, 2)
   repeatOrderFollowUpDays Int? @map("repeat_order_follow_up_days")
   isDemo    Boolean      @default(false) @map("is_demo")
   plant     Plant        @relation(fields: [plantId], references: [id])
@@ -1535,6 +1539,8 @@ model Lead {
   address           String?
   attendedById      String?   @map("attended_by_id") @db.Uuid
   officeRemarks     String?   @map("office_remarks")
+  /** CASH | CREDIT — payment type for this enquiry / customer. */
+  customerType      String    @default("CREDIT") @map("customer_type")
   advancePayment    Decimal   @default(0) @map("advance_payment") @db.Decimal(18, 2)
   requiredDeliveryDate DateTime? @map("required_delivery_date") @db.Date
   promisedDeliveryDate DateTime? @map("promised_delivery_date") @db.Date

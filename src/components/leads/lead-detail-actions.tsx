@@ -52,7 +52,17 @@ export function LeadDetailActions({
   canConvert: boolean;
   canManage: boolean;
   customer: { name: string; contact: string; phone: string; email: string | null; address: string | null; linked: string | null };
-  items: { id: string; productId: string | null; productName: string; quantity: string; uom: string; targetPrice: string; configuredPrice: string; specifications: Record<string, unknown> }[];
+  items: {
+    id: string;
+    productId: string | null;
+    parentProductId?: string | null;
+    productName: string;
+    quantity: string;
+    uom: string;
+    targetPrice: string;
+    configuredPrice: string;
+    specifications: Record<string, unknown>;
+  }[];
   products: { id: string; name: string; uom: string; categoryId: string; minOrderQty?: string | null }[];
   promisedDate?: string;
   requiredDeliveryDate?: string;
@@ -123,9 +133,16 @@ export function LeadDetailActions({
   const legacyVerificationStage = status === "VERIFICATION_PENDING";
   const preQualified = ["NEW", "CONTACTED", "FOLLOW_UP", "ON_HOLD", "VERIFICATION_PENDING"].includes(status);
   const selectedQuotation = quotationOptions.find((row) => row.id === acceptedQuotationId) ?? null;
-  const missingProductLines = items.filter((item) => !productSelections[item.id]);
+  // Free-spec lines (parent product + lead price) can convert without a pre-linked MaterialMaster —
+  // convert API auto-links/creates the sales product from lead specs.
+  const blockedProductLines = items.filter((item) => {
+    if (productSelections[item.id] || item.productId) return false;
+    const unitPrice = prices[item.id] || item.targetPrice || item.configuredPrice || "";
+    const hasFreeSpec = Boolean(item.parentProductId) && Boolean(unitPrice) && Number(unitPrice) > 0;
+    return !hasFreeSpec;
+  });
   const canConfirmConvert =
-    Boolean(acceptedQuotationId) && missingProductLines.length === 0 && items.length > 0;
+    Boolean(acceptedQuotationId) && blockedProductLines.length === 0 && items.length > 0;
   const isPromisedLatePreview = Boolean(
     initialRequired && initialPromised && initialPromised > initialRequired,
   );
@@ -364,6 +381,23 @@ export function LeadDetailActions({
                 Confirm quantity and UOM. Once checked, you can create the <strong>Sales Order</strong>.
               </p>
             </div>
+            <div className="rounded-lg border border-border/70 bg-background/60 px-3 py-2.5">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">Lead quantity &amp; UOM</p>
+              {items.length === 0 ? (
+                <p className="mt-1.5 text-sm text-muted">No requested items on this lead.</p>
+              ) : (
+                <ul className="mt-1.5 space-y-1.5">
+                  {items.map((item) => (
+                    <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
+                      <span className="min-w-0 truncate font-medium">{item.productName}</span>
+                      <span className="shrink-0 tabular-nums font-semibold">
+                        Qty {item.quantity} · {formatUomLabel(item.uom)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <div className="grid gap-2.5 text-sm">
               {VERIFY_CHECKS.map(({ key, label, detail }) => (
                 <label
@@ -493,22 +527,27 @@ export function LeadDetailActions({
                     Create a quotation, get senior price approval, and mark it sent on this lead — then convert.
                   </AlertCallout>
                 ) : null}
-                {missingProductLines.length ? (
+                {blockedProductLines.length ? (
                   <AlertCallout>
-                    {missingProductLines.length} line(s) still need a linked sales product on the lead /
-                    quotation before the sales order can be created.
+                    {blockedProductLines.length} line(s) still need a product and positive unit price
+                    before the sales order can be created.
                   </AlertCallout>
                 ) : null}
                 <div className="space-y-3">
                   {items.map((item) => {
-                    const selectedProductId = productSelections[item.id] || "";
+                    const selectedProductId = productSelections[item.id] || item.productId || "";
                     const available = selectedProductId ? stockByProduct[selectedProductId] ?? 0 : 0;
                     const qty = Number(item.quantity);
                     const product = products.find((row) => row.id === selectedProductId);
                     const moq = product?.minOrderQty ? Number(product.minOrderQty) : null;
+                    const unitPrice = prices[item.id] || item.targetPrice || item.configuredPrice || "";
+                    const isFreeSpec =
+                      !selectedProductId &&
+                      Boolean(item.parentProductId) &&
+                      Boolean(unitPrice) &&
+                      Number(unitPrice) > 0;
                     const inStockHint =
                       selectedProductId && qty > 0 ? available >= qty : null;
-                    const unitPrice = prices[item.id] || item.targetPrice || item.configuredPrice || "";
                     return (
                       <div key={item.id} className="rounded-md border border-border bg-card p-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -516,7 +555,11 @@ export function LeadDetailActions({
                             <p className="font-medium">{item.productName}</p>
                             <p className="text-xs text-muted">
                               {item.quantity} {formatUomLabel(item.uom)}
-                              {product ? ` · ${product.name}` : " · No sales product linked"}
+                              {product
+                                ? ` · ${product.name}`
+                                : isFreeSpec
+                                  ? " · From lead specification"
+                                  : " · No sales product linked"}
                               {selectedProductId
                                 ? ` · Stock ${available.toLocaleString("en-IN")} ${formatUomLabel(product?.uom ?? item.uom)}`
                                 : ""}
@@ -528,14 +571,18 @@ export function LeadDetailActions({
                                 ? "bg-success-soft text-success"
                                 : inStockHint === false
                                   ? "bg-warning-soft text-warning"
-                                  : "bg-neutral-soft text-neutral"
+                                  : isFreeSpec
+                                    ? "bg-info/10 text-info"
+                                    : "bg-neutral-soft text-neutral"
                             }`}
                           >
                             {inStockHint === true
                               ? "Likely in stock"
                               : inStockHint === false
                                 ? "Likely must produce"
-                                : "Product pending"}
+                                : isFreeSpec
+                                  ? "Lead specs"
+                                  : "Product pending"}
                           </span>
                         </div>
                         <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
@@ -545,7 +592,9 @@ export function LeadDetailActions({
                           </div>
                           <div>
                             <dt className="text-muted">Sales product</dt>
-                            <dd className="font-medium">{product?.name || "—"}</dd>
+                            <dd className="font-medium">
+                              {product?.name || (isFreeSpec ? "Auto from lead" : "—")}
+                            </dd>
                           </div>
                         </dl>
                         {moq != null && qty < moq ? (
@@ -568,7 +617,8 @@ export function LeadDetailActions({
                           quotationId: acceptedQuotationId,
                           lines: items.map((item) => ({
                             leadItemId: item.id,
-                            productId: productSelections[item.id],
+                            productId:
+                              productSelections[item.id] || item.productId || undefined,
                             unitPrice: prices[item.id] || undefined,
                           })),
                         },

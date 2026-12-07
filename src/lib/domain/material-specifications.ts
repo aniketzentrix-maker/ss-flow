@@ -54,6 +54,8 @@ export type ProductSpecificationKey =
   | "finishOrCondition"
   | "productForm"
   | "cutProfile"
+  | "cutProfileOther"
+  | "cutProfileRemarks"
   | "designReference"
   | "bundleReference"
   | "shapeDesign"
@@ -115,6 +117,8 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "thickness", label: "Thickness", unit: "mm" },
     { key: "finish", label: "Finish" },
     { key: "cutProfile", label: "Cut profile" },
+    { key: "cutProfileOther", label: "Other cut profile" },
+    { key: "cutProfileRemarks", label: "Cut profile remarks" },
     { key: "requiredDimensions", label: "Required dimensions" },
     { key: "designReference", label: "Design reference" },
   ],
@@ -150,7 +154,6 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "thickness", label: "Thickness", unit: "mm" },
     { key: "length", label: "Length", unit: "mm" },
     { key: "breadth", label: "Breadth", unit: "mm" },
-    { key: "productionRemarks", label: "Production remarks" },
   ],
   custom_farma: [
     { key: "materialFamily", label: "Raw material family" },
@@ -159,14 +162,12 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "thickness", label: "Thickness", unit: "mm" },
     { key: "length", label: "Length", unit: "mm" },
     { key: "breadth", label: "Breadth", unit: "mm" },
-    { key: "productionRemarks", label: "Production remarks" },
   ],
   other: [
     { key: "materialFamily", label: "Raw material family" },
     { key: "grade", label: "Raw material grade" },
     { key: "thickness", label: "Material thickness", unit: "mm" },
     { key: "finish", label: "Finish" },
-    { key: "productionRemarks", label: "Production remarks" },
   ],
 };
 

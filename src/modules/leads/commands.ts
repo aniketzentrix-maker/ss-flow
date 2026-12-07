@@ -23,7 +23,10 @@ import {
   type LeadSource,
   type LeadStatus,
 } from "@/modules/leads/status";
-import { markQuotationAccepted } from "@/modules/leads/quotations/commands";
+import {
+  markQuotationAccepted,
+  notifyLeadCreatorOfSeniorPriceChange,
+} from "@/modules/leads/quotations/commands";
 import { quotationCanAcceptOnConvert } from "@/modules/leads/quotations/status";
 import { formatLostReasonLegacyColumn } from "@/modules/leads/lost-reason";
 import {
@@ -40,14 +43,20 @@ import {
   resolveProductFieldConfig,
 } from "@/lib/domain/product-spec-fields";
 import { isValidGstin, leadIdentityPatch } from "@/modules/leads/duplicates";
+import {
+  isCashCustomer,
+  normalizeCustomerType,
+} from "@/modules/customers/customer-type";
 import { normalizeLeadOrderType } from "@/modules/leads/order-type";
 import { resolveOrCreateCustomerForLead } from "@/modules/leads/resolve-customer";
 import { normalizeLeadPriority } from "@/modules/leads/status";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { normalizeUom } from "@/lib/domain/uom";
 import { hashPassword } from "@/lib/auth/password";
-import { validateProductUom } from "@/modules/uom/service";
+import { getAllowedUomsForProduct, validateProductUom } from "@/modules/uom/service";
 import { draftPublishClearFields } from "@/modules/leads/draft-commands";
+import { ensureLeadItemMaterialLink } from "@/modules/leads/apply-catalog-rate";
+import { prisma } from "@/db";
 import {
   calculateLeadItemWeightKg,
   requiresDimensionsForPieceWeight,
@@ -209,6 +218,10 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
   const variantById = new Map(variants.map((row) => [row.id, row]));
   const parentById = new Map(parents.map((row) => [row.id, row]));
   const uomCache = new Map<string, { unitId: string; uom: string }>();
+  const allowedUomsByParent = new Map<
+    string,
+    Awaited<ReturnType<typeof getAllowedUomsForProduct>>
+  >();
 
   for (const line of items) {
     if (
@@ -347,15 +360,38 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
         unitId = cached.unitId;
         uom = cached.uom;
       } else {
-        const validated = await validateProductUom(
-          parentProductId,
-          plantId,
-          { unitId, uomSymbol: uom },
-          tx,
-        );
-        unitId = validated.unit.id;
-        uom = validated.unit.symbol;
-        uomCache.set(cacheKey, { unitId, uom });
+        let allowed = allowedUomsByParent.get(parentProductId);
+        if (!allowed) {
+          // Prefer plant-scoped product; fall back to validateProductUom for twin plants.
+          try {
+            allowed = await getAllowedUomsForProduct(parentProductId, plantId, tx);
+            allowedUomsByParent.set(parentProductId, allowed);
+          } catch {
+            allowed = [];
+          }
+        }
+        const symbol = uom.toUpperCase();
+        const match =
+          (unitId ? allowed.find((row) => row.id === unitId) : undefined) ||
+          (symbol ? allowed.find((row) => row.symbol.toUpperCase() === symbol) : undefined);
+        if (match) {
+          unitId = match.id;
+          uom = match.symbol;
+          uomCache.set(cacheKey, { unitId, uom });
+        } else {
+          const validated = await validateProductUom(
+            parentProductId,
+            plantId,
+            { unitId, uomSymbol: uom },
+            tx,
+          );
+          unitId = validated.unit.id;
+          uom = validated.unit.symbol;
+          uomCache.set(cacheKey, { unitId, uom });
+          if (validated.allowed?.length) {
+            allowedUomsByParent.set(parentProductId, validated.allowed);
+          }
+        }
       }
     }
     const resolvedProduct = line.productVariantId
@@ -451,6 +487,7 @@ export async function createLeadManual(
     result?: string;
     resultReason?: string;
     officeRemarks?: string;
+    customerType?: string;
     advancePayment?: string;
     gstin?: string;
     orderType?: string;
@@ -513,6 +550,10 @@ export async function createLeadManual(
       // Same customer may have many leads / sales orders — no duplicate soft-block on create.
       const customerName = input.contactPerson?.trim() || input.customerName.trim();
       const phone = input.phone?.trim() || "";
+      const customerType = normalizeCustomerType(input.customerType);
+      const advancePayment = isCashCustomer(customerType)
+        ? input.advancePayment?.trim() || "0"
+        : "0";
       const customerId = await resolveOrCreateCustomerForLead(
         tx,
         plantId,
@@ -521,6 +562,8 @@ export async function createLeadManual(
           name: input.companyName?.trim() || customerName,
           phone,
           email: input.email,
+          customerType,
+          defaultAdvanceAmount: advancePayment,
           portalPasswordHash,
         },
         session.userId,
@@ -570,7 +613,8 @@ export async function createLeadManual(
         address: input.address?.trim() || null,
         attendedById: input.attendedById ?? null,
         officeRemarks: input.officeRemarks ?? null,
-        advancePayment: input.advancePayment || "0",
+        customerType,
+        advancePayment,
         requiredDeliveryDate: requiredDeliveryDate ? new Date(requiredDeliveryDate) : null,
         promisedDeliveryDate: promisedDeliveryDate ? new Date(promisedDeliveryDate) : null,
         result: input.result ?? "PENDING",
@@ -964,6 +1008,79 @@ export async function convertLeadToSalesOrder(
   key: string | null,
 ) {
   allow(session, "lead.convert");
+
+  // Free-spec lead lines (parent + specs + rate, no MaterialMaster yet) must be linked before
+  // SalesOrderItem.productId is written — do this outside the convert tx.
+  const plantIdsForEnsure = await plantIdsForSession(session);
+  const leadForEnsure = await prisma.lead.findFirst({
+    where: { id: leadId, plantId: { in: plantIdsForEnsure }, deletedAt: null },
+    select: {
+      items: {
+        select: {
+          id: true,
+          productId: true,
+          parentProductId: true,
+          uom: true,
+          specifications: true,
+          priceOffered: true,
+          targetPrice: true,
+          marketPrice: true,
+          itemDescription: true,
+        },
+      },
+    },
+  });
+  if (!leadForEnsure) throw new AppError(404, "NOT_FOUND", "Lead not found.");
+
+  const lineById = new Map(input.lines.map((line) => [line.leadItemId, line]));
+  const unmet = leadForEnsure.items.filter((item) => {
+    const selection = lineById.get(item.id);
+    return !(selection?.productId?.trim() || item.productId) && Boolean(item.parentProductId);
+  });
+  if (unmet.length) {
+    await Promise.all(
+      unmet.map((item, index) => {
+        const rate =
+          item.priceOffered?.toString()?.trim() ||
+          item.targetPrice?.toString()?.trim() ||
+          item.marketPrice?.toString()?.trim() ||
+          lineById.get(item.id)?.unitPrice?.trim() ||
+          "";
+        if (!rate || !(Number(rate) > 0)) {
+          throw new AppError(
+            400,
+            "VALIDATION",
+            `Add a positive unit price for "${item.itemDescription || "requested material"}" before creating the sales order.`,
+          );
+        }
+        return ensureLeadItemMaterialLink(
+          session,
+          {
+            leadId,
+            leadItemId: item.id,
+            parentProductId: item.parentProductId!,
+            specifications: item.specifications,
+            unitRate: rate,
+            uom: item.uom,
+          },
+          key ? `${key}:ensure:${item.id}` : `convert-ensure:${leadId}:${item.id}:${index}`,
+        );
+      }),
+    );
+    const linked = await prisma.leadItem.findMany({
+      where: { leadId, id: { in: unmet.map((row) => row.id) } },
+      select: { id: true, productId: true },
+    });
+    const linkedById = new Map(linked.map((row) => [row.id, row.productId]));
+    input = {
+      ...input,
+      lines: input.lines.map((line) => ({
+        ...line,
+        productId: line.productId || linkedById.get(line.leadItemId) || undefined,
+      })),
+    };
+  }
+
   return runCommand({
     userId: session.userId,
     route: "lead.convert",
@@ -1213,7 +1330,9 @@ export async function convertLeadToSalesOrder(
           poAttachmentUrl: input.poAttachmentUrl?.trim() || null,
           advanceAmount: input.advanceAmount?.trim()
             ? new Decimal(input.advanceAmount.trim())
-            : null,
+            : isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
+              ? lead.advancePayment
+              : null,
           quotationId: acceptedQuotationId,
           deliveryAddress: lead.address?.trim() || null,
           notes: [lead.notes, lead.officeRemarks].filter(Boolean).join("\n\n") || null,
@@ -1403,6 +1522,243 @@ function setOrClearSpec(specs: Record<string, unknown>, key: string, value: stri
   else specs[key] = trimmed;
 }
 
+type LeadHeaderUpdateInput = {
+  contactPerson?: string;
+  contactDesignation?: string;
+  customerName?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  companyName?: string;
+  customerId?: string;
+  source?: LeadSource;
+  priority?: string;
+  gstin?: string;
+  assigneeId?: string;
+  notes?: string;
+  queryDate?: string;
+  queryTime?: string;
+  orderType?: string;
+  attendedById?: string;
+  officeRemarks?: string;
+  customerType?: string;
+  advancePayment?: string;
+};
+
+/**
+ * Update customer / enquiry header fields.
+ * Allowed after conversion too — product lines stay locked via updateLeadItems.
+ */
+export async function updateLeadHeader(
+  session: SessionUser,
+  leadId: string,
+  input: LeadHeaderUpdateInput,
+  key: string | null,
+) {
+  allow(session, "lead.manage");
+  const portalPasswordHash = input.email?.trim()
+    ? await hashPassword(randomPortalPassword())
+    : undefined;
+  return runCommand({
+    userId: session.userId,
+    route: "lead.header",
+    key,
+    run: async (tx) => {
+      const lead = await leadForSession(tx, leadId, session);
+      if (lead.status === "DRAFT") {
+        throw new AppError(
+          409,
+          "INVALID_STATE",
+          "Resume the draft from New Lead to edit it.",
+        );
+      }
+      if (!isValidGstin(input.gstin)) {
+        throw new AppError(400, "VALIDATION", "Enter a valid 15-character GSTIN.");
+      }
+      if (input.assigneeId) {
+        const emp = await tx.employee.findFirst({
+          where: { id: input.assigneeId, plantId: lead.plantId },
+        });
+        if (!emp) throw new AppError(400, "VALIDATION", "Assignee not found.");
+      }
+      if (input.attendedById) {
+        const emp = await tx.employee.findFirst({
+          where: { id: input.attendedById, plantId: lead.plantId },
+        });
+        if (!emp) throw new AppError(400, "VALIDATION", "Attended by employee not found.");
+      }
+
+      const contactPerson =
+        input.contactPerson !== undefined
+          ? input.contactPerson.trim()
+          : lead.contactPerson?.trim() || "";
+      const companyName =
+        input.companyName !== undefined
+          ? input.companyName.trim()
+          : lead.companyName?.trim() || "";
+      const customerName =
+        input.customerName?.trim() ||
+        contactPerson ||
+        companyName ||
+        lead.customerName;
+      if (!customerName || customerName.length < 2) {
+        throw new AppError(
+          400,
+          "VALIDATION",
+          "Contact person or company name is required.",
+        );
+      }
+      const phone =
+        input.phone !== undefined ? input.phone.trim() : lead.phone?.trim() || "";
+      const email =
+        input.email !== undefined
+          ? input.email.trim() || null
+          : lead.email?.trim() || null;
+      const address =
+        input.address !== undefined
+          ? input.address.trim() || null
+          : lead.address?.trim() || null;
+      const customerType = normalizeCustomerType(
+        input.customerType !== undefined ? input.customerType : lead.customerType,
+      );
+      const advancePayment = isCashCustomer(customerType)
+        ? input.advancePayment !== undefined
+          ? input.advancePayment.trim() || "0"
+          : lead.advancePayment?.toString() || "0"
+        : "0";
+
+      const customerId = await resolveOrCreateCustomerForLead(
+        tx,
+        lead.plantId,
+        {
+          customerId: input.customerId || lead.customerId || undefined,
+          name: companyName || customerName,
+          phone,
+          email,
+          customerType,
+          defaultAdvanceAmount: advancePayment,
+          portalPasswordHash,
+        },
+        session.userId,
+      );
+
+      const priority =
+        input.priority !== undefined
+          ? normalizeLeadPriority(input.priority)
+          : lead.priority;
+      const queryDate =
+        input.queryDate !== undefined
+          ? input.queryDate.trim()
+            ? new Date(input.queryDate.trim())
+            : null
+          : undefined;
+      const queryTime =
+        input.queryTime !== undefined
+          ? (() => {
+              const raw = input.queryTime?.trim();
+              if (!raw) return null;
+              const parsed = new Date(
+                raw.includes("T")
+                  ? raw
+                  : `${input.queryDate?.trim() || lead.queryDate?.toISOString().slice(0, 10) || ""}T${raw}`,
+              );
+              return Number.isNaN(parsed.getTime()) ? null : parsed;
+            })()
+          : undefined;
+
+      await tx.lead.update({
+        where: { id: leadId },
+        data: {
+          customerName,
+          email,
+          ...leadIdentityPatch({
+            phone,
+            email,
+            gstin: input.gstin !== undefined ? input.gstin : lead.gstin,
+          }),
+          ...(input.gstin !== undefined
+            ? { gstin: input.gstin?.trim().toUpperCase() || null }
+            : {}),
+          companyName: companyName || null,
+          customerId,
+          ...(input.source !== undefined ? { source: input.source } : {}),
+          ...(input.orderType !== undefined
+            ? { orderType: normalizeLeadOrderType(input.orderType) }
+            : {}),
+          priority,
+          assigneeId:
+            input.assigneeId !== undefined ? input.assigneeId || null : undefined,
+          notes: input.notes !== undefined ? input.notes.trim() || null : undefined,
+          contactPerson: contactPerson || null,
+          contactDesignation:
+            input.contactDesignation !== undefined
+              ? input.contactDesignation.trim() || null
+              : undefined,
+          address,
+          ...(queryDate !== undefined ? { queryDate } : {}),
+          ...(queryTime !== undefined ? { queryTime } : {}),
+          attendedById:
+            input.attendedById !== undefined
+              ? input.attendedById || null
+              : undefined,
+          officeRemarks:
+            input.officeRemarks !== undefined
+              ? input.officeRemarks.trim() || null
+              : undefined,
+          customerType,
+          advancePayment,
+          lastActivityAt: new Date(),
+        },
+      });
+
+      // Keep linked customer master + sales order in sync with contact edits.
+      await tx.customer.update({
+        where: { id: customerId },
+        data: {
+          name: companyName || customerName,
+          phone: phone || null,
+        },
+      });
+      if (lead.salesOrderId) {
+        await tx.salesOrder.update({
+          where: { id: lead.salesOrderId },
+          data: {
+            customerId,
+            ...(input.address !== undefined
+              ? { deliveryAddress: address }
+              : {}),
+            ...(input.customerType !== undefined || input.advancePayment !== undefined
+              ? {
+                  advanceAmount: isCashCustomer(customerType)
+                    ? new Decimal(advancePayment || "0")
+                    : null,
+                }
+              : {}),
+          },
+        });
+      }
+
+      await addLeadActivity(tx, {
+        leadId,
+        userId: session.userId,
+        activityType: "update",
+        description: lead.salesOrderId
+          ? "Updated customer details on converted lead (sales order customer synced)."
+          : "Updated lead customer and enquiry details.",
+      });
+
+      await audit(tx, {
+        userId: session.userId,
+        action: "lead.header",
+        resource: "lead",
+        resourceId: leadId,
+      });
+
+      return { id: leadId };
+    },
+  });
+}
+
 /** Update requested items while official follow-up result is still PENDING. */
 export async function updateLeadItems(
   session: SessionUser,
@@ -1444,6 +1800,7 @@ export async function updateLeadItems(
         }
       }
 
+      let offerRatesChanged = false;
       for (const line of input.items) {
         const current = byId.get(line.id)!;
         const specs = { ...parseSpecifications(current.specifications) };
@@ -1523,6 +1880,16 @@ export async function updateLeadItems(
         // Keep target/market/offer in sync when rate is set from the edit-item form
         // so final quotation pending-rate checks pass (same as lead create).
         const targetPrice = priceOffered;
+        if (priceOffered !== undefined) {
+          const prevOffer = current.priceOffered?.toString() ?? "";
+          const nextOffer = priceOffered?.toString() ?? "";
+          if (prevOffer !== nextOffer) offerRatesChanged = true;
+        }
+        if (marketPrice !== undefined) {
+          const prevMarket = current.marketPrice?.toString() ?? "";
+          const nextMarket = marketPrice?.toString() ?? "";
+          if (prevMarket !== nextMarket) offerRatesChanged = true;
+        }
 
         await tx.leadItem.update({
           where: { id: line.id },
@@ -1583,6 +1950,17 @@ export async function updateLeadItems(
         activityType: "update",
         description: `Updated ${input.items.length} requested item line(s).`,
       });
+
+      if (offerRatesChanged) {
+        await notifyLeadCreatorOfSeniorPriceChange(tx, {
+          session,
+          plantId: lead.plantId,
+          leadId,
+          leadNumber: lead.leadNumber,
+          leadCreatedById: lead.createdById,
+          summary: "offer / market rates on requested items",
+        });
+      }
 
       return { id: leadId, itemCount: input.items.length };
     },

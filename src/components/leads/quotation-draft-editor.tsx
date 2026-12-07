@@ -40,6 +40,10 @@ type QuotationDetail = {
   loadingCharges: string;
   gstPercent: string;
   notes: string | null;
+  lead?: {
+    advancePayment?: string | null;
+    customerType?: string | null;
+  } | null;
   items: {
     id: string;
     leadItemId: string | null;
@@ -175,6 +179,7 @@ export function QuotationDraftEditor({
   const [freightOption, setFreightOption] = useState<FreightOption>("NO_FREIGHT");
   const [gstPercent, setGstPercent] = useState("18");
   const [notes, setNotes] = useState("");
+  const [advancePayment, setAdvancePayment] = useState("0");
   const [lines, setLines] = useState<LineDraft[]>([]);
 
   const loadDetail = useCallback(async () => {
@@ -205,6 +210,7 @@ export function QuotationDraftEditor({
             : "18";
       setGstPercent(shared);
       setNotes(data.notes ?? "");
+      setAdvancePayment(data.lead?.advancePayment?.toString().trim() || "0");
     } finally {
       setLoading(false);
     }
@@ -312,6 +318,7 @@ export function QuotationDraftEditor({
       thirdPartyInspection: false,
       paymentTerms: undefined,
       deliveryTerms: freightTermsLabel(freightOption),
+      advancePayment: advancePayment.trim() || "0",
       items: lines.map((line) => ({
         leadItemId: line.leadItemId,
         productId: line.productId,
@@ -558,6 +565,19 @@ export function QuotationDraftEditor({
               <option value="EXTRA">Extra</option>
               <option value="NO_FREIGHT">No Freight Cost</option>
             </select>
+          </Field>
+          <Field label="Advance amount">
+            <input
+              className={controlClass}
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={advancePayment}
+              disabled={!canEdit}
+              onChange={(e) => setAdvancePayment(e.target.value)}
+              placeholder="From lead cash advance"
+            />
           </Field>
           <Field label="Notes">
             <textarea className={`${controlClass} min-h-16 py-2`} value={notes} disabled={!canEdit} onChange={(e) => setNotes(e.target.value)} />

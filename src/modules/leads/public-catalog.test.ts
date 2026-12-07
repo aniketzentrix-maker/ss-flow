@@ -175,7 +175,6 @@ test("known seeded catalog records are repaired in the public response", () => {
       grade: "304",
       finish: "2B",
       thickness: "0.80",
-      productionRemarks: "confirm with production",
     },
   );
 });

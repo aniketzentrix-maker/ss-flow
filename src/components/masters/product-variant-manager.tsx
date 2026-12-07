@@ -258,6 +258,7 @@ export function ProductVariantManager({
   };
 
   const optionsForField = (field: ProductSpecField) => {
+    if (field.options?.length) return [...field.options];
     if (field.key === "grade") return grades.map((g) => g.name);
     if (field.key === "finish") return finishes.map((f) => f.name);
     const fromVariants = rows.flatMap((variant) => {
@@ -510,8 +511,14 @@ export function ProductVariantManager({
             value={value}
             onChange={(val) => setDraftField(field.key, val)}
             options={optionsForField(field)}
-            productId={productId}
-            placeholder={`Select or add ${field.label.toLowerCase()}…`}
+            productId={field.options?.length ? undefined : productId}
+            canCreate={field.allowCreate !== false && !field.options?.length}
+            placeholder={
+              field.placeholder ||
+              (field.options?.length
+                ? `Select ${field.label.toLowerCase()}…`
+                : `Select or add ${field.label.toLowerCase()}…`)
+            }
             className="mt-1"
           />
         </label>

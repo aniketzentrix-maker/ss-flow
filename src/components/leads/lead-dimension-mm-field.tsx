@@ -17,7 +17,14 @@ const unitToggleClass = (active: boolean) =>
       : "border-border bg-card text-muted hover:bg-muted/40"
   }`;
 
-type DimensionSpecKey = "diameter" | "wireDiameterMm" | "innerDiameterMm" | "outerDiameterMm";
+type DimensionSpecKey =
+  | "diameter"
+  | "wireDiameterMm"
+  | "innerDiameterMm"
+  | "outerDiameterMm"
+  | "length";
+
+export type LeadDimensionSpecKey = DimensionSpecKey;
 
 export function LeadDimensionMmField({
   specKey,

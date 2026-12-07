@@ -34,12 +34,17 @@ import { LeadQuotationsPanel } from "@/components/leads/lead-quotations-panel";
 import { LeadSentQuotationDownloads } from "@/components/leads/lead-sent-quotation-downloads";
 import { SpecConversionCell } from "@/components/leads/spec-conversion-cell";
 import {
+  diameterDisplayToken,
   inchDimensionDisplayParts,
   INCH_CONVERTIBLE_SPEC_KEYS,
+  isInchConvertibleSpecKey,
+  lengthDisplayToken,
   thicknessDisplayParts,
+  widthDisplayToken,
 } from "@/lib/domain/dimension-units";
 import { listSentQuotationsForLead } from "@/modules/leads/quotations/queries";
 import { materialAvailableQtyMap } from "@/modules/leads/stock-check";
+import { customerTypeLabel, isCashCustomer } from "@/modules/customers/customer-type";
 import { leadOrderTypeLabel } from "@/modules/leads/order-type";
 import { lostReasonLabel } from "@/modules/leads/lost-reason";
 import {
@@ -148,9 +153,9 @@ function collectLeadItemSpecEntries(row: LeadItemSpecRow) {
   if (row.mfgLeadDays != null) add("Est. lead time (days)", row.mfgLeadDays);
   add("Grade", row.grade !== "—" ? row.grade : specs.grade);
   add("Thickness", row.thickness !== "—" ? row.thickness : specs.thickness);
-  add("Width", specs.width);
-  add("Length", specs.length);
-  add("Diameter", specs.diameter);
+  add("Width", widthDisplayToken(specs));
+  add("Length", lengthDisplayToken(specs));
+  add("Diameter", diameterDisplayToken("diameter", specs));
   const omitted = new Set([
     "designForm",
     "design_form",
@@ -178,9 +183,15 @@ function collectLeadItemSpecEntries(row: LeadItemSpecRow) {
     "finish",
     ...ALWAYS_HIDDEN_SPEC_KEYS,
   ]);
-  for (const [key, value] of Object.entries(specs))
-    if (!omitted.has(key) && value != null && value !== "")
-      add(specLabel(key), value);
+  for (const [key, value] of Object.entries(specs)) {
+    if (omitted.has(key) || value == null || value === "") continue;
+    if (isInchConvertibleSpecKey(key) && key !== "length" && key !== "diameter") {
+      const token = diameterDisplayToken(key, specs);
+      if (token) add(specLabel(key), token);
+      continue;
+    }
+    add(specLabel(key), value);
+  }
   return picked;
 }
 
@@ -192,9 +203,15 @@ function formatItemDimensions(
   },
 ) {
   const parts: string[] = [];
-  const width = specs.width ?? item.product?.width;
-  const length = specs.length ?? item.product?.length;
-  const diameter = specs.diameter;
+  const widthGaugeLabel =
+    specs.thicknessInputUnit === "gauge" ? widthDisplayToken(specs) : "";
+  const width = widthGaugeLabel || (specs.width ?? item.product?.width);
+  const lengthInchLabel =
+    specs.lengthInputUnit === "inch" ? lengthDisplayToken(specs) : "";
+  const length = lengthInchLabel || (specs.length ?? item.product?.length);
+  const diameterInchLabel =
+    specs.diameterInputUnit === "inch" ? diameterDisplayToken("diameter", specs) : "";
+  const diameter = diameterInchLabel || specs.diameter;
   const size = specs.size ?? item.sizeOrCapacity;
   if (width != null && width !== "" && length != null && length !== "")
     parts.push(`${cleanValue(width)} × ${cleanValue(length)}`);
@@ -243,13 +260,9 @@ function specsAlreadyInColumns(
   if (row.finish && row.finish !== "—") skip.add("Finish");
   if (row.packing && row.packing !== "—") skip.add("Packing");
   if (row.diameter && row.diameter !== "—") skip.add("Diameter");
-  const length = row.specs.length;
-  if (
-    length != null &&
-    length !== "" &&
-    row.dimensions.includes(cleanValue(length))
-  )
-    skip.add("Length");
+  const lengthToken = lengthDisplayToken(row.specs);
+  const lengthShown = lengthToken || (row.specs.length == null ? "" : cleanValue(row.specs.length));
+  if (lengthShown && row.dimensions.includes(lengthShown)) skip.add("Length");
   return skip;
 }
 
@@ -330,16 +343,26 @@ export default async function LeadDetailPage({
     const packing = cleanValue(item.packing);
     const diameterKey = primaryInchDimensionKey(specs);
     const diameterPlain =
-      diameterKey && specs[diameterKey] != null && specs[diameterKey] !== ""
+      diameterKey &&
+      diameterKey !== "length" &&
+      specs[diameterKey] != null &&
+      specs[diameterKey] !== ""
         ? cleanValue(specs[diameterKey])
         : "—";
     const thicknessParts = thicknessDisplayParts(
       specs,
       item.gaugeThicknessMm?.toString() ?? item.product?.thickness?.toString(),
     );
-    const diameterParts = diameterKey
-      ? inchDimensionDisplayParts(diameterKey, specs)
-      : null;
+    const diameterParts =
+      diameterKey && diameterKey !== "length"
+        ? inchDimensionDisplayParts(diameterKey, specs)
+        : null;
+    const lengthParts =
+      specs.length != null && specs.length !== ""
+        ? inchDimensionDisplayParts("length", specs)
+        : specs.lengthInputUnit === "inch"
+          ? inchDimensionDisplayParts("length", specs)
+          : null;
     const baseRow: LeadItemSpecRow = {
       specs,
       description: String(
@@ -392,6 +415,7 @@ export default async function LeadDetailPage({
       finish,
       diameterPlain,
       diameterParts,
+      lengthParts,
       thicknessParts,
       packing,
       inlineSpecs: inlineSpecs.length ? specCell(inlineSpecs) : null,
@@ -446,6 +470,8 @@ export default async function LeadDetailPage({
     const final = computeFinalAmountInclusiveOfGst(taxable, gstPercent);
     return final ? formatPrice(final) : "—";
   };
+  const canEditCustomer =
+    session.permissions.has("lead.manage") && lead.status !== "DRAFT";
   const canEditRequestedItems =
     session.permissions.has("lead.manage") &&
     (lead.result ?? "PENDING").toUpperCase() === "PENDING" &&
@@ -559,6 +585,9 @@ export default async function LeadDetailPage({
       diameterDisplay: row.diameterParts ? (
         <SpecConversionCell parts={row.diameterParts} />
       ) : null,
+      lengthDisplay: row.lengthParts ? (
+        <SpecConversionCell parts={row.lengthParts} />
+      ) : null,
       dimensionsDisplay: row.dimensions,
       specificationsDisplay: row.inlineSpecs,
       requiredDeliveryLabel: row.requiredDelivery,
@@ -658,6 +687,7 @@ export default async function LeadDetailPage({
             items={lead.items.map((item) => ({
               id: item.id,
               productId: item.productId,
+              parentProductId: item.parentProductId ?? null,
               productName:
                 item.product?.name ??
                 item.itemDescription ??
@@ -874,7 +904,14 @@ export default async function LeadDetailPage({
         </CreateDialog>
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-4">
-        <SectionCard title="Customer & contact">
+        <SectionCard
+          title="Customer & contact"
+          action={
+            canEditCustomer ? (
+              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
+            ) : undefined
+          }
+        >
           <FieldGrid
             fields={[
               { label: "Customer / company", value: companyName },
@@ -901,6 +938,14 @@ export default async function LeadDetailPage({
                 value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
                 subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
               },
+              {
+                label: "Customer type",
+                value: customerTypeLabel(lead.customerType),
+                subline:
+                  isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
+                    ? `Advance ₹${lead.advancePayment.toString()}`
+                    : undefined,
+              },
               { label: "Address", value: lead.address },
               {
                 label: "Enquiry date / time",
@@ -916,7 +961,15 @@ export default async function LeadDetailPage({
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
           </div>
         </SectionCard>
-        <SectionCard title="Required items" count={lead.items.length}>
+        <SectionCard
+          title="Required items"
+          count={lead.items.length}
+          action={
+            canEditRequestedItems ? (
+              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit products</DetailActionLink>
+            ) : undefined
+          }
+        >
           <LeadRequestedItemsPanel
             leadId={lead.id}
             canEdit={canEditRequestedItems}

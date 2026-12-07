@@ -6,6 +6,7 @@ import {
   leadActivitySchema,
   leadAssignSchema,
   leadConvertSchema,
+  leadHeaderUpdateSchema,
   leadItemsUpdateSchema,
   leadStatusChangeSchema,
   leadVerifySchema,
@@ -19,6 +20,7 @@ import {
   verifyLead,
   softDeleteLead,
   updateLeadDeliveryDates,
+  updateLeadHeader,
   updateLeadItems,
   updateLeadNegotiation,
 } from "@/modules/leads/commands";
@@ -64,6 +66,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       const session = await requirePermission("lead.manage");
       const body = await readJson(request, deliveryDatesSchema);
       return jsonData(await updateLeadDeliveryDates(session, id, body, key));
+    }
+    if (action === "header" || action === "update") {
+      const session = await requirePermission("lead.manage");
+      const body = await readJson(request, leadHeaderUpdateSchema);
+      return jsonData(await updateLeadHeader(session, id, body, key));
     }
     if (action === "items") {
       const session = await requirePermission("lead.manage");

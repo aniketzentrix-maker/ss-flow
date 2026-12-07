@@ -8,7 +8,8 @@ import { Button, Field, controlClass, emailInputProps, emailValidation, mobileIn
 import { usePost } from "@/components/use-post";
 import { ROLE_LABELS } from "@/lib/permissions";
 
-const USER_CREATE_ROLES = ["employee", "customer", "supplier"] as const;
+/** Customer portal logins are temporarily disabled. */
+const USER_CREATE_ROLES = ["employee", "supplier"] as const;
 
 type FormValues = {
   name: string;

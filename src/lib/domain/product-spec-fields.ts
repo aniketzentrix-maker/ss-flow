@@ -19,11 +19,50 @@ export type ProductSpecField = {
   pricing?: boolean;
   /** Placeholder / helper for text and number inputs. */
   placeholder?: string;
+  /** Fixed select options (names only). When set, UI should not invent catalog options. */
+  options?: readonly string[];
+  /** When false, CreatableSpecSelect must not offer "+ Add new". Defaults to true for free selects. */
+  allowCreate?: boolean;
   accept?: string;
   maxFiles?: number;
   maxBytes?: number;
   showWhen?: SpecFieldShowWhen;
 };
+
+/** Laser Cut Farma — display names only (no dimensions). */
+export const LASER_CUT_PROFILE_OPTIONS = [
+  "Round Hole",
+  "Oval Slot",
+  "Rectangular Slot",
+  "Square Cutout",
+  "Circular Disc",
+  "U-Shape Profile",
+  "Jug Body Custom Profile",
+  "Jug Handle Profile",
+  "Custom Drawing / DXF Profile",
+  "Multiple Hole Pattern",
+  "No Laser Cutting / Plain Profile",
+  "Custom Profile",
+  "Other",
+] as const;
+
+/** Profiles that show optional Cut Profile Remarks. */
+export const CUT_PROFILES_NEEDING_REMARKS = [
+  "Custom Drawing / DXF Profile",
+  "Multiple Hole Pattern",
+  "Jug Body Custom Profile",
+  "Jug Handle Profile",
+  "Custom Profile",
+] as const;
+
+export function cutProfileNeedsRemarks(value: string | null | undefined) {
+  const trimmed = (value ?? "").trim();
+  return (CUT_PROFILES_NEEDING_REMARKS as readonly string[]).includes(trimmed);
+}
+
+export function cutProfileIsOther(value: string | null | undefined) {
+  return (value ?? "").trim() === "Other";
+}
 
 export type ProductSpecConfig = {
   id: string;
@@ -57,6 +96,9 @@ export const ALWAYS_HIDDEN_SPEC_KEYS = [
   "productSku",
   "productVariantId",
   "variantDisplayName",
+  "catalogSellingPrice",
+  "ratePending",
+  "productionRemarks",
   "seedMetadata",
   "sku",
   "thicknessInputUnit",
@@ -68,6 +110,9 @@ export const ALWAYS_HIDDEN_SPEC_KEYS = [
   "diameterInputUnit",
   "diameterInch",
   "diameterConvertedMm",
+  "lengthInputUnit",
+  "lengthInch",
+  "lengthConvertedMm",
   "wireDiameterMmInputUnit",
   "wireDiameterMmInch",
   "wireDiameterMmConvertedMm",
@@ -95,23 +140,17 @@ export const DROPPED_FORM_SPEC_KEYS = [
 
 export const DESIGN_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const DESIGN_FILE_MAX_COUNT = 5;
-export const DESIGN_FILE_ACCEPT = ".pdf,.dxf,.dwg,.png,.jpg,.jpeg,.webp";
+/** File picker accept list — image extensions + MIME types for Windows dialogs. */
+export const DESIGN_FILE_ACCEPT = ".png,.jpg,.jpeg,image/png,image/jpeg";
 export const DESIGN_FILE_MIME_TYPES = new Set([
-  "application/pdf",
   "image/png",
   "image/jpeg",
   "image/jpg",
-  "image/webp",
-  "application/dxf",
-  "application/x-dxf",
-  "image/vnd.dxf",
-  "application/acad",
-  "application/x-acad",
-  "application/dwg",
-  "application/x-dwg",
+  "image/pjpeg",
   "application/octet-stream",
 ]);
-export const DESIGN_FILE_EXTENSIONS = new Set(["pdf", "dxf", "dwg", "png", "jpg", "jpeg", "webp"]);
+export const DESIGN_FILE_EXTENSIONS = new Set(["png", "jpg", "jpeg"]);
+export const DESIGN_FILE_FORMAT_HINT = "PNG, JPG, JPEG";
 
 const circleFields: ProductSpecField[] = [
   { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
@@ -165,7 +204,6 @@ const farmaConfig: ProductSpecConfig = {
     // Farma L×B are industry inch sizes (e.g. 11.5 × 7); blank formula converts to metres.
     { key: "length", label: "Length", type: "number", required: true, unit: "inch", pricing: true },
     { key: "breadth", label: "Breadth", type: "number", required: true, unit: "inch", pricing: true },
-    { key: "productionRemarks", label: "Production Remarks", type: "select", pricing: false },
   ],
 };
 
@@ -178,9 +216,41 @@ const laserCutFarmaConfig: ProductSpecConfig = {
     { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
     { key: "thickness", label: "Thickness", type: "select", required: true, unit: "mm", pricing: true },
     { key: "finish", label: "Finish", type: "select", required: true, pricing: true },
-    { key: "cutProfile", label: "Cut Profile", type: "text", required: true, pricing: true },
+    {
+      key: "cutProfile",
+      label: "Cut Profile",
+      type: "select",
+      required: true,
+      pricing: true,
+      allowCreate: false,
+      placeholder: "Select Cut Profile...",
+      options: LASER_CUT_PROFILE_OPTIONS,
+    },
+    {
+      key: "cutProfileOther",
+      label: "Other Cut Profile",
+      type: "text",
+      required: true,
+      pricing: false,
+      placeholder: "Enter cut profile name…",
+      showWhen: {
+        key: "cutProfile",
+        match: "Other",
+      },
+    },
+    {
+      key: "cutProfileRemarks",
+      label: "Cut Profile Remarks",
+      type: "text",
+      pricing: false,
+      placeholder: "Optional notes for this cut profile",
+      showWhen: {
+        key: "cutProfile",
+        match: [...CUT_PROFILES_NEEDING_REMARKS],
+      },
+    },
     { key: "dimensions", label: "Required dimensions", type: "text", required: true, pricing: true },
-    { key: "designReference", label: "Design reference / drawing", type: "text", required: true, pricing: true },
+    { key: "designReference", label: "Design reference / drawing", type: "text", pricing: true },
   ],
 };
 
@@ -486,8 +556,9 @@ const SPEC_LABELS: Record<string, string> = {
   outerDiameterMm: "Outer diameter (OD)",
   decorativeSubtype: "Decorative Subtype",
   sizeNote: "Size Note",
-  productionRemarks: "Production Remarks",
   cutProfile: "Cut Profile",
+  cutProfileOther: "Other Cut Profile",
+  cutProfileRemarks: "Cut Profile Remarks",
   dimensions: "Required dimensions",
   designReference: "Design reference",
   designFiles: "Design files",

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { formatShortInputDate } from "@/lib/format";
 
@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Pencil, X } from "lucide-react";
 import { toast } from "@/components/toast";
 import { Field } from "@/components/ui";
+import { LeadDimensionMmField } from "@/components/leads/lead-dimension-mm-field";
 import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import {
   buildWeightSpecsFromEditableFields,
@@ -51,6 +52,7 @@ export type LeadRequestedItemDraft = {
   /** Read-only rich cells used when not editing. */
   thicknessDisplay?: ReactNode;
   diameterDisplay?: ReactNode;
+  lengthDisplay?: ReactNode;
   dimensionsDisplay?: string;
   specificationsDisplay?: ReactNode;
   requiredDeliveryLabel?: string;
@@ -313,15 +315,27 @@ export function LeadRequestedItemsPanel({
               ["Grade", row.grade],
               ["Thickness", row.thicknessDisplay ?? row.thickness],
               ["Finish", row.finish],
-              ["Dimensions", row.dimensionsDisplay],
               ["Diameter", row.diameterDisplay ?? row.diameter],
+              ["Length", row.lengthDisplay],
               ["Packing", row.packing],
               ["Specifications", row.specificationsDisplay],
               ["Estimated weight (kg)", row.weight],
-              ["Offer rate", row.offerRate ? "₹" + row.offerRate : ""],
+              [
+                "Offer rate",
+                row.offerRate
+                  ? `₹${row.offerRate}${
+                      normalizeUom(row.uom) === "PCS"
+                        ? " / pcs"
+                        : normalizeUom(row.uom) === "KG" || normalizeUom(row.uom) === "MT"
+                          ? " / kg"
+                          : ""
+                    }`
+                  : "",
+              ],
               ["GST", row.gstPercent],
-              ["Amount incl. GST (pcs)", row.amountInclGstPcs],
-              ["Amount incl. GST (kg)", row.amountInclGstKg],
+              normalizeUom(row.uom) === "PCS"
+                ? ["Amount incl. GST (pcs)", row.amountInclGstPcs]
+                : ["Amount incl. GST (kg)", row.amountInclGstKg],
               ["Required delivery", row.requiredDeliveryLabel],
               ["Promised delivery", row.promisedDeliveryLabel],
             ]}
@@ -460,21 +474,43 @@ export function LeadRequestedItemsPanel({
                   }
                 />
               </Field>
-              <Field
-                label={
-                  draft.weightConfigId === "farma" || draft.weightConfigId === "laser_cut_farma"
-                    ? "Length (inch)"
-                    : "Length"
-                }
-              >
-                <input
-                  className={fieldClass}
-                  value={draft.length}
-                  onChange={(event) =>
-                    patchDraft({ length: event.target.value })
-                  }
-                />
-              </Field>
+              {draft.weightConfigId === "farma" ||
+              draft.weightConfigId === "laser_cut_farma" ? (
+                <Field label="Length (inch)">
+                  <input
+                    className={fieldClass}
+                    value={draft.length}
+                    onChange={(event) =>
+                      patchDraft({ length: event.target.value })
+                    }
+                  />
+                </Field>
+              ) : (
+                <Field label="Length">
+                  <LeadDimensionMmField
+                    specKey="length"
+                    label="Length"
+                    specs={{
+                      ...Object.fromEntries(
+                        Object.entries(draft.baseSpecs).map(([key, value]) => [
+                          key,
+                          value == null ? "" : String(value),
+                        ]),
+                      ),
+                      length: draft.length,
+                    }}
+                    onSpecsChange={(next) => {
+                      patchDraft({
+                        length: next.length ?? "",
+                        baseSpecs: {
+                          ...draft.baseSpecs,
+                          ...next,
+                        },
+                      });
+                    }}
+                  />
+                </Field>
+              )}
               <Field label="Diameter">
                 <input
                   className={fieldClass}

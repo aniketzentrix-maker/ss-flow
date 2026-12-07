@@ -1,22 +1,22 @@
 import {
   formatThicknessMm,
-  gaugeInputToThicknessMm,
   gaugeLabel,
   parseGaugeNumber,
-  thicknessMmToGauge,
   THICKNESS_CONVERTED_MM_SPEC_KEY,
   THICKNESS_GAUGE_SPEC_KEY,
   THICKNESS_INPUT_UNIT_SPEC_KEY,
+  WIDTH_GAUGE_SPEC_KEY,
 } from "@/lib/domain/sheet-gauge";
 
 export const INCH_TO_MM = 25.4;
 
-/** Spec keys that support mm / inch entry on the lead form. */
+/** Spec keys that support mm / inch entry on the lead form (catalog value stored in mm). */
 export const INCH_CONVERTIBLE_SPEC_KEYS = new Set([
   "diameter",
   "wireDiameterMm",
   "innerDiameterMm",
   "outerDiameterMm",
+  "length",
 ]);
 
 export function dimensionMetaKeys(specKey: string) {
@@ -60,46 +60,28 @@ function specStr(specs: SpecBag, key: string) {
   return String(v).trim();
 }
 
-/** Human-readable thickness for tables (plain text). */
+function gaugeDisplay(gaugeRaw: string): string | null {
+  if (!gaugeRaw) return null;
+  const gaugeNum = parseGaugeNumber(gaugeRaw);
+  return gaugeNum != null ? gaugeLabel(gaugeNum) : `Gauge ${gaugeRaw}`;
+}
+
+/**
+ * Thickness in the unit chosen on the lead form.
+ * Gauge stays gauge; mm stays mm. The other unit is not shown.
+ */
 export function thicknessDisplayText(
   specs: SpecBag,
   fallbackMm?: string | null,
 ): string {
-  const unit = specStr(specs, THICKNESS_INPUT_UNIT_SPEC_KEY);
-  const catalogMm = specStr(specs, "thickness") || fallbackMm || "";
-  if (unit === "gauge") {
-    const gaugeRaw = specStr(specs, THICKNESS_GAUGE_SPEC_KEY);
-    const converted =
-      specStr(specs, THICKNESS_CONVERTED_MM_SPEC_KEY) ||
-      (gaugeRaw ? formatLinearMm(gaugeInputToThicknessMm(gaugeRaw) ?? 0) : "");
-    const gaugeNum = parseGaugeNumber(gaugeRaw);
-    const entered = gaugeNum != null ? gaugeLabel(gaugeNum) : gaugeRaw;
-    if (entered && converted) {
-      const used =
-        catalogMm && catalogMm !== converted
-          ? `; catalog value ${catalogMm} mm`
-          : catalogMm
-            ? `; stored as ${catalogMm} mm`
-            : "";
-      return `Entered ${entered} → ${converted} mm${used}`;
-    }
-  }
-  return catalogMm ? `${catalogMm} mm` : fallbackMm ? `${fallbackMm} mm` : "—";
+  const parts = thicknessDisplayParts(specs, fallbackMm);
+  return parts?.converted || "—";
 }
 
-/** Human-readable diameter (or other inch-convertible field) for tables. */
+/** Diameter (or other inch field) in the unit chosen on the lead form. */
 export function inchDimensionDisplayText(specKey: string, specs: SpecBag): string {
-  const meta = dimensionMetaKeys(specKey);
-  const unit = specStr(specs, meta.inputUnit);
-  const mmVal = specStr(specs, specKey);
-  if (unit === "inch") {
-    const inchRaw = specStr(specs, meta.enteredInch);
-    const converted = specStr(specs, meta.convertedMm) || mmVal;
-    if (inchRaw && converted) {
-      return `Entered ${inchRaw}" → ${converted} mm`;
-    }
-  }
-  return mmVal ? `${mmVal} mm` : "—";
+  const parts = inchDimensionDisplayParts(specKey, specs);
+  return parts?.converted || "—";
 }
 
 export function thicknessDisplayParts(
@@ -107,44 +89,16 @@ export function thicknessDisplayParts(
   fallbackMm?: string | null,
 ): { entered?: string; converted?: string; note?: string } | null {
   const unit = specStr(specs, THICKNESS_INPUT_UNIT_SPEC_KEY);
+  if (unit === "gauge") {
+    const label = gaugeDisplay(specStr(specs, THICKNESS_GAUGE_SPEC_KEY));
+    return label ? { converted: label } : null;
+  }
   const mm =
-    specStr(specs, THICKNESS_CONVERTED_MM_SPEC_KEY) ||
     specStr(specs, "thickness") ||
+    specStr(specs, THICKNESS_CONVERTED_MM_SPEC_KEY) ||
     fallbackMm ||
     "";
-  const gaugeRaw = specStr(specs, THICKNESS_GAUGE_SPEC_KEY);
-  const gaugeNum =
-    parseGaugeNumber(gaugeRaw) ??
-    (mm ? thicknessMmToGauge(Number(mm)) : null);
-
-  if (unit === "gauge" || gaugeNum != null) {
-    const entered =
-      gaugeNum != null
-        ? `Gauge: ${gaugeLabel(gaugeNum)}`
-        : gaugeRaw
-          ? `Gauge: ${gaugeRaw}`
-          : undefined;
-    const convertedFromGauge =
-      gaugeRaw && gaugeInputToThicknessMm(gaugeRaw) != null
-        ? formatLinearMm(gaugeInputToThicknessMm(gaugeRaw)!)
-        : gaugeNum != null && gaugeInputToThicknessMm(String(gaugeNum)) != null
-          ? formatLinearMm(gaugeInputToThicknessMm(String(gaugeNum))!)
-          : "";
-    const convertedMm = convertedFromGauge || (mm ? formatLinearMm(Number(mm)) || mm : "");
-    const catalog = specStr(specs, "thickness");
-    if (!entered && !convertedMm) return null;
-    let note: string | undefined;
-    if (catalog && convertedMm && catalog !== convertedMm) {
-      note = `Catalog / variant match uses ${catalog} mm`;
-    }
-    return {
-      entered,
-      converted: convertedMm ? `Thickness: ${convertedMm} mm` : undefined,
-      note,
-    };
-  }
-
-  return mm ? { converted: `Thickness: ${mm} mm` } : null;
+  return mm ? { converted: `${mm} mm` } : null;
 }
 
 export function inchDimensionDisplayParts(
@@ -153,16 +107,39 @@ export function inchDimensionDisplayParts(
 ): { entered?: string; converted?: string } | null {
   const meta = dimensionMetaKeys(specKey);
   const unit = specStr(specs, meta.inputUnit);
-  if (unit !== "inch") {
-    const mm = specStr(specs, specKey);
-    return mm ? { converted: `${mm} mm` } : null;
+  if (unit === "inch") {
+    const inchRaw = specStr(specs, meta.enteredInch);
+    return inchRaw ? { converted: `${inchRaw} inch` } : null;
   }
-  const inchRaw = specStr(specs, meta.enteredInch);
-  const converted =
-    specStr(specs, meta.convertedMm) || specStr(specs, specKey);
-  if (!inchRaw && !converted) return null;
-  return {
-    entered: inchRaw ? `Entered: ${inchRaw} inch` : undefined,
-    converted: converted ? `Converted: ${converted} mm` : undefined,
-  };
+  const mm = specStr(specs, specKey);
+  return mm ? { converted: `${mm} mm` } : null;
+}
+
+/** Width token for dimension summaries. Gauge when that unit was selected, otherwise the mm number. */
+export function widthDisplayToken(specs: SpecBag): string {
+  if (specStr(specs, THICKNESS_INPUT_UNIT_SPEC_KEY) === "gauge") {
+    return gaugeDisplay(specStr(specs, WIDTH_GAUGE_SPEC_KEY)) ?? "";
+  }
+  return specStr(specs, "width");
+}
+
+/** Length token for dimension summaries. Inches when that unit was selected, otherwise the mm number. */
+export function lengthDisplayToken(specs: SpecBag): string {
+  const meta = dimensionMetaKeys("length");
+  if (specStr(specs, meta.inputUnit) === "inch") {
+    const inchRaw = specStr(specs, meta.enteredInch);
+    return inchRaw ? `${inchRaw} inch` : "";
+  }
+  return specStr(specs, "length");
+}
+
+/** Diameter-like token for dimension summaries, in the unit selected on the lead form. */
+export function diameterDisplayToken(specKey: string, specs: SpecBag): string {
+  if (!isInchConvertibleSpecKey(specKey)) return specStr(specs, specKey);
+  const meta = dimensionMetaKeys(specKey);
+  if (specStr(specs, meta.inputUnit) === "inch") {
+    const inchRaw = specStr(specs, meta.enteredInch);
+    return inchRaw ? `${inchRaw} inch` : "";
+  }
+  return specStr(specs, specKey);
 }

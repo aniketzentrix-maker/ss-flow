@@ -3,17 +3,18 @@ import { notFound } from "next/navigation";
 import { AlertCallout } from "@/components/alert-callout";
 import { IdAction } from "@/components/forms";
 import { prisma } from "@/db";
+import { SalesOrderBomCard } from "@/components/sales-order-bom-card";
 import { SalesOrderProductionSection } from "@/components/sales-order-production.server";
 import { SalesOrderDatesEditor } from "@/components/sales-order-dates";
 import { SalesOrderTradingDispatch } from "@/components/sales-order-trading-dispatch";
 import { DeskPageLabel } from "@/components/desk";
-import { PageHeader, SimpleTable, TextLink } from "@/components/ui";
+import { PageHeader, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { salesLineRequiresBom } from "@/lib/domain/master-entities";
 import { fromMilli, toMilli } from "@/lib/domain/qty";
 import { formatQty, labelFor, toneFor, when } from "@/lib/format";
-import { salesOrderDetail } from "@/lib/queries";
+import { listMaterials, salesOrderDetail } from "@/lib/queries";
 
 export default async function SalesDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePage("sales.view");
@@ -24,7 +25,6 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     where: { salesOrderId: order.id, plantId: order.plantId, deletedAt: null },
     select: { id: true, leadNumber: true, status: true, address: true },
   });
-  const portal = order.customer.portalUser;
   const showProduction =
     order.status !== "draft" &&
     order.status !== "submitted" &&
@@ -32,6 +32,48 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   const needsBom = order.items.some((line) => salesLineRequiresBom(line.product));
   const isTradingStockOrder = !needsBom;
   const awaitingApproval = ["submitted", "draft"].includes(order.status);
+  const manufacturedLines = order.items.filter((line) => salesLineRequiresBom(line.product));
+  const manufacturedProductIds = [...new Set(manufacturedLines.map((line) => line.productId))];
+  const existingBoms =
+    awaitingApproval && manufacturedProductIds.length
+      ? await prisma.bomHeader.findMany({
+          where: {
+            plantId: order.plantId,
+            productId: { in: manufacturedProductIds },
+            active: true,
+          },
+          select: { productId: true },
+        })
+      : [];
+  const productsWithBom = new Set(existingBoms.map((row) => row.productId));
+  const missingBomLines = manufacturedLines
+    .filter((line) => !productsWithBom.has(line.productId))
+    .map((line) => ({
+      productId: line.productId,
+      productName: line.product.name,
+      productCode: line.product.code,
+      qtyOrdered: line.qtyOrdered.toString(),
+      uom: line.uom,
+      productType: line.product.productType,
+      category: line.product.category,
+    }));
+  // Dedupe by product — one BOM card per unique SKU.
+  const missingBomByProduct = [
+    ...new Map(missingBomLines.map((line) => [line.productId, line])).values(),
+  ];
+  const bomMaterials =
+    missingBomByProduct.length && session.permissions.has("production.manage")
+      ? (
+          await listMaterials(session.plantIds)
+        )
+          .filter((row) => row.category === "raw" || row.category === "consumable")
+          .map((row) => ({
+            id: row.id,
+            name: row.name,
+            code: row.code,
+            uom: row.uom,
+          }))
+      : [];
   const tradingLines = order.items.filter((line) => !salesLineRequiresBom(line.product));
   const tradingProductIds = [...new Set(tradingLines.map((line) => line.productId))];
   const tradingStockBalances =
@@ -134,32 +176,6 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           </p>
         ) : null}
         <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">Portal login</dt>
-            <dd className="mt-1 text-sm">
-              {portal ? (
-                <>
-                  {portal.name}
-                  <br />
-                  <span className="text-muted">{portal.email}</span>
-                  {portal.phone ? (
-                    <>
-                      <br />
-                      {portal.phone}
-                    </>
-                  ) : null}
-                  {session.permissions.has("user.manage") ? (
-                    <>
-                      <br />
-                      <TextLink href={`/users/${portal.id}`}>View user account</TextLink>
-                    </>
-                  ) : null}
-                </>
-              ) : (
-                "No portal account linked"
-              )}
-            </dd>
-          </div>
           <div>
             <dt className="text-xs font-medium uppercase tracking-wide text-muted">Products on this order</dt>
             <dd className="mt-1 space-y-1 text-sm">
@@ -268,6 +284,15 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           </p>
         </AlertCallout>
       ) : null}
+      {awaitingApproval && missingBomByProduct.length ? (
+        <SalesOrderBomCard
+          orderId={order.id}
+          orderNumber={order.number}
+          lines={missingBomByProduct}
+          materials={bomMaterials}
+          canManageBom={session.permissions.has("production.manage")}
+        />
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {order.status === "draft" && session.permissions.has("sales.manage") ? (
           <IdAction url={`/api/v1/sales/orders/${order.id}/submit`} label="Submit for approval" />
@@ -281,11 +306,13 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
                 ? "Explode BOM, reserve materials, and create job cards for this order?"
                 : "Reserve purchased stock for this order? No BOM or production is required."
             }
-            disabled={approveBlockedByStock}
+            disabled={approveBlockedByStock || missingBomByProduct.length > 0}
             disabledReason={
-              approveBlockedByStock
-                ? "QC-pass stock is short for one or more lines. Receive inventory before approving."
-                : null
+              missingBomByProduct.length > 0
+                ? "Create an active BOM for manufactured lines below, then approve."
+                : approveBlockedByStock
+                  ? "QC-pass stock is short for one or more lines. Receive inventory before approving."
+                  : null
             }
           />
         ) : null}

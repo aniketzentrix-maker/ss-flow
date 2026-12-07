@@ -2702,6 +2702,13 @@ export async function createUser(
   if (loginRoleCode === "admin" && !session.permissions.has("plant.manage")) {
     throw new AppError(403, "FORBIDDEN", "Only a plant administrator can assign the admin role.");
   }
+  if (input.roleCode === "customer") {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "Customer portal logins are temporarily disabled.",
+    );
+  }
 
   // Password is required for employee accounts
   if (input.roleCode === "employee" && !input.password) {
@@ -2893,6 +2900,13 @@ export async function updateUser(
   const loginRoleCode = input.roleCode === "employee" ? "employee" : input.roleCode;
   if (loginRoleCode === "admin" && !session.permissions.has("plant.manage")) {
     throw new AppError(403, "FORBIDDEN", "Only a plant administrator can assign the admin role.");
+  }
+  if (input.roleCode === "customer") {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "Customer portal logins are temporarily disabled.",
+    );
   }
   const nextEmail = input.email.trim().toLowerCase();
   return runCommand({

@@ -15,6 +15,7 @@ export const quotationDetailInclude = {
       gstin: true,
       status: true,
       orderType: true,
+      customerType: true,
       advancePayment: true,
     },
   },
@@ -178,7 +179,12 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
     sentVia: row.sentVia,
     hasSentCopy: "sentDocumentHtml" in row && Boolean((row as { sentDocumentHtml?: string | null }).sentDocumentHtml),
     createdAt: row.createdAt.toISOString(),
-    lead: row.lead,
+    lead: row.lead
+      ? {
+          ...row.lead,
+          advancePayment: row.lead.advancePayment?.toString() ?? "0",
+        }
+      : row.lead,
     plant: row.plant,
     parentQuotation: row.parentQuotation,
     items: row.items.map((item) => ({

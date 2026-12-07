@@ -198,7 +198,7 @@ export function LeadQuotationsPanel({
                 <input
                   type="number"
                   min={0.1}
-                  step={0.5}
+                  step="any"
                   className={controlClass}
                   value={quoteValidityHours}
                   onChange={(e) => setQuoteValidityHours(e.target.value)}
