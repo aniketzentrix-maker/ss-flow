@@ -2,11 +2,8 @@ import { NextResponse } from "next/server";
 import { requirePermission, plantIdsForSession } from "@/lib/access";
 import { jsonError } from "@/lib/api";
 import { quotationDetail } from "@/modules/leads/quotations/queries";
-import {
-  buildQuotationDocumentHtml,
-  quotationDocumentFilename,
-} from "@/modules/leads/quotations/pdf-html";
-import { renderHtmlToPdf } from "@/modules/leads/quotations/html-to-pdf";
+import { quotationDocumentFilename } from "@/modules/leads/quotations/pdf-html";
+import { buildQuotationPdfBuffer } from "@/modules/leads/quotations/quotation-pdfmake";
 import { AppError } from "@/lib/errors";
 
 export const runtime = "nodejs";
@@ -33,14 +30,12 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       ? (quote.createdBy?.id ?? session.userId)
       : session.userId;
 
-    const html = await buildQuotationDocumentHtml(quote, {
+    const pdf = await buildQuotationPdfBuffer(quote, {
       archived,
       sentAt: quote.sentAt ?? undefined,
       sentVia: quote.sentVia,
       crmUserId,
     });
-
-    const pdf = await renderHtmlToPdf(html);
 
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,

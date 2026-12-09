@@ -657,7 +657,17 @@ export default async function LeadDetailPage({
       <div className="lead-action-buttons flex flex-wrap gap-2">
         <CreateDialog wide closeOnSave={false} label="Quotations" title="Quotations">
           {sentQuotations.length ? (
-            <LeadSentQuotationDownloads quotations={sentQuotations} />
+            <LeadSentQuotationDownloads
+              quotations={sentQuotations.map((quote) => ({
+                id: quote.id,
+                quotationNumber: quote.quotationNumber,
+                version: quote.version,
+                status: quote.status,
+                sentAt: quote.sentAt.toISOString(),
+                sentVia: quote.sentVia,
+                total: quote.total.toString(),
+              }))}
+            />
           ) : null}
           <LeadQuotationsPanel
             leadId={lead.id}

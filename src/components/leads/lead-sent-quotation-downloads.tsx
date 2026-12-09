@@ -12,9 +12,11 @@ export type SentQuotationRow = {
   quotationNumber: string;
   version: number;
   status: string;
-  sentAt: Date;
+  /** ISO string — must be serializable across the RSC → client boundary. */
+  sentAt: string;
   sentVia: string | null;
-  total: { toString(): string };
+  /** Plain string amount — Prisma Decimal cannot cross into Client Components. */
+  total: string;
 };
 
 async function handleDownload(quotationId: string) {
@@ -72,7 +74,7 @@ export function LeadSentQuotationDownloads({ quotations }: { quotations: SentQuo
                   {row.quotationNumber} v{row.version} · {quotationStatusLabel(row.status)}
                 </p>
                 <p className="text-xs text-muted">
-                  Sent {when(row.sentAt)} · Total ₹{row.total.toString()}
+                  Sent {when(row.sentAt)} · Total ₹{row.total}
                   {row.sentVia ? ` · ${row.sentVia.replaceAll("_", " ")}` : ""}
                   {" · From quotation record"}
                 </p>
@@ -100,7 +102,7 @@ export function LeadSentQuotationDownloads({ quotations }: { quotations: SentQuo
       ) : (
         <p className="mt-2 text-xs text-muted">
           {latest.quotationNumber} v{latest.version} · Sent {when(latest.sentAt)} · ₹
-          {latest.total.toString()}
+          {latest.total}
           {" · Built from saved quotation lines"}
         </p>
       )}
