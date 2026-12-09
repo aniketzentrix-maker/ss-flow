@@ -2,6 +2,9 @@
   "name": "ss-steel-flow",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "postinstall": "node scripts/safe-prisma-generate.mjs",
     "db:generate": "node scripts/safe-prisma-generate.mjs",
