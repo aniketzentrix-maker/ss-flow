@@ -29,24 +29,52 @@ const MIN_LINE_ROWS = 5;
 
 const PAGE_MARGIN = 28;
 const FOOTER_HEIGHT = 28;
-const TABLE_HEADER_H = 28;
+const TABLE_HEADER_H = 36;
+const TABLE_ROW_MIN_H = 26;
+/** Helvetica/WinAnsi cannot render ₹; use Rs. so headers/totals stay correct. */
+const INR = "Rs.";
 
-type Col = { key: string; label: string; width: number; align?: "left" | "right" | "center" };
+type Col = {
+  key: string;
+  /** Multi-line ALL-CAPS header lines (drawn centered in the navy band). */
+  headerLines: string[];
+  width: number;
+  align?: "left" | "right" | "center";
+  bold?: boolean;
+  /** Keep cell text on one line when possible. */
+  nowrap?: boolean;
+};
 
-/** Column widths tuned for A4 portrait usable width (~539pt). */
-const COLS: Col[] = [
-  { key: "sno", label: "#", width: 18, align: "center" },
-  { key: "desc", label: "Material / Description", width: 95, align: "left" },
-  { key: "grade", label: "Grade", width: 32, align: "left" },
-  { key: "size", label: "Size", width: 34, align: "left" },
-  { key: "qty", label: "Qty", width: 42, align: "right" },
-  { key: "weight", label: "Weight", width: 40, align: "right" },
-  { key: "rate", label: "Offer (₹)", width: 48, align: "right" },
-  { key: "vog", label: "Value of Goods", width: 50, align: "right" },
-  { key: "gst", label: "GST", width: 28, align: "center" },
-  { key: "amt", label: "Amount, incl. GST", width: 56, align: "right" },
-  { key: "delivery", label: "Expected Delivery", width: 50, align: "center" },
-];
+/**
+ * Full-bleed A4 content width (~539pt). Material column takes the surplus so
+ * money columns stay single-line and the grid matches the HTML quotation table.
+ */
+const TABLE_WIDTH = 595.28 - PAGE_MARGIN * 2;
+const COLS: Col[] = (() => {
+  const fixed: Array<Omit<Col, "width"> & { width: number }> = [
+    { key: "sno", headerLines: ["#"], width: 16, align: "center" },
+    { key: "desc", headerLines: ["MATERIAL /", "DESCRIPTION"], width: 0, align: "left", bold: true },
+    { key: "grade", headerLines: ["GRADE"], width: 28, align: "center" },
+    { key: "size", headerLines: ["SIZE"], width: 34, align: "center" },
+    { key: "qty", headerLines: ["QTY"], width: 42, align: "center", nowrap: true },
+    { key: "weight", headerLines: ["WEIGHT"], width: 44, align: "center", nowrap: true },
+    { key: "rate", headerLines: [`OFFER (${INR})`], width: 50, align: "center", nowrap: true },
+    { key: "vog", headerLines: ["VALUE OF", "GOODS"], width: 54, align: "center", nowrap: true },
+    { key: "gst", headerLines: ["GST"], width: 24, align: "center" },
+    {
+      key: "amt",
+      headerLines: ["AMOUNT,", "INCLUSIVE", "OF GST"],
+      width: 58,
+      align: "center",
+      nowrap: true,
+    },
+    { key: "delivery", headerLines: ["EXPECTED", "DELIVERY"], width: 42, align: "center" },
+  ];
+  const used = fixed.reduce((sum, col) => sum + (col.key === "desc" ? 0 : col.width), 0);
+  return fixed.map((col) =>
+    col.key === "desc" ? { ...col, width: Math.max(120, TABLE_WIDTH - used) } : col,
+  );
+})();
 
 function formatDate(value: Date | string) {
   return formatDateIst(value);
@@ -150,16 +178,16 @@ function buildLineRows(quote: Quote): LineRow[] {
   while (rows.length < MIN_LINE_ROWS) {
     rows.push({
       sno: String(rows.length + 1),
-      desc: " ",
-      grade: " ",
-      size: " ",
-      qty: " ",
-      weight: " ",
-      rate: " ",
-      vog: " ",
-      gst: " ",
-      amt: " ",
-      delivery: " ",
+      desc: "",
+      grade: "",
+      size: "",
+      qty: "",
+      weight: "",
+      rate: "",
+      vog: "",
+      gst: "",
+      amt: "",
+      delivery: "",
     });
   }
   return rows;
@@ -252,73 +280,144 @@ function drawCard(
   return totalH + 8;
 }
 
+function tableWidth() {
+  return COLS.reduce((sum, col) => sum + col.width, 0);
+}
+
 function drawTableHeader(doc: PDFKit.PDFDocument, x: number, y: number) {
-  let cx = x;
+  const tableW = tableWidth();
   doc.save();
-  doc.rect(x, y, COLS.reduce((s, c) => s + c.width, 0), TABLE_HEADER_H).fill(NAVY);
+  doc.rect(x, y, tableW, TABLE_HEADER_H).fill(NAVY);
   doc.restore();
+
+  let cx = x;
   for (const col of COLS) {
-    doc
-      .font("Helvetica-Bold")
-      .fontSize(7)
-      .fillColor("#ffffff")
-      .text(col.label, cx + 2, y + 4, {
-        width: col.width - 4,
-        align: "center",
-        height: TABLE_HEADER_H - 6,
-      });
+    const label = col.headerLines.join("\n");
+    doc.font("Helvetica-Bold").fontSize(6.5).fillColor("#ffffff");
+    const textH = doc.heightOfString(label, { width: col.width - 4, align: "center" });
+    const textY = y + Math.max(2, (TABLE_HEADER_H - textH) / 2);
+    doc.text(label, cx + 2, textY, {
+      width: col.width - 4,
+      align: "center",
+      lineGap: 0,
+    });
+    // Absolute cell draws still advance flow cursors — pin them back.
+    doc.x = x;
+    doc.y = y;
     cx += col.width;
   }
+
+  // Continuous outer + column grid over the navy header
+  doc.rect(x, y, tableW, TABLE_HEADER_H).strokeColor(NAVY).lineWidth(0.8).stroke();
+  cx = x;
+  for (const col of COLS) {
+    doc
+      .moveTo(cx, y)
+      .lineTo(cx, y + TABLE_HEADER_H)
+      .strokeColor(NAVY)
+      .lineWidth(0.6)
+      .stroke();
+    cx += col.width;
+  }
+  doc
+    .moveTo(x + tableW, y)
+    .lineTo(x + tableW, y + TABLE_HEADER_H)
+    .strokeColor(NAVY)
+    .lineWidth(0.6)
+    .stroke();
+
+  doc.x = x;
+  doc.y = y;
   return TABLE_HEADER_H;
 }
 
 function measureRowHeight(doc: PDFKit.PDFDocument, row: LineRow) {
-  let max = 18;
+  let max = TABLE_ROW_MIN_H;
   for (const col of COLS) {
-    doc.font(col.key === "desc" ? "Helvetica-Bold" : "Helvetica").fontSize(8);
-    const h = doc.heightOfString(row[col.key] || " ", { width: col.width - 4 }) + 8;
+    const raw = (row[col.key] || "").trim();
+    if (!raw) continue;
+    doc.font(col.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8);
+    if (col.nowrap) {
+      max = Math.max(max, TABLE_ROW_MIN_H);
+      continue;
+    }
+    const h = doc.heightOfString(raw, { width: col.width - 6 }) + 10;
     if (h > max) max = h;
   }
-  return Math.min(max, 72);
+  return Math.min(max, 64);
 }
 
 function drawTableRow(doc: PDFKit.PDFDocument, x: number, y: number, row: LineRow, rowH: number) {
-  const tableW = COLS.reduce((s, c) => s + c.width, 0);
-  doc.rect(x, y, tableW, rowH).strokeColor(BORDER).lineWidth(0.6).stroke();
+  const tableW = tableWidth();
   let cx = x;
+
+  for (const col of COLS) {
+    const raw = row[col.key] ?? "";
+    const value = raw.trim() ? raw : " ";
+    doc.font(col.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8).fillColor(TEXT);
+
+    if (col.nowrap) {
+      // Shrink slightly rather than wrapping money/qty across lines.
+      let size = 8;
+      while (size > 5.5 && doc.widthOfString(value) > col.width - 5) {
+        size -= 0.5;
+        doc.fontSize(size);
+      }
+      const textH = doc.currentLineHeight();
+      const textY = y + (rowH - textH) / 2;
+      doc.text(value, cx + 2, textY, {
+        width: col.width - 4,
+        align: col.align ?? "center",
+        lineBreak: false,
+      });
+    } else {
+      const textH = doc.heightOfString(value, {
+        width: col.width - 6,
+        align: col.align ?? "left",
+      });
+      const textY = y + Math.max(3, (rowH - textH) / 2);
+      doc.text(value, cx + 3, textY, {
+        width: col.width - 6,
+        align: col.align ?? "left",
+        height: rowH - 4,
+        ellipsis: true,
+      });
+    }
+
+    doc.x = x;
+    doc.y = y;
+    cx += col.width;
+  }
+
+  // Full spreadsheet grid (shared edges → no gaps between rows)
+  doc.rect(x, y, tableW, rowH).strokeColor(BORDER).lineWidth(0.7).stroke();
+  cx = x;
   for (const col of COLS) {
     doc
       .moveTo(cx, y)
       .lineTo(cx, y + rowH)
       .strokeColor(BORDER)
-      .lineWidth(0.6)
+      .lineWidth(0.7)
       .stroke();
-    doc
-      .font(col.key === "desc" ? "Helvetica-Bold" : "Helvetica")
-      .fontSize(8)
-      .fillColor(TEXT)
-      .text(row[col.key] || " ", cx + 2, y + 4, {
-        width: col.width - 4,
-        align: col.align ?? "left",
-        height: rowH - 6,
-        ellipsis: true,
-      });
     cx += col.width;
   }
   doc
     .moveTo(x + tableW, y)
     .lineTo(x + tableW, y + rowH)
     .strokeColor(BORDER)
-    .lineWidth(0.6)
+    .lineWidth(0.7)
     .stroke();
+
+  doc.x = x;
+  doc.y = y;
 }
 
 function drawItemsTable(doc: PDFKit.PDFDocument, rows: LineRow[]) {
   const x = PAGE_MARGIN;
-  const tableW = COLS.reduce((s, c) => s + c.width, 0);
+  const tableW = tableWidth();
 
   const startTable = () => {
-    ensureSpace(doc, TABLE_HEADER_H + 24);
+    ensureSpace(doc, TABLE_HEADER_H + TABLE_ROW_MIN_H);
     const headerY = doc.y;
     drawTableHeader(doc, x, headerY);
     doc.y = headerY + TABLE_HEADER_H;
@@ -353,7 +452,7 @@ function drawTermsAndTotals(
   const tax = quote.taxBreakup as { gstAmount?: string } | null;
   const gstAmount = tax?.gstAmount ?? null;
   const gstValue =
-    gstAmount != null && gstAmount !== "" ? `₹ ${formatInr(gstAmount)}` : "—";
+    gstAmount != null && gstAmount !== "" ? `${INR} ${formatInr(gstAmount)}` : "—";
 
   const advanceRaw = quote.lead.advancePayment?.toString() ?? "0";
   const advanceAmount = Number(advanceRaw);
@@ -365,18 +464,18 @@ function drawTermsAndTotals(
       : null;
 
   const totalRows: Array<{ label: string; value: string; grand?: boolean; soft?: boolean }> = [
-    { label: "Subtotal", value: `₹ ${formatInr(quote.subtotal)}` },
-    { label: "Freight", value: `₹ ${formatInr(quote.freightAmount)}` },
-    { label: "Loading", value: `₹ ${formatInr(quote.loadingCharges)}` },
+    { label: "Subtotal", value: `${INR} ${formatInr(quote.subtotal)}` },
+    { label: "Freight", value: `${INR} ${formatInr(quote.freightAmount)}` },
+    { label: "Loading", value: `${INR} ${formatInr(quote.loadingCharges)}` },
     { label: "GST", value: gstValue },
-    { label: "Total Estimate Value", value: `₹ ${formatInr(quote.total)}`, grand: true },
+    { label: "Total Estimate Value", value: `${INR} ${formatInr(quote.total)}`, grand: true },
   ];
   if (hasAdvance && finalAfterAdvance != null) {
     totalRows.push(
-      { label: "Advance Amount", value: `₹ ${formatInr(advanceRaw)}` },
+      { label: "Advance Amount", value: `${INR} ${formatInr(advanceRaw)}` },
       {
         label: "Final Amount",
-        value: `₹ ${formatInr(finalAfterAdvance.toFixed(2))}`,
+        value: `${INR} ${formatInr(finalAfterAdvance.toFixed(2))}`,
         grand: true,
         soft: true,
       },
