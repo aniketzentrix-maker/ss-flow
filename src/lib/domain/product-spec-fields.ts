@@ -634,6 +634,36 @@ export function missingRequiredSpecFields(
     .map((field) => field.label);
 }
 
+/**
+ * Product-master placeholders meaning “fill this on the lead/order”.
+ * Matches public-catalog configurable values (configure / confirm / optional…).
+ */
+const CONFIGURABLE_SPEC_PLACEHOLDER =
+  /^(confirm|configure|customer specified|customer supplied|customer drawing|optional\b|per approved)/i;
+
+export function isConfigurableSpecPlaceholder(value: string) {
+  return CONFIGURABLE_SPEC_PLACEHOLDER.test(value.trim());
+}
+
+/** Positive decimal with up to 3 fractional digits (catalog / lead dimension style). */
+export function isPositiveSpecNumber(value: string) {
+  const trimmed = value.trim();
+  return /^\d+(\.\d{1,3})?$/.test(trimmed) && Number(trimmed) > 0;
+}
+
+/**
+ * Dimension-like product specs may be a positive number OR a configure-per-order placeholder.
+ * Strips a trailing unit token (e.g. "mm") so UI labels like "configure per order mm" still pass.
+ */
+export function isAllowedDimensionSpecValue(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (isConfigurableSpecPlaceholder(trimmed) || isPositiveSpecNumber(trimmed)) return true;
+  const withoutUnit = trimmed.replace(/\s+(mm|cm|m|in|inch|inches|ft|kg|l|litre|litres)$/i, "").trim();
+  if (withoutUnit === trimmed) return false;
+  return isConfigurableSpecPlaceholder(withoutUnit) || isPositiveSpecNumber(withoutUnit);
+}
+
 export function isNumericSpecInput(key: string, config?: ProductSpecConfig | null) {
   const field = config?.fields.find((item) => item.key === key);
   if (field) return field.type === "number";

@@ -42,6 +42,8 @@ type QuotationSummary = {
   itemCount: number;
   /** True when current user is the creator's senior (or admin). */
   viewerCanApprovePricing?: boolean;
+  /** Plant admin skips senior price-approval workflow. */
+  viewerSkipsPricingApproval?: boolean;
 };
 
 function pendingItemsFromDetails(details: unknown): PendingQuotationRateItem[] {
@@ -81,9 +83,12 @@ function validityLabel(validUntil: string, status: string) {
 export function LeadQuotationsPanel({
   leadId,
   canManage,
+  skipPricingApproval = false,
 }: {
   leadId: string;
   canManage: boolean;
+  /** Plant admin: no senior price-approval workflow. */
+  skipPricingApproval?: boolean;
   /** @deprecated Approvers are resolved per quotation via viewerCanApprovePricing. */
   canApprove?: boolean;
 }) {
@@ -127,6 +132,17 @@ export function LeadQuotationsPanel({
     return () => controller.abort();
   }, [load]);
 
+  useEffect(() => {
+    if (!rows.length) return;
+    if (selectedId && rows.some((row) => row.id === selectedId)) return;
+    const preferred =
+      rows.find((row) => row.status === "DRAFT") ??
+      [...rows].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      )[0];
+    if (preferred) setSelectedId(preferred.id);
+  }, [rows, selectedId]);
+
   const timeline = useMemo(() => {
     const byGroup = new Map<string, QuotationSummary[]>();
     for (const row of rows) {
@@ -140,6 +156,10 @@ export function LeadQuotationsPanel({
   }, [rows]);
 
   const selected = rows.find((row) => row.id === selectedId) ?? null;
+  const skipsPricingApproval =
+    skipPricingApproval ||
+    selected?.viewerSkipsPricingApproval ||
+    rows.some((row) => row.viewerSkipsPricingApproval);
 
   async function createDraft() {
     const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
@@ -168,7 +188,7 @@ export function LeadQuotationsPanel({
         action === "send"
           ? "Quotation sent."
           : action === "revise"
-            ? "Revision draft created."
+            ? "Quotation reopened — edit and mark sent again (same quote)."
             : action === "request-approval"
               ? "Price approval requested from your senior."
               : "Pricing approved. Quotation can be sent.",
@@ -180,6 +200,8 @@ export function LeadQuotationsPanel({
     }
   }
 
+  const hasDraft = rows.some((row) => row.status === "DRAFT");
+
   return (
     <section className="overflow-hidden rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)] shadow-sm">
       <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-[var(--detail-border)] px-4 py-3">
@@ -187,42 +209,59 @@ export function LeadQuotationsPanel({
           <h2 className="text-[12px] font-bold text-[var(--detail-text)]">Quotations</h2>
           <p className="mt-0.5 text-[11px] text-[var(--detail-muted)]">
             {canManage
-              ? "Set Rate on items, generate quotation, request senior price approval, then mark sent."
+              ? hasDraft
+                ? skipsPricingApproval
+                  ? "Edit rates on this draft, save, preview, then mark sent. Same quote stays editable."
+                  : "Edit rates on this draft, save, get senior approval if needed, then mark sent."
+                : skipsPricingApproval
+                  ? "Generate a draft, set offer rates, then mark sent."
+                  : "Generate a draft, set offer rates, request senior approval, then mark sent."
               : "Quotation history for this lead (view / download)."}
           </p>
         </div>
         {canManage ? (
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[140px] sm:max-w-[160px]">
-              <Field label="Set quote validity (hours)">
-                <input
-                  type="number"
-                  min={0.1}
-                  step="any"
-                  className={controlClass}
-                  value={quoteValidityHours}
-                  onChange={(e) => setQuoteValidityHours(e.target.value)}
-                  placeholder="1"
-                />
-              </Field>
-            </div>
-            <Button type="button" pending={createPost.pending} onClick={() => void createDraft()}>
-              Generate final quotation
+            {!hasDraft ? (
+              <div className="min-w-[140px] sm:max-w-[160px]">
+                <Field label="Set quote validity (hours)">
+                  <input
+                    type="number"
+                    min={0.1}
+                    step="any"
+                    className={controlClass}
+                    value={quoteValidityHours}
+                    onChange={(e) => setQuoteValidityHours(e.target.value)}
+                    placeholder="1"
+                  />
+                </Field>
+              </div>
+            ) : null}
+            <Button
+              type="button"
+              tone={hasDraft ? "ghost" : undefined}
+              pending={createPost.pending}
+              onClick={() => void createDraft()}
+            >
+              {hasDraft ? "New quotation" : "Generate quotation"}
             </Button>
           </div>
         ) : null}
       </div>
 
-      <div className="p-4">
+      <div className="space-y-4 p-4">
         {loading ? <p className="text-sm text-muted">Loading quotations…</p> : null}
         {error ? <p className="text-sm text-danger">{error}</p> : null}
-        {error ? <button type="button" className="btn-ghost" onClick={() => void load()}>Reload quotations</button> : null}
+        {error ? (
+          <button type="button" className="btn-ghost" onClick={() => void load()}>
+            Reload quotations
+          </button>
+        ) : null}
         <FormFeedback
           error={pendingRateItems.length ? null : createPost.error}
           success={createPost.success}
         />
         {pendingRateItems.length ? (
-          <AlertCallout className="mb-4" role="alert">
+          <AlertCallout role="alert">
             <p className="font-semibold">{QUOTATION_RATES_PENDING_MESSAGE}</p>
             <ul className="mt-2 list-none space-y-1 font-normal">
               {pendingRateItems.map((row) => (
@@ -236,66 +275,64 @@ export function LeadQuotationsPanel({
         ) : null}
 
         {!loading && !error && !rows.length ? (
-          <p className="text-sm text-muted">No quotations yet. Create a draft to prepare a quote.</p>
+          <p className="text-sm text-muted">No quotations yet. Generate a draft to set offer rates.</p>
         ) : null}
 
         {rows.length ? (
-          <div className="grid gap-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-            <div className="space-y-3">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
               {timeline.map((chain) => (
-                <div key={chain[0]?.groupId} className="rounded-lg border border-border/70 bg-muted/10 p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                <div key={chain[0]?.groupId} className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
                     {chain[0]?.quotationNumber}
-                  </p>
-                  <ol className="mt-2 space-y-2">
-                    {chain.map((row) => {
-                      const validity = validityLabel(row.validUntil, row.status);
-                      const active = selectedId === row.id;
-                      return (
-                        <li key={row.id}>
-                          <button
-                            type="button"
-                            className={`w-full rounded-md border px-3 py-2 text-left text-sm transition ${
-                              active ? "border-info bg-info/5" : "border-border bg-card hover:bg-muted/30"
-                            }`}
-                            onClick={() => setSelectedId(row.id)}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-medium">
-                                v{row.version} · {quotationStatusLabel(row.status)}
-                              </span>
-                              <span className={`text-xs ${validity.tone}`}>{validity.text}</span>
-                            </div>
-                            <p className="mt-0.5 text-xs text-muted">
-                              Total ₹{row.total} · {row.itemCount} line(s)
-                              {row.sentAt ? ` · Sent ${formatDate(row.sentAt)}` : ""}
-                              {row.hasSentCopy ? " · Copy saved" : ""}
-                            </p>
-                            {!row.approvedAt && row.status === "DRAFT" ? (
-                              <p className="mt-1 text-xs font-medium text-warning">
-                                Senior price approval required before send
-                              </p>
-                            ) : null}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ol>
+                  </span>
+                  {chain.map((row) => {
+                    const validity = validityLabel(row.validUntil, row.status);
+                    const active = selectedId === row.id;
+                    return (
+                      <button
+                        key={row.id}
+                        type="button"
+                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-left text-xs transition ${
+                          active
+                            ? "border-info bg-info/10 font-semibold text-info"
+                            : "border-border bg-card text-foreground hover:bg-muted/40"
+                        }`}
+                        onClick={() => setSelectedId(row.id)}
+                      >
+                        <span>
+                          v{row.version} · {quotationStatusLabel(row.status)}
+                        </span>
+                        <span className={`tabular-nums ${validity.tone}`}>{validity.text}</span>
+                        <span className="text-muted">₹{row.total}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
             </div>
 
-            <div className="min-w-0 rounded-lg border border-border bg-muted/5 p-4">
-              {selected ? (
-                <div className="space-y-4">
-                  <div>
+            {selected ? (
+              <div className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-3">
+                  <div className="min-w-0">
                     <p className="text-sm font-semibold text-[var(--detail-text)]">
-                      {selected.quotationNumber} · Version {selected.version}
+                      {selected.quotationNumber} · v{selected.version}
                     </p>
-                    <p className="text-xs text-muted">{quotationStatusLabel(selected.status)}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {quotationStatusLabel(selected.status)}
+                      {selected.itemCount ? ` · ${selected.itemCount} line(s)` : ""}
+                      {selected.sentAt ? ` · Sent ${formatDate(selected.sentAt)}` : ""}
+                      {!selected.approvedAt &&
+                      selected.status === "DRAFT" &&
+                      !skipsPricingApproval ? (
+                        <span className="ml-1 font-medium text-warning">
+                          · Senior approval needed
+                        </span>
+                      ) : null}
+                    </p>
                   </div>
-
-                  <div className="flex flex-wrap gap-2 border-b border-border/70 pb-4">
+                  <div className="flex flex-wrap items-center gap-2">
                     {quotationWasSentToCustomer(selected.status) ? (
                       <>
                         <a
@@ -303,7 +340,7 @@ export function LeadQuotationsPanel({
                           href={quotationDocumentUrl(selected.id, true)}
                           download
                         >
-                          Download quotation
+                          Download
                         </a>
                         <a
                           className={actionLinkClass}
@@ -321,10 +358,13 @@ export function LeadQuotationsPanel({
                         target="_blank"
                         rel="noreferrer"
                       >
-                        Preview quotation
+                        Preview
                       </a>
                     )}
-                    {canManage && selected.status === "DRAFT" && !selected.approvedAt ? (
+                    {canManage &&
+                    selected.status === "DRAFT" &&
+                    !selected.approvedAt &&
+                    !skipsPricingApproval ? (
                       selected.viewerCanApprovePricing ? (
                         <Button
                           type="button"
@@ -341,65 +381,67 @@ export function LeadQuotationsPanel({
                           pending={actionPost.pending}
                           onClick={() => void runAction("request-approval", selected.id)}
                         >
-                          Request price approval
+                          Request approval
                         </Button>
                       )
                     ) : null}
-                    {canManage && (selected.status === "SENT" || selected.status === "EXPIRED") ? (
-                      <Button type="button" tone="ghost" pending={actionPost.pending} onClick={() => void runAction("revise", selected.id)}>
-                        Revise (new version)
+                    {canManage &&
+                    (selected.status === "SENT" || selected.status === "EXPIRED") ? (
+                      <Button
+                        type="button"
+                        tone="ghost"
+                        pending={actionPost.pending}
+                        onClick={() => void runAction("revise", selected.id)}
+                      >
+                        Edit & re-send
                       </Button>
                     ) : null}
-                  </div>
-
-                  {canManage && selected.status === "DRAFT" ? (
-                    <div className="flex flex-wrap items-end gap-3">
-                      <div className="min-w-[160px] flex-1 sm:max-w-[200px]">
-                        <Field label="Send via">
+                    {canManage && selected.status === "DRAFT" ? (
+                      <>
+                        <div className="min-w-[120px]">
                           <select
                             className={controlClass}
                             value={sentVia}
+                            aria-label="Send via"
                             onChange={(e) => setSentVia(e.target.value as typeof sentVia)}
                           >
                             <option value="EMAIL">Email</option>
                             <option value="WHATSAPP">WhatsApp</option>
                             <option value="MANUAL">Manual</option>
                           </select>
-                        </Field>
-                      </div>
-                      <Button
-                        type="button"
-                        pending={actionPost.pending}
-                        disabled={!selected.approvedAt}
-                        onClick={() => void runAction("send", selected.id)}
-                      >
-                        Mark sent
-                      </Button>
-                    </div>
-                  ) : null}
-
-                  <FormFeedback
-                    error={actionPost.error}
-                    success={actionPost.success}
-                  />
-
-                  {selected.status === "DRAFT" ? (
-                    <QuotationDraftEditor
-                      quotationId={selected.id}
-                      canEdit={canManage}
-                      onSaved={() => {
-                        void load();
-                        router.refresh();
-                      }}
-                    />
-                  ) : quotationWasSentToCustomer(selected.status) ? (
-                    <QuotationSentRecord quotationId={selected.id} />
-                  ) : null}
+                        </div>
+                        <Button
+                          type="button"
+                          pending={actionPost.pending}
+                          disabled={!selected.approvedAt && !skipsPricingApproval}
+                          onClick={() => void runAction("send", selected.id)}
+                        >
+                          Mark sent
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
                 </div>
-              ) : (
-                <p className="text-sm text-muted">Select a version on the left to preview, price, or send.</p>
-              )}
-            </div>
+
+                <FormFeedback error={actionPost.error} success={actionPost.success} />
+
+                {selected.status === "DRAFT" ? (
+                  <QuotationDraftEditor
+                    quotationId={selected.id}
+                    canEdit={canManage}
+                    skipPricingApproval={skipsPricingApproval}
+                    onSaved={() => {
+                      void load();
+                      router.refresh();
+                    }}
+                  />
+                ) : quotationWasSentToCustomer(selected.status) ? (
+                  <QuotationSentRecord quotationId={selected.id} />
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">Select a version above to edit rates or send.</p>
+            )}
           </div>
         ) : null}
       </div>

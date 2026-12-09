@@ -1735,6 +1735,8 @@ model QuotationItem {
   description   String?
   grade         String?
   size          String?
+  /** Manual total weight (kg) filled before send; blank by default on the customer PDF. */
+  weightKg      Decimal?        @map("weight_kg") @db.Decimal(18, 3)
   qty           Decimal         @db.Decimal(18, 3)
   uom           String          @default("PCS")
   listRate      Decimal?        @map("list_rate") @db.Decimal(18, 2)

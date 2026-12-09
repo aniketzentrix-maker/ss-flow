@@ -24,7 +24,10 @@ export function quotationNeedsDiscountApproval(lines: QuotationLineInput[]) {
   return false;
 }
 
-/** Admin must approve any customer-facing offer price before send. */
+/**
+ * Customer-facing offer rates need senior approval before send (employees).
+ * Plant admin skips this via sessionSkipsQuotationPricingApproval.
+ */
 export function quotationNeedsPricingApproval(lines: QuotationLineInput[]) {
   for (const line of lines) {
     const raw = line.rate?.trim();

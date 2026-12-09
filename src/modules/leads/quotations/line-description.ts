@@ -118,14 +118,46 @@ export function buildLeadItemLineDescription(item: LeadItemLineSource): string {
   return title;
 }
 
+/** Display inch sizes as "8 inch" instead of the " symbol. */
+function formatInchSizeLabel(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const asInchMark = trimmed.match(/^(\d+(?:\.\d+)?)\s*"$/);
+  if (asInchMark) return `${asInchMark[1]} inch`;
+  if (/^\d+(?:\.\d+)?\s*inch(es)?$/i.test(trimmed)) {
+    return trimmed.replace(/\s*inches?$/i, " inch");
+  }
+  return trimmed;
+}
+
 export function buildLeadItemSizeColumn(item: LeadItemLineSource, fallback?: string | null) {
   const specs = parseSpecs(item.specifications);
   const size = specString(item.sizeOrCapacity ?? specs.size ?? fallback);
-  if (size) return size;
+  if (size) return formatInchSizeLabel(size);
+
   const width = specString(specs.widthConvertedMm ?? specs.width);
   const length = specString(specs.length);
   if (width && length) return `${width} × ${length} mm`;
-  return fallback?.trim() || "—";
+  if (width) return `${width} mm`;
+  if (length) {
+    const lengthInch = specString(specs.lengthInch);
+    if (specs.lengthInputUnit === "inch" && lengthInch) return `${lengthInch} inch`;
+    return `${length} mm`;
+  }
+
+  const diameterKeys = ["diameter", "wireDiameterMm", "innerDiameterMm", "outerDiameterMm"] as const;
+  const diameterKey = diameterKeys.find(
+    (key) => specString(specs[key]) || specs[`${key}InputUnit`] === "inch",
+  );
+  if (diameterKey) {
+    const inch = specString(specs[`${diameterKey}Inch`]);
+    if (specs[`${diameterKey}InputUnit`] === "inch" && inch) return `${inch} inch`;
+    const diameter = specString(specs[diameterKey]);
+    if (diameter) return `${diameter} mm`;
+  }
+
+  const fallbackLabel = fallback?.trim();
+  return fallbackLabel ? formatInchSizeLabel(fallbackLabel) : "—";
 }
 
 export function buildLeadItemGradeColumn(item: LeadItemLineSource, fallback?: string | null) {
@@ -164,13 +196,16 @@ export function quotationLinePresentation(line: QuotationLineForDisplay) {
   }
 
   const raw = line.description?.trim() || line.product?.name?.trim() || "—";
+  const storedSize = line.size?.trim()
+    ? formatInchSizeLabel(line.size.trim())
+    : "—";
   const dash = raw.indexOf(" — ");
   if (dash > 0) {
     return {
       title: raw.slice(0, dash),
       spec: raw.slice(dash + 3),
       grade: line.grade?.trim() || "—",
-      size: line.size?.trim() || "—",
+      size: storedSize,
     };
   }
 
@@ -178,6 +213,6 @@ export function quotationLinePresentation(line: QuotationLineForDisplay) {
     title: raw,
     spec: "",
     grade: line.grade?.trim() || "—",
-    size: line.size?.trim() || "—",
+    size: storedSize,
   };
 }

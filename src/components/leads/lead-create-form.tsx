@@ -2137,7 +2137,7 @@ export function LeadCreateForm({
             `${pendingRateCount} item(s) saved without a catalog variant — add a unit price before final quotation.`,
           );
         }
-        // Quotation / sales-order finalize is optional on Success — only validate prices when chosen.
+        // On Success: send quotation (optional) or create lead & sales order — validate prices then.
         if (successMode !== "none") {
           const filledLines = values.items.filter(
             (line) =>
@@ -2320,7 +2320,7 @@ export function LeadCreateForm({
           const finalized = await finalizeAfterCreate(createdId, effectiveMode, createKey);
           if (effectiveMode === "sales_order" && finalized.salesOrderNumber) {
             toast.success(
-              `Lead ${leadNumber || ""} created · Quotation ${finalized.quotationNumber ?? ""} sent · Sales order ${finalized.salesOrderNumber}`,
+              `Lead ${leadNumber || ""} created · Sales order ${finalized.salesOrderNumber}`,
             );
           } else if (finalized.pendingApproval) {
             toast.success(
@@ -2357,7 +2357,9 @@ export function LeadCreateForm({
   return (
     <form
       className="space-y-5"
-      onSubmit={form.handleSubmit((values) => void submitLead(values, "none"))}
+      onSubmit={form.handleSubmit((values) =>
+        void submitLead(values, values.result === "SUCCESS" ? "sales_order" : "none"),
+      )}
     >
       {!initialDraftId ? (
         <LeadDraftRecoveryBanner drafts={draftList} onDiscard={(id) => void discardDraft(id)} />
@@ -2648,7 +2650,7 @@ export function LeadCreateForm({
           {result === "SUCCESS" ? (
             <LeadField
               label="Set quote validity (hours)"
-              detail="Used only if you send quotation or create sales order"
+              detail="Used when you send quotation (optional) or create lead & sales order"
             >
               <input
                 type="number"
@@ -2679,8 +2681,8 @@ export function LeadCreateForm({
           <RequiredAsterisk /> Required field
           {result === "SUCCESS" ? (
             <span className="mt-1 block text-xs text-info">
-              Result = Success: Create lead only. Send quotation or create sales order are
-              optional.
+              Result = Success: Create lead & sales order. Send quotation is optional — if you
+              skip it, only the sales order is created (quotation is not sent).
             </span>
           ) : null}
         </p>
@@ -2703,22 +2705,23 @@ export function LeadCreateForm({
               <button
                 type="button"
                 disabled={submitting || pending}
-                className="inline-flex h-11 items-center justify-center rounded-[10px] border border-info bg-white px-5 text-sm font-semibold text-info transition hover:bg-info/5 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={() =>
                   void form.handleSubmit((values) => submitLead(values, "sales_order"))()
                 }
               >
-                {submitting || pending ? "Saving…" : "Create lead + sales order"}
+                {submitting || pending ? "Saving…" : "Create lead & sales order"}
               </button>
             </>
-          ) : null}
-          <button
-            type="submit"
-            disabled={submitting || pending}
-            className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {submitting || pending ? "Saving…" : "Create lead"}
-          </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting || pending}
+              className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting || pending ? "Saving…" : "Create lead"}
+            </button>
+          )}
         </div>
       </div>
     </form>

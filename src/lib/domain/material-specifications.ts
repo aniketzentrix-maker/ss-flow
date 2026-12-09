@@ -21,11 +21,55 @@ export const TRADING_PRODUCT_TYPES = [
 export const MANUFACTURED_PRODUCT_TYPES = [
   { value: "laser_cut_farma", label: "Laser Cut Farma" },
   { value: "circle", label: "Circle" },
-  { value: "semi_finished_utensils", label: "Semi-Finished Utensils" },
+  {
+    value: "semi_finished_utensils",
+    label: "Semi-Finished Utensils",
+    /** Catalog names that should resolve to this type (label match is also tried). */
+    aliases: ["Semi Finish Utensils", "Semi Finished Utensils", "Semi-Finish Utensils"],
+  },
   { value: "finished_utensils", label: "Finished Utensils" },
   { value: "farma", label: "Farma" },
   { value: "custom_farma", label: "Custom Farma" },
 ] as const;
+
+function normalizeProductTypeName(value: string) {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+/** Resolve trading/manufactured product-type value from a catalog product name. */
+export function resolveCatalogProductTypeValue(
+  businessKind: "trading" | "manufactured",
+  name: string,
+  sku?: string | null,
+): string {
+  const options = businessKind === "trading" ? TRADING_PRODUCT_TYPES : MANUFACTURED_PRODUCT_TYPES;
+  const normalizedName = normalizeProductTypeName(name);
+  const byLabel = options.find((item) => normalizeProductTypeName(item.label) === normalizedName);
+  if (byLabel) return byLabel.value;
+  for (const item of options) {
+    if ("aliases" in item && Array.isArray(item.aliases)) {
+      if (item.aliases.some((alias) => normalizeProductTypeName(alias) === normalizedName)) {
+        return item.value;
+      }
+    }
+  }
+  const skuUpper = (sku ?? "").trim().toUpperCase();
+  if (businessKind === "manufactured") {
+    if (skuUpper.includes("SEMI-FINISH") || skuUpper.includes("SEMI_FINISH")) {
+      return "semi_finished_utensils";
+    }
+    if (skuUpper.includes("LASER") && skuUpper.includes("FARMA")) return "laser_cut_farma";
+    if (skuUpper.includes("CIRCLE")) return "circle";
+    if (skuUpper.includes("FARMA")) return "farma";
+  }
+  if (businessKind === "trading") {
+    if (skuUpper.includes("COIL")) return "coil";
+    if (skuUpper.includes("SHEET")) return "sheet";
+    if (skuUpper.includes("ROD")) return "rod";
+    if (skuUpper.includes("WIRE")) return "wire";
+  }
+  return "";
+}
 
 export const FINISH_OPTIONS = ["2B", "2D", "BA", "Hairline", "Mirror", "Matt", "Satin"] as const;
 export const PVD_COLOUR_OPTIONS = ["Gold", "Rose Gold", "Black", "Champagne", "Copper", "Bronze"] as const;

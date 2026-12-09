@@ -8,6 +8,8 @@ import {
   findBestVariantForSpecs,
   invalidNumericSpecFields,
   isAllowedDesignFile,
+  isAllowedDimensionSpecValue,
+  isConfigurableSpecPlaceholder,
   isProductComingSoon,
   LASER_CUT_PROFILE_OPTIONS,
   missingRequiredSpecFields,
@@ -330,9 +332,18 @@ test("Rod / Circle free-number diameter must match exactly after normalization",
   );
 });
 
+test("configure-per-order placeholders are allowed for dimension specs", () => {
+  assert.equal(isConfigurableSpecPlaceholder("configure per order"), true);
+  assert.equal(isAllowedDimensionSpecValue("configure per order"), true);
+  assert.equal(isAllowedDimensionSpecValue("configure per order mm"), true);
+  assert.equal(isAllowedDimensionSpecValue("0.8"), true);
+  assert.equal(isAllowedDimensionSpecValue("0"), false);
+  assert.equal(isAllowedDimensionSpecValue("abc"), false);
+});
+
 test("manual numeric values are validated without blocking newly added select options", () => {
   const config = resolveProductFieldConfig({ sku: "SSM-MFG-CIRCLE", name: "Circle" })!;
-  assert.deepEqual(invalidNumericSpecFields(config, { diameter: "abc" }), ["Diameter"]);
+  assert.deepEqual(invalidNumericSpecFields(config, { diameter: "abc" }), ["Diameter / Size"]);
   assert.deepEqual(invalidNumericSpecFields(config, { diameter: "300.5" }), []);
 });
 

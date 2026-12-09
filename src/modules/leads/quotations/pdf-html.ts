@@ -104,28 +104,30 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       product: item.product,
       leadItem: item.leadItem,
     });
-    const specHtml = line.spec
-      ? `<div class="line-spec">${escapeHtml(line.spec)}</div>`
-      : "";
     const deliveryBy =
       item.expectedDeliveryDate ?? item.leadItem?.expectedDeliveryDate ?? null;
     const deliveryLabel = deliveryBy ? formatDate(deliveryBy) : "—";
     const gstPct = normalizeGstPercentLabel(item.gstPercent ?? quote.gstPercent);
     const amountInclusive = amountInclusiveOfGst(item.amount, gstPct);
+    const weightLabel =
+      item.weightKg != null && Number(item.weightKg.toString()) > 0
+        ? `${escapeHtml(item.weightKg.toString())} kg`
+        : "—";
     return `
     <tr>
       <td class="col-sno">${index + 1}</td>
       <td class="col-desc">
         <div class="line-title">${escapeHtml(line.title)}</div>
-        ${specHtml}
       </td>
       <td class="col-grade">${escapeHtml(line.grade)}</td>
       <td class="col-size">${escapeHtml(line.size)}</td>
-      <td class="col-delivery">${escapeHtml(deliveryLabel)}</td>
       <td class="col-qty num">${escapeHtml(item.qty.toString())} ${escapeHtml(formatUomLabel(item.uom))}</td>
+      <td class="col-weight num">${weightLabel}</td>
       <td class="col-rate num">${formatInr(item.rate)}</td>
+      <td class="col-vog num">${formatInr(item.amount)}</td>
       <td class="col-gst num">${escapeHtml(gstPct)}%</td>
       <td class="col-amt num">${formatInr(amountInclusive)}</td>
+      <td class="col-delivery">${escapeHtml(deliveryLabel)}</td>
     </tr>`;
   });
 
@@ -137,11 +139,13 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       <td class="col-desc">&nbsp;</td>
       <td class="col-grade">&nbsp;</td>
       <td class="col-size">&nbsp;</td>
-      <td class="col-delivery">&nbsp;</td>
       <td class="col-qty">&nbsp;</td>
+      <td class="col-weight">&nbsp;</td>
       <td class="col-rate">&nbsp;</td>
+      <td class="col-vog">&nbsp;</td>
       <td class="col-gst">&nbsp;</td>
       <td class="col-amt">&nbsp;</td>
+      <td class="col-delivery">&nbsp;</td>
     </tr>`);
   }
 
@@ -154,6 +158,18 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
     gstAmount != null && gstAmount !== ""
       ? `₹ ${formatInr(gstAmount)}`
       : "—";
+
+  const advanceRaw = quote.lead.advancePayment?.toString() ?? "0";
+  const advanceAmount = Number(advanceRaw);
+  const hasAdvance = Number.isFinite(advanceAmount) && advanceAmount > 0;
+  const totalEstimate = Number(quote.total);
+  const estimateAfterAdvance =
+    hasAdvance && Number.isFinite(totalEstimate)
+      ? Math.max(0, totalEstimate - advanceAmount)
+      : totalEstimate;
+  const advanceRow = hasAdvance
+    ? `<tr><td class="label">Advance Payment</td><td class="num">₹ ${formatInr(advanceRaw)}</td></tr>`
+    : "";
 
   const termsBlock = STANDARD_QUOTATION_TERMS.map((term) => `<li>${escapeHtml(term)}</li>`).join(
     "",
@@ -348,32 +364,27 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       font-size: 11px;
     }
     .lines tr.empty-row td { height: 28px; }
-    .col-sno { width: 28px; text-align: center; }
+    .col-sno { width: 24px; text-align: center; }
     .col-desc { width: auto; }
-    .col-grade, .col-size { width: 52px; }
+    .col-grade, .col-size { width: 44px; }
+    .col-weight { width: 56px; }
     .col-delivery {
-      width: 72px;
+      width: 64px;
       white-space: normal;
       line-height: 1.2;
       text-align: center;
     }
-    .col-qty { width: 70px; }
-    .col-rate { width: 64px; }
-    .col-gst { width: 48px; text-align: center; }
-    .col-amt { width: 92px; }
+    .col-qty { width: 58px; }
+    .col-rate { width: 56px; }
+    .col-vog { width: 72px; }
+    .col-gst { width: 40px; text-align: center; }
+    .col-amt { width: 80px; }
     .th-split {
       display: block;
       line-height: 1.15;
       white-space: normal;
     }
     .line-title { font-weight: 700; color: #122033; }
-    .line-spec {
-      font-size: 10px;
-      color: #526376;
-      margin-top: 3px;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-    }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .bottom {
       display: grid;
@@ -526,11 +537,13 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <th class="col-desc">Material / Description</th>
           <th class="col-grade">Grade</th>
           <th class="col-size">Size</th>
-          <th class="col-delivery"><span class="th-split">Expected<br>Delivery</span></th>
           <th class="col-qty">Qty</th>
+          <th class="col-weight">Weight</th>
           <th class="col-rate">Offer (₹)</th>
+          <th class="col-vog"><span class="th-split">Value of<br>Goods</span></th>
           <th class="col-gst">GST</th>
           <th class="col-amt"><span class="th-split">Amount,<br>inclusive of gst</span></th>
+          <th class="col-delivery"><span class="th-split">Expected<br>Delivery</span></th>
         </tr>
       </thead>
       <tbody>${itemRows.join("")}</tbody>
@@ -554,8 +567,10 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <tr><td class="label">Freight</td><td class="num">₹ ${formatInr(quote.freightAmount)}</td></tr>
           <tr><td class="label">Loading</td><td class="num">₹ ${formatInr(quote.loadingCharges)}</td></tr>
           <tr><td class="label">GST</td><td class="num">${gstValue}</td></tr>
-          <tr><td class="label">Advance Payment</td><td class="num">₹ ${formatInr(quote.lead.advancePayment ?? "0")}</td></tr>
-          <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(quote.total)}</td></tr>
+          ${advanceRow}
+          <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(
+            hasAdvance ? estimateAfterAdvance.toFixed(2) : quote.total,
+          )}</td></tr>
         </table>
       </div>
     </div>

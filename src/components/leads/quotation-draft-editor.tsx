@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
 import { toast } from "@/components/toast";
@@ -9,11 +8,8 @@ import {
   computeFinalAmountInclusiveOfGst,
   computeLineAmountForUom,
   computeQuotationTotals,
-  lineDiscountPct,
-  quotationNeedsDiscountApproval,
   quotationNeedsPricingApproval,
 } from "@/modules/leads/quotations/pricing";
-import { quotationMaxDiscountPct } from "@/modules/leads/quotations/config";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
 import { formatRateLabel, formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
@@ -51,6 +47,7 @@ type QuotationDetail = {
     description: string | null;
     grade: string | null;
     size: string | null;
+    weightKg?: string | null;
     product?: { name?: string | null; code?: string | null; grade?: string | null } | null;
     leadItem?: {
       itemDescription?: string | null;
@@ -94,12 +91,12 @@ type LineDraft = {
   leadItemId?: string;
   productId?: string;
   title: string;
-  subtitle: string;
   grade: string;
   size: string;
+  /** Customer PDF weight (kg); blank until filled before send. */
+  weightKg: string;
   qty: string;
   uom: string;
-  marketRate: string;
   offerRate: string;
   pricingBasis: "" | "PER_KG" | "PER_PIECE";
   gstPercent: "5" | "18";
@@ -140,12 +137,11 @@ function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
     leadItemId: item.leadItemId ?? undefined,
     productId: item.productId ?? undefined,
     title: presentation.title,
-    subtitle: presentation.spec,
     grade: presentation.grade !== "—" ? presentation.grade : item.grade ?? "",
     size: presentation.size !== "—" ? presentation.size : item.size ?? "",
+    weightKg: item.weightKg?.trim() || "",
     qty: item.qty,
     uom: item.uom,
-    marketRate: item.listRate ?? "",
     offerRate: item.rate,
     pricingBasis:
       item.pricingBasis === "PER_KG" || item.pricingBasis === "PER_PIECE"
@@ -162,10 +158,13 @@ function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
 export function QuotationDraftEditor({
   quotationId,
   canEdit,
+  skipPricingApproval = false,
   onSaved,
 }: {
   quotationId: string;
   canEdit: boolean;
+  /** Plant admin: no senior price-approval step before send. */
+  skipPricingApproval?: boolean;
   onSaved: () => void;
 }) {
   const idempotencyKeyRef = useRef(crypto.randomUUID());
@@ -257,15 +256,7 @@ export function QuotationDraftEditor({
   const needsPricingApproval = useMemo(
     () =>
       quotationNeedsPricingApproval(
-        lines.map((line) => ({ listRate: line.marketRate || null, rate: line.offerRate || "0" })),
-      ),
-    [lines],
-  );
-
-  const deepDiscount = useMemo(
-    () =>
-      quotationNeedsDiscountApproval(
-        lines.map((line) => ({ listRate: line.marketRate || null, rate: line.offerRate || "0" })),
+        lines.map((line) => ({ rate: line.offerRate || "0" })),
       ),
     [lines],
   );
@@ -292,8 +283,8 @@ export function QuotationDraftEditor({
         setSaving(false);
         return;
       }
-      if (line.marketRate.trim() && !ratePattern.test(line.marketRate.trim())) {
-        setError(`${line.title}: list price must be a valid number.`);
+      if (line.weightKg.trim() && !qtyPattern.test(line.weightKg.trim())) {
+        setError(`${line.title}: enter a valid weight in kg (or leave blank).`);
         setSaving(false);
         return;
       }
@@ -325,9 +316,9 @@ export function QuotationDraftEditor({
         description: line.title,
         grade: line.grade.trim() || undefined,
         size: line.size.trim() || undefined,
+        weightKg: line.weightKg.trim() || "",
         qty: line.qty.trim(),
         uom: line.uom.trim() || "PCS",
-        listRate: line.marketRate.trim() || undefined,
         rate: line.offerRate.trim(),
         pricingBasis: line.pricingBasis || undefined,
         gstPercent: line.gstPercent,
@@ -373,19 +364,19 @@ export function QuotationDraftEditor({
     return <p className="text-sm text-danger">{error}</p>;
   }
 
-  const maxDiscount = quotationMaxDiscountPct();
-
   return (
-    <div className="space-y-4 border-t border-border pt-4">
-      <div>
-        <h3 className="text-sm font-semibold">Customer pricing</h3>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">Customer pricing</h3>
+          <p className="mt-0.5 text-xs text-muted">
+            Update offer rates on this draft — save, then mark sent when ready.
+          </p>
+        </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-4">
         {lines.map((line, index) => {
-          const market = Number(line.marketRate || 0);
-          const offer = Number(line.offerRate || 0);
-          const disc = market > 0 && offer > 0 ? lineDiscountPct(market, offer) : 0;
           const weight = calculateLeadItemWeightKg({
             configId: line.weightConfigId,
             uom: line.uom,
@@ -418,33 +409,34 @@ export function QuotationDraftEditor({
                 : "";
           const qtyVsRateMismatch = Boolean(rateUomHint && demandUom !== rateUomHint);
           return (
-            <div key={line.key} className="rounded-lg border border-border bg-card p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-medium text-sm">{line.title}</p>
-                  {line.subtitle ? <p className="text-xs text-muted">{line.subtitle}</p> : null}
+            <div
+              key={line.key}
+              className="rounded-xl border border-border/80 bg-muted/5 p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-base font-semibold text-foreground">{line.title}</p>
                   {estimatedWeightKg ? (
-                    <p className="mt-0.5 text-xs text-muted">
+                    <p className="mt-1 text-xs text-muted">
                       Est. weight {estimatedWeightKg} kg × offer rate
                       {taxableAmount ? ` = ₹${taxableAmount} + GST` : ""}
                     </p>
                   ) : null}
                 </div>
-                <div className="text-right text-sm tabular-nums">
-                  <p>
-                    Final amount{" "}
-                    <span className="font-semibold">
-                      {finalAmount != null ? `₹${finalAmount}` : "—"}
-                    </span>
+                <div className="rounded-lg bg-card px-3 py-2 text-right text-sm tabular-nums shadow-sm">
+                  <p className="text-xs text-muted">Final amount</p>
+                  <p className="text-base font-semibold">
+                    {finalAmount != null ? `₹${finalAmount}` : "—"}
                   </p>
                   {taxableAmount && finalAmount ? (
-                    <p className="text-xs text-muted">
+                    <p className="mt-0.5 text-xs text-muted">
                       Taxable ₹{taxableAmount} + GST {line.gstPercent}%
                     </p>
                   ) : null}
                 </div>
               </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <Field label="Quantity">
                   <input
                     className={controlClass}
@@ -473,14 +465,14 @@ export function QuotationDraftEditor({
                     ))}
                   </select>
                 </Field>
-                <Field label={`List price (${rateUnit})`}>
+                <Field label="Weight (kg)">
                   <input
                     className={controlClass}
                     inputMode="decimal"
-                    placeholder="0"
-                    value={line.marketRate}
+                    placeholder="Blank until send"
+                    value={line.weightKg}
                     disabled={!canEdit}
-                    onChange={(e) => updateLine(index, { marketRate: e.target.value })}
+                    onChange={(e) => updateLine(index, { weightKg: e.target.value })}
                   />
                 </Field>
                 <Field label={`Offer to customer (${rateUnit})`} required>
@@ -526,23 +518,18 @@ export function QuotationDraftEditor({
                 </Field>
               </div>
               {qtyVsRateMismatch ? (
-                <p className="mt-2 text-xs text-muted">
-                  Quantity is in {formatUomLabel(demandUom)}; list/offer rates are {rateUnit}.
+                <p className="mt-3 text-xs text-muted">
+                  Quantity is in {formatUomLabel(demandUom)}; offer rate is {rateUnit}.
                 </p>
-              ) : null}
-              {market > 0 && offer > 0 && disc > maxDiscount ? (
-                <AlertCallout className="mt-2" size="sm">
-                  Discount {disc.toFixed(1)}% vs list price — manager approval needed before send.
-                </AlertCallout>
               ) : null}
             </div>
           );
         })}
       </div>
 
-      <details className="rounded-lg border border-border/80 bg-muted/10 px-3 py-2">
+      <details className="rounded-xl border border-border/80 bg-muted/10 px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">Terms & validity</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Valid until">
             <input
               type="datetime-local"
@@ -551,9 +538,6 @@ export function QuotationDraftEditor({
               disabled={!canEdit}
               onChange={(e) => setValidUntil(e.target.value)}
             />
-          </Field>
-          <Field label="GST (header)">
-            <input className={controlClass} value={`${gstPercent}%`} disabled readOnly />
           </Field>
           <Field label="Freight">
             <select
@@ -579,30 +563,30 @@ export function QuotationDraftEditor({
               placeholder="From lead cash advance"
             />
           </Field>
-          <Field label="Notes">
-            <textarea className={`${controlClass} min-h-16 py-2`} value={notes} disabled={!canEdit} onChange={(e) => setNotes(e.target.value)} />
+          <Field label="Notes" className="sm:col-span-2 lg:col-span-3">
+            <textarea
+              className={`${controlClass} min-h-16 py-2`}
+              value={notes}
+              disabled={!canEdit}
+              onChange={(e) => setNotes(e.target.value)}
+            />
           </Field>
         </div>
       </details>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/20 px-3 py-2">
+      <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
         <p className="text-sm text-muted">
           Quotation total{" "}
-          <span className="font-semibold text-foreground">₹{previewTotals.total}</span>
-          {needsPricingApproval ? (
+          <span className="text-base font-semibold text-foreground">₹{previewTotals.total}</span>
+          {needsPricingApproval && !skipPricingApproval ? (
             <span className="ml-2 text-xs font-medium text-warning">
               · request senior price approval before send
-            </span>
-          ) : null}
-          {deepDiscount ? (
-            <span className="ml-2 text-xs font-medium text-warning">
-              · discount over {quotationMaxDiscountPct()}%
             </span>
           ) : null}
         </p>
         {canEdit ? (
           <Button pending={saving} onClick={() => void saveDraft()}>
-            Save prices on lead
+            Save prices
           </Button>
         ) : null}
       </div>

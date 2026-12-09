@@ -8,8 +8,10 @@ import { changeLeadStatus, convertLeadToSalesOrder } from "@/modules/leads/comma
 import {
   approveQuotation,
   createQuotationDraft,
+  markQuotationAccepted,
   sendQuotation,
 } from "@/modules/leads/quotations/commands";
+import { addLeadActivity, recordLeadStatus } from "@/modules/leads/record";
 
 export type FinalizeSuccessMode = "quotation" | "sales_order";
 
@@ -36,7 +38,7 @@ function leadItemUnitRate(item: {
 /**
  * Office Result=SUCCESS shortcut after lead create:
  * - quotation: Contacted → draft → approve → send (MANUAL)
- * - sales_order: same, then convert to draft sales order
+ * - sales_order: Contacted → draft → approve → accept (no customer send) → convert to draft sales order
  *
  * Free-spec lines (parent product + specs + unit price, no catalog variant yet) are allowed.
  * Before SO convert, missing MaterialMaster links are created/reused silently.
@@ -157,9 +159,8 @@ export async function finalizeSuccessfulLeadDeal(
     if (!(error instanceof AppError && error.code === "INVALID_STATE")) throw error;
   }
 
-  await sendQuotation(session, draft.id, { sentVia: "MANUAL" }, key ? `${key}:send` : null);
-
   if (mode === "quotation") {
+    await sendQuotation(session, draft.id, { sentVia: "MANUAL" }, key ? `${key}:send` : null);
     return {
       leadId,
       quotationId: draft.id,
@@ -170,6 +171,33 @@ export async function finalizeSuccessfulLeadDeal(
       pendingApproval: false,
     };
   }
+
+  // sales_order: keep quotation internal (approved → accepted). Do not send to customer.
+  const leadBeforeConvert = await prisma.lead.findFirst({
+    where: { id: leadId },
+    select: { status: true },
+  });
+  await prisma.$transaction(async (tx) => {
+    await markQuotationAccepted(tx, draft.id, session.userId);
+    if (leadBeforeConvert && leadBeforeConvert.status !== "VERIFIED") {
+      await recordLeadStatus(
+        tx,
+        leadId,
+        session.userId,
+        leadBeforeConvert.status,
+        "VERIFIED",
+        "Office Success: create sales order without sending quotation",
+      );
+      await addLeadActivity(tx, {
+        leadId,
+        userId: session.userId,
+        activityType: "status",
+        description:
+          "Lead verified for direct sales order — quotation kept internal (not sent to customer).",
+        skipLeadUpdate: true,
+      });
+    }
+  });
 
   // Link free-spec lines to MaterialMaster before convert (SalesOrderItem.productId is required).
   const unmet = lead.items.filter((item) => !item.productId);
@@ -206,7 +234,7 @@ export async function finalizeSuccessfulLeadDeal(
     },
   });
   if (!refreshed?.items.length) {
-    throw new AppError(400, "VALIDATION", "Lead items missing after quotation send.");
+    throw new AppError(400, "VALIDATION", "Lead items missing after quotation prepare.");
   }
   const stillUnlinked = refreshed.items.filter((item) => !item.productId);
   if (stillUnlinked.length) {

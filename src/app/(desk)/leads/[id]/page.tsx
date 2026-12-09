@@ -31,6 +31,7 @@ import {
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
 import { LeadQuotationsPanel } from "@/components/leads/lead-quotations-panel";
+import { isAdminSession } from "@/lib/rbac/authz";
 import { LeadSentQuotationDownloads } from "@/components/leads/lead-sent-quotation-downloads";
 import { SpecConversionCell } from "@/components/leads/spec-conversion-cell";
 import {
@@ -660,6 +661,7 @@ export default async function LeadDetailPage({
             leadId={lead.id}
             canManage={canManageQuotations}
             canApprove={canApproveQuotations}
+            skipPricingApproval={isAdminSession(session)}
           />
         </CreateDialog>
         {showLeadPipelineActions ? (

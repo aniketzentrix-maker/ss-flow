@@ -6,6 +6,7 @@ import { uuidv7 } from "@/lib/ids";
 import { audit } from "@/lib/inventory/post";
 import { allow, allowAny } from "@/modules/shared/allow";
 import { PVD_COLOUR_OPTIONS } from "@/lib/domain/material-specifications";
+import { isAllowedDimensionSpecValue } from "@/lib/domain/product-spec-fields";
 
 export const NUMERIC_SPEC_FIELDS = new Set([
   "thickness",
@@ -229,12 +230,13 @@ export async function createOrReuseSpecOption(
     throw new AppError(400, "VALIDATION", "Value is required (1-80 characters).");
   }
 
-  // Numeric validation
-  if (isNumericSpecField(rawField)) {
-    const num = Number(rawValue);
-    if (isNaN(num) || num <= 0 || !/^\d+(\.\d{1,3})?$/.test(rawValue)) {
-      throw new AppError(400, "VALIDATION", `${rawField} must be a positive number with up to three decimal places.`);
-    }
+  // Numeric fields accept a positive number or a configure-per-order placeholder.
+  if (isNumericSpecField(rawField) && !isAllowedDimensionSpecValue(rawValue)) {
+    throw new AppError(
+      400,
+      "VALIDATION",
+      `${rawField} must be a positive number with up to three decimal places.`,
+    );
   }
 
   const plantId = input.plantId || primaryPlant(session);

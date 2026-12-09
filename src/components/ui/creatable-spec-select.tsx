@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useId } from "react";
 import { ChevronDown, Plus, Search, Check, Loader2, X, AlertCircle } from "lucide-react";
 import { RequiredAsterisk } from "@/components/required-asterisk";
 import { toast } from "@/components/toast";
+import { isAllowedDimensionSpecValue } from "@/lib/domain/product-spec-fields";
 
 export type SpecOption = {
   id?: string;
@@ -373,12 +374,11 @@ export function CreatableSpecSelect({
       return;
     }
 
-    if (isNumeric) {
-      const num = Number(trimmed);
-      if (isNaN(num) || num <= 0 || !/^\d+(\.\d{1,3})?$/.test(trimmed)) {
-        setAddError(`Please enter a valid positive number (up to 3 decimal places).`);
-        return;
-      }
+    if (isNumeric && !isAllowedDimensionSpecValue(trimmed)) {
+      setAddError(
+        `Please enter a valid positive number (up to 3 decimal places), or a configure-per-order placeholder.`,
+      );
+      return;
     }
 
     // Check duplicate in existing options (case-insensitive)

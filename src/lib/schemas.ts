@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedDimensionSpecValue } from "@/lib/domain/product-spec-fields";
 import { isLostReasonCodeForStatus } from "@/modules/leads/lost-reason";
 
 const materialSpecKeySchema = z.enum(["grade", "thickness", "width", "length", "diameter", "weightPerPiece"]);
@@ -413,7 +414,8 @@ export const createProductSchema = z
     for (const [key, raw] of Object.entries(value.specs ?? {})) {
       if (["thickness", "width", "length", "diameter", "netWeightKg", "innerDiameter", "outerDiameter", "height", "capacityLitres"].includes(key)) {
         const valStr = typeof raw === "string" ? raw.trim() : typeof raw === "number" ? String(raw) : "";
-        if (valStr && (!/^\d+(\.\d{1,3})?$/.test(valStr) || Number(valStr) <= 0)) {
+        // Semi-finish / made-to-order products store "configure per order" (etc.) instead of a fixed mm value.
+        if (valStr && !isAllowedDimensionSpecValue(valStr)) {
           context.addIssue({ code: "custom", path: ["specs", key], message: "Enter a positive number." });
         }
       }
@@ -446,7 +448,7 @@ export const productVariantSchema = z.object({
     thickness: variant.thickness, width: variant.width, length: variant.length, diameter: variant.diameter,
   };
   for (const [key, value] of Object.entries(dimensions)) {
-    if (value?.trim() && (!/^\d+(\.\d{1,3})?$/.test(value) || Number(value) <= 0)) {
+    if (value?.trim() && !isAllowedDimensionSpecValue(value)) {
       context.addIssue({ code: "custom", path: [key], message: "Enter a positive number with up to three decimal places." });
     }
   }
@@ -985,6 +987,16 @@ const quotationLineWriteSchema = z.object({
   description: z.string().max(500).optional(),
   grade: z.string().max(80).optional(),
   size: z.string().max(120).optional(),
+  /** Manual total weight (kg) for the customer PDF; blank until filled before send. */
+  weightKg: z
+    .string()
+    .max(40)
+    .optional()
+    .or(z.literal(""))
+    .refine(
+      (value) => !value || value === "" || /^\d+(\.\d{1,3})?$/.test(value),
+      "Enter a valid weight in kg.",
+    ),
   qty: qty,
   uom: z.string().max(12),
   listRate: z.string().optional(),

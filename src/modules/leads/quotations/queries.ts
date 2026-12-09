@@ -195,6 +195,7 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
       description: item.description,
       grade: item.grade,
       size: item.size,
+      weightKg: item.weightKg?.toString() ?? null,
       qty: item.qty.toString(),
       uom: item.uom,
       listRate: item.listRate?.toString() ?? null,

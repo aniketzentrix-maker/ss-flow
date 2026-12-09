@@ -28,6 +28,14 @@ export async function resolveQuotationPricingApprover(
   });
 }
 
+/**
+ * Plant admin may set/send offer prices without the senior approval workflow.
+ * Employees still need senior (or admin) approval before send.
+ */
+export function sessionSkipsQuotationPricingApproval(session: SessionUser) {
+  return isAdminSession(session);
+}
+
 /** Admin or the creator's senior/plant fallback may approve offer pricing. */
 export async function sessionCanApproveQuotationPricing(
   tx: Tx,

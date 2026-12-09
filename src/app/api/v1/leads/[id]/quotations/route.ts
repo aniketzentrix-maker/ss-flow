@@ -3,7 +3,10 @@ import { requirePermission, plantIdsForSession } from "@/lib/access";
 import { prisma } from "@/db";
 import { quotationCreateSchema } from "@/lib/schemas";
 import { createQuotationDraft } from "@/modules/leads/quotations/commands";
-import { sessionCanApproveQuotationPricing } from "@/modules/leads/quotations/pricing-approval";
+import {
+  sessionCanApproveQuotationPricing,
+  sessionSkipsQuotationPricingApproval,
+} from "@/modules/leads/quotations/pricing-approval";
 import { listLeadQuotations, serializeQuotationSummary } from "@/modules/leads/quotations/queries";
 
 export async function GET(_request: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -12,6 +15,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
     const { id } = await ctx.params;
     const plantIds = await plantIdsForSession(session);
     const rows = await listLeadQuotations(id, plantIds);
+    const viewerSkipsPricingApproval = sessionSkipsQuotationPricingApproval(session);
 
     const canApproveCache = new Map<string, boolean>();
     const data = [];
@@ -26,7 +30,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
         });
         canApproveCache.set(cacheKey, viewerCanApprovePricing);
       }
-      data.push({ ...summary, viewerCanApprovePricing });
+      data.push({ ...summary, viewerCanApprovePricing, viewerSkipsPricingApproval });
     }
 
     return jsonData(data);

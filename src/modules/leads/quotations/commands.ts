@@ -21,6 +21,7 @@ import {
 import {
   resolveQuotationPricingApprover,
   sessionCanApproveQuotationPricing,
+  sessionSkipsQuotationPricingApproval,
 } from "@/modules/leads/quotations/pricing-approval";
 import {
   quotationCanRevise,
@@ -33,7 +34,7 @@ import { buildQuotationDocumentHtml } from "@/modules/leads/quotations/pdf-html"
 import { saveSentDocumentHtml } from "@/modules/leads/quotations/sent-document-html";
 import {
   buildLeadItemGradeColumn,
-  buildLeadItemLineDescription,
+  buildLeadItemLineTitle,
   buildLeadItemSizeColumn,
 } from "@/modules/leads/quotations/line-description";
 import {
@@ -52,6 +53,8 @@ export type QuotationLineWrite = {
   description?: string;
   grade?: string;
   size?: string;
+  /** Manual total weight (kg) for customer PDF; blank until filled before send. */
+  weightKg?: string;
   qty: string;
   uom: string;
   listRate?: string;
@@ -60,6 +63,16 @@ export type QuotationLineWrite = {
   gstPercent?: string;
   expectedDeliveryDate?: string;
 };
+
+function parseOptionalWeightKg(value?: string | null): Decimal | null {
+  const raw = value?.trim() ?? "";
+  if (!raw) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new AppError(400, "VALIDATION", "Each line weight must be a valid number in kg.");
+  }
+  return new Decimal(raw);
+}
 
 function parseOptionalDateOnly(value?: string | null): Date | null {
   if (!value?.trim()) return null;
@@ -194,7 +207,7 @@ function linesFromLeadItems(
       {
         leadItemId: item.id,
         productId: item.productId ?? undefined,
-        description: buildLeadItemLineDescription(lineSource),
+        description: buildLeadItemLineTitle(lineSource),
         grade: gradeCol === "—" ? undefined : gradeCol,
         size: sizeCol === "—" ? undefined : sizeCol,
         qty: item.quantity.toString(),
@@ -218,6 +231,7 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
     description: string | null;
     grade: string | null;
     size: string | null;
+    weightKg: Decimal | null;
     qty: Decimal;
     uom: string;
     listRate: Decimal | null;
@@ -282,7 +296,7 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
         };
         const gradeCol = buildLeadItemGradeColumn(lineSource);
         const sizeCol = buildLeadItemSizeColumn(lineSource);
-        description = buildLeadItemLineDescription(lineSource);
+        description = buildLeadItemLineTitle(lineSource);
         grade = gradeCol === "—" ? grade : gradeCol;
         size = sizeCol === "—" ? size : sizeCol;
         if (!expectedDeliveryDate && leadItem.expectedDeliveryDate) {
@@ -357,6 +371,7 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
       description,
       grade,
       size,
+      weightKg: parseOptionalWeightKg(line.weightKg),
       qty: new Decimal(line.qty),
       uom: quantityUom,
       listRate: line.listRate ? new Decimal(line.listRate) : null,
@@ -477,6 +492,7 @@ export async function createQuotationDraft(
             description: item.description ?? undefined,
             grade: item.grade ?? undefined,
             size: item.size ?? undefined,
+            weightKg: item.weightKg?.toString(),
             qty: item.qty.toString(),
             uom: item.uom,
             listRate: item.listRate?.toString(),
@@ -490,12 +506,16 @@ export async function createQuotationDraft(
 
       const itemRows = await buildItemRows(tx, plantId, lines);
       const totals = headerTotals(input, itemRows);
-      const approvalRequired = quotationNeedsPricingApproval(
+      const hasOfferRates = quotationNeedsPricingApproval(
         itemRows.map((row) => ({
           listRate: row.listRate?.toString(),
           rate: row.rate.toString(),
         })),
       );
+      const adminSkipsApproval = sessionSkipsQuotationPricingApproval(session);
+      const approvalRequired = hasOfferRates && !adminSkipsApproval;
+      const approvedAt = adminSkipsApproval && hasOfferRates ? new Date() : null;
+      const approvedById = approvedAt ? session.userId : null;
 
       const quotationNumber = await nextNumber(tx, plantId, "QT");
       const validUntil = input.validUntil ? new Date(input.validUntil) : defaultValidUntil();
@@ -525,8 +545,8 @@ export async function createQuotationDraft(
           includesMtc: input.includesMtc ?? false,
           thirdPartyInspection: input.thirdPartyInspection ?? false,
           approvalRequired,
-          approvedById: null,
-          approvedAt: null,
+          approvedById,
+          approvedAt,
           createdById: session.userId,
           items: {
             create: itemRows.map(({ id: itemId, ...row }) => ({ id: itemId, ...row })),
@@ -642,13 +662,29 @@ export async function updateQuotationDraft(
 
       const itemRows = await buildItemRows(tx, existing.plantId, mergedLines);
       const totals = headerTotals(input, itemRows);
-      const approvalRequired = quotationNeedsPricingApproval(
+      const hasOfferRates = quotationNeedsPricingApproval(
         itemRows.map((row) => ({
           listRate: row.listRate?.toString(),
           rate: row.rate.toString(),
         })),
       );
+      const adminSkipsApproval = sessionSkipsQuotationPricingApproval(session);
+      const approvalRequired = hasOfferRates && !adminSkipsApproval;
       const ratesChanged = quotationRatesChanged(existing.items, itemRows);
+      const approvedAt = adminSkipsApproval
+        ? hasOfferRates
+          ? new Date()
+          : null
+        : approvalRequired
+          ? null
+          : existing.approvedAt;
+      const approvedById = adminSkipsApproval
+        ? hasOfferRates
+          ? session.userId
+          : null
+        : approvalRequired
+          ? null
+          : existing.approvedById;
 
       await tx.quotationItem.deleteMany({ where: { quotationId } });
       await tx.quotation.update({
@@ -668,8 +704,8 @@ export async function updateQuotationDraft(
           includesMtc: input.includesMtc ?? false,
           thirdPartyInspection: input.thirdPartyInspection ?? false,
           approvalRequired,
-          approvedById: approvalRequired ? null : existing.approvedById,
-          approvedAt: approvalRequired ? null : existing.approvedAt,
+          approvedById,
+          approvedAt,
           items: {
             create: itemRows.map(({ id: itemId, ...row }) => ({ id: itemId, ...row })),
           },
@@ -880,11 +916,22 @@ export async function sendQuotation(
         throw new AppError(409, "INVALID_STATE", "Only draft quotations can be sent.");
       }
       if (!quote.approvedAt) {
-        throw new AppError(
-          409,
-          "APPROVAL_REQUIRED",
-          "Senior must approve pricing before sending to customer. Use Request price approval first.",
-        );
+        if (sessionSkipsQuotationPricingApproval(session)) {
+          await tx.quotation.update({
+            where: { id: quotationId },
+            data: {
+              approvedById: session.userId,
+              approvedAt: new Date(),
+              approvalRequired: false,
+            },
+          });
+        } else {
+          throw new AppError(
+            409,
+            "APPROVAL_REQUIRED",
+            "Senior must approve pricing before sending to customer. Use Request price approval first.",
+          );
+        }
       }
       if (quote.validUntil.getTime() < Date.now()) {
         throw new AppError(409, "EXPIRED", "Valid-until date is in the past. Update validity before sending.");
@@ -953,6 +1000,10 @@ export async function sendQuotation(
   });
 }
 
+/**
+ * Reopen the same quotation as DRAFT so rates/weight can be edited and re-sent
+ * without creating a new version each time.
+ */
 export async function reviseQuotation(session: SessionUser, quotationId: string, key: string | null) {
   allow(session, "lead.manage");
   const plantIds = await plantIdsForSession(session);
@@ -964,92 +1015,24 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
       const source = await tx.quotation.findFirst({
         where: { id: quotationId, plantId: { in: plantIds } },
         include: {
-          items: { orderBy: { sortOrder: "asc" } },
           lead: { select: { id: true, status: true, orderType: true } },
         },
       });
       if (!source) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
       if (!quotationCanRevise(source.status)) {
-        throw new AppError(409, "INVALID_STATE", "Only sent or expired quotations can be revised.");
+        throw new AppError(409, "INVALID_STATE", "Only sent or expired quotations can be edited for re-send.");
       }
+
+      const validUntil =
+        source.validUntil.getTime() < Date.now() ? defaultValidUntil() : source.validUntil;
 
       await tx.quotation.update({
         where: { id: source.id },
-        data: { status: "SUPERSEDED" },
-      });
-
-      const nextVersion =
-        (
-          await tx.quotation.aggregate({
-            where: { groupId: source.groupId },
-            _max: { version: true },
-          })
-        )._max.version ?? source.version;
-
-      const lines: QuotationLineWrite[] = source.items.map((item) => ({
-        leadItemId: item.leadItemId ?? undefined,
-        productId: item.productId ?? undefined,
-        description: item.description ?? undefined,
-        grade: item.grade ?? undefined,
-        size: item.size ?? undefined,
-        qty: item.qty.toString(),
-        uom: item.uom,
-        listRate: item.listRate?.toString(),
-        rate: item.rate.toString(),
-        pricingBasis: item.pricingBasis ?? undefined,
-        gstPercent: normalizeProductGst(item.gstPercent?.toString()),
-        expectedDeliveryDate: dateOnlyIso(item.expectedDeliveryDate),
-      }));
-
-      const itemRows = await buildItemRows(tx, source.plantId, lines);
-      const totals = headerTotals(
-        {
-          freightAmount: source.freightAmount.toString(),
-          loadingCharges: source.loadingCharges.toString(),
-          gstPercent: source.gstPercent.toString(),
-        },
-        itemRows,
-      );
-      const approvalRequired = quotationNeedsPricingApproval(
-        itemRows.map((row) => ({
-          listRate: row.listRate?.toString(),
-          rate: row.rate.toString(),
-        })),
-      );
-
-      const id = uuidv7();
-      const validUntil = defaultValidUntil();
-
-      await tx.quotation.create({
         data: {
-          id,
-          plantId: source.plantId,
-          leadId: source.leadId,
-          quotationNumber: source.quotationNumber,
-          version: nextVersion + 1,
-          groupId: source.groupId,
-          parentQuotationId: source.id,
           status: "DRAFT",
           validUntil,
-          paymentTerms: source.paymentTerms,
-          deliveryTerms: source.deliveryTerms,
-          deliveryTimeDays: source.deliveryTimeDays,
-          freightAmount: source.freightAmount,
-          loadingCharges: source.loadingCharges,
-          gstPercent: new Decimal(totals.headerGst),
-          taxBreakup: totals.taxBreakup as Prisma.InputJsonObject,
-          subtotal: new Decimal(totals.subtotal),
-          total: new Decimal(totals.total),
-          notes: source.notes,
-          includesMtc: source.includesMtc,
-          thirdPartyInspection: source.thirdPartyInspection,
-          approvalRequired,
-          approvedById: null,
-          approvedAt: null,
-          createdById: session.userId,
-          items: {
-            create: itemRows.map(({ id: itemId, ...row }) => ({ id: itemId, ...row })),
-          },
+          sentAt: null,
+          sentVia: null,
         },
       });
 
@@ -1063,7 +1046,7 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
           session.userId,
           source.lead.status,
           "NEGOTIATION",
-          `Revision draft for ${source.quotationNumber} v${nextVersion + 1}`,
+          `Reopened ${source.quotationNumber} v${source.version} for edit and re-send`,
         );
       }
 
@@ -1071,10 +1054,10 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
         leadId: source.leadId,
         userId: session.userId,
         activityType: "quotation",
-        description: `Started revision v${nextVersion + 1} from ${source.quotationNumber} v${source.version}.`,
+        description: `Reopened ${source.quotationNumber} v${source.version} for edit and re-send (same quotation).`,
       });
 
-      return { id, version: nextVersion + 1 };
+      return { id: source.id, version: source.version };
     },
   });
 }

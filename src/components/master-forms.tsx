@@ -25,6 +25,7 @@ import {
   PVD_COLOUR_OPTIONS,
   TRADING_PRODUCT_TYPES,
   TRADING_SPEC_FIELDS,
+  resolveCatalogProductTypeValue,
   type ProductSpecificationKey,
 } from "@/lib/domain/material-specifications";
 
@@ -322,17 +323,30 @@ export function ProductCreateForm({
   }, [initialGrades, initialFinishes]);
 
   const defaultBase = initial?.baseUnitSymbol ?? units[0]?.symbol ?? "";
+  const initialProductType =
+    initial?.businessKind === BUSINESS_KIND.trading || initial?.businessKind === BUSINESS_KIND.manufactured
+      ? resolveCatalogProductTypeValue(initial.businessKind, initial.name, initial.sku)
+      : "";
+  const initialFieldDefs =
+    initial?.businessKind === BUSINESS_KIND.trading
+      ? TRADING_SPEC_FIELDS[initialProductType || "other"]
+      : initial?.businessKind === BUSINESS_KIND.manufactured
+        ? MANUFACTURED_SPEC_FIELDS[initialProductType || "other"]
+        : [];
+  const initialAllowedSpecKeys = new Set(initialFieldDefs.map((field) => field.key));
+  const initialSpecs = Object.fromEntries(
+    Object.entries(initial?.specs ?? {}).filter(([key]) =>
+      initialAllowedSpecKeys.has(key as ProductSpecificationKey),
+    ),
+  ) as Partial<Record<ProductSpecificationKey, string>>;
+
   const form = useForm({
     defaultValues: {
       businessKind: (initial?.businessKind ?? "") as BusinessKind | "",
-      productType: initial?.businessKind === BUSINESS_KIND.trading
-        ? TRADING_PRODUCT_TYPES.find((item) => item.label.toLowerCase() === initial.name.toLowerCase())?.value ?? ""
-        : initial?.businessKind === BUSINESS_KIND.manufactured
-          ? MANUFACTURED_PRODUCT_TYPES.find((item) => item.label.toLowerCase() === initial.name.toLowerCase())?.value ?? ""
-          : "",
+      productType: initialProductType,
       name: initial?.name ?? "",
       sku: initial?.sku ?? "",
-      specs: initial?.specs ?? {},
+      specs: initialSpecs,
       baseUnitSymbol: defaultBase,
       allowedUomSymbols: initial?.allowedUomSymbols?.length
         ? initial.allowedUomSymbols
@@ -418,6 +432,9 @@ export function ProductCreateForm({
   return (
     <>
       <form className="grid gap-3 md:grid-cols-2" onSubmit={form.handleSubmit(async (values) => {
+        // Only persist specs shown on this form — seeded attributes like `dimensions`
+        // must not ride along when the field is not rendered.
+        const allowedSpecKeys = new Set(fields.map((field) => field.key));
         const saved = await post(productId ? `/api/v1/masters/catalog-products/${productId}` : "/api/v1/masters/catalog-products", {
           sku: values.sku.trim(),
           name: values.name.trim(),
@@ -428,7 +445,8 @@ export function ProductCreateForm({
           description: values.description.trim() || undefined,
           specs: Object.fromEntries(
             Object.entries(values.specs ?? {})
-              .filter(([, value]) => {
+              .filter(([key, value]) => {
+                if (!allowedSpecKeys.has(key as ProductSpecificationKey)) return false;
                 if (value == null) return false;
                 return typeof value === "string" ? Boolean(value.trim()) : Boolean(value);
               })
@@ -465,10 +483,17 @@ export function ProductCreateForm({
             list="supported-product-names"
             {...form.register("name", {
               onChange: (event) => {
-                const value = event.target.value.trim().toLowerCase();
-                const options = businessKind === BUSINESS_KIND.trading ? TRADING_PRODUCT_TYPES : MANUFACTURED_PRODUCT_TYPES;
-                const match = options.find((item) => item.label.toLowerCase() === value);
-                form.setValue("productType", match?.value ?? "other");
+                if (businessKind !== BUSINESS_KIND.trading && businessKind !== BUSINESS_KIND.manufactured) {
+                  form.setValue("productType", "other");
+                  return;
+                }
+                const nextType =
+                  resolveCatalogProductTypeValue(
+                    businessKind,
+                    event.target.value,
+                    form.getValues("sku"),
+                  ) || "other";
+                form.setValue("productType", nextType);
               },
             })}
           />
