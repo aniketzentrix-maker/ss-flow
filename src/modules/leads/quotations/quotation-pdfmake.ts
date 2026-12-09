@@ -47,33 +47,76 @@ type PdfMakeRuntime = {
 let pdfMakeSingleton: PdfMakeRuntime | null = null;
 let fontsReady = false;
 
-/** Lazy CJS require — static ESM import of pdfmake crashes some Vercel bundles (empty 500). */
-function getPdfMake(): PdfMakeRuntime {
+function asPdfMake(loaded: unknown): PdfMakeRuntime | null {
+  if (!loaded || typeof loaded !== "object") return null;
+  const direct = loaded as PdfMakeRuntime;
+  if (typeof direct.createPdf === "function") return direct;
+  const nested = (loaded as { default?: unknown }).default;
+  if (nested && typeof nested === "object" && typeof (nested as PdfMakeRuntime).createPdf === "function") {
+    return nested as PdfMakeRuntime;
+  }
+  return null;
+}
+
+/**
+ * Load pdfmake with multiple strategies for Vercel serverless.
+ * Static top-level ESM import previously crashed the whole route (empty 500).
+ */
+async function getPdfMake(): Promise<PdfMakeRuntime> {
   if (pdfMakeSingleton) return pdfMakeSingleton;
+  const errors: string[] = [];
+
+  try {
+    const mod = await import("pdfmake");
+    const instance = asPdfMake(mod);
+    if (instance) {
+      pdfMakeSingleton = instance;
+      return instance;
+    }
+    errors.push("dynamic import: createPdf missing");
+  } catch (error) {
+    errors.push(`dynamic import: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   try {
     const requireBase = [
       path.join(process.cwd(), "package.json"),
       path.join(process.cwd(), "node_modules", "pdfmake", "package.json"),
     ].find((candidate) => existsSync(candidate));
     const require = createRequire(requireBase ?? path.join(process.cwd(), "package.json"));
-    const loaded = require("pdfmake") as PdfMakeRuntime | { default?: PdfMakeRuntime };
-    const instance =
-      loaded && typeof (loaded as PdfMakeRuntime).createPdf === "function"
-        ? (loaded as PdfMakeRuntime)
-        : (loaded as { default?: PdfMakeRuntime }).default;
-    if (!instance || typeof instance.createPdf !== "function") {
-      throw new Error("pdfmake.createPdf is unavailable after require()");
+    const instance = asPdfMake(require("pdfmake"));
+    if (instance) {
+      pdfMakeSingleton = instance;
+      return instance;
     }
-    pdfMakeSingleton = instance;
-    return instance;
+    errors.push("createRequire(pdfmake): createPdf missing");
   } catch (error) {
-    console.error("[quotation-pdfmake] failed to load pdfmake", error);
-    throw new AppError(
-      503,
-      "PDF_ENGINE_UNAVAILABLE",
-      "PDF engine failed to load on this server. Please retry or contact support.",
-    );
+    errors.push(`createRequire(pdfmake): ${error instanceof Error ? error.message : String(error)}`);
   }
+
+  try {
+    const indexJs = path.join(process.cwd(), "node_modules", "pdfmake", "js", "index.js");
+    if (!existsSync(indexJs)) {
+      errors.push(`direct path missing: ${indexJs}`);
+    } else {
+      const require = createRequire(indexJs);
+      const instance = asPdfMake(require(indexJs));
+      if (instance) {
+        pdfMakeSingleton = instance;
+        return instance;
+      }
+      errors.push("direct js/index.js: createPdf missing");
+    }
+  } catch (error) {
+    errors.push(`direct js/index.js: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  console.error("[quotation-pdfmake] failed to load pdfmake", errors);
+  throw new AppError(
+    503,
+    "PDF_ENGINE_UNAVAILABLE",
+    `PDF engine failed to load on this server (${errors.join(" | ")}).`,
+  );
 }
 
 function ensureFonts(pdfMake: PdfMakeRuntime) {
@@ -361,13 +404,17 @@ function buildItemsTable(quote: Quote): ContentTable {
 
 function buildDocDefinition(
   quote: Quote,
-  options: QuotationRenderOptions & { crm: QuotationParty | null; plantHead: QuotationParty | null },
+  options: QuotationRenderOptions & {
+    crm: QuotationParty | null;
+    plantHead: QuotationParty | null;
+    pdfMake: PdfMakeRuntime;
+  },
 ): TDocumentDefinitions {
   const customerName = quote.lead.companyName || quote.lead.customerName || "Customer";
   const quoteDate = formatDate(quote.createdAt);
   const validUntil = formatDateTime(quote.validUntil);
   const phones = SS_METALS_LETTERHEAD.phones.join(", ");
-  const hasLogo = ensureBrandLogoInVfs(getPdfMake());
+  const hasLogo = ensureBrandLogoInVfs(options.pdfMake);
 
   const tax = quote.taxBreakup as { gstAmount?: string; taxableAmount?: string } | null;
   const gstAmount = tax?.gstAmount ?? null;
@@ -766,7 +813,7 @@ export async function buildQuotationPdfBuffer(
   quote: Quote,
   options?: QuotationRenderOptions,
 ): Promise<Buffer> {
-  const pdfMake = getPdfMake();
+  const pdfMake = await getPdfMake();
   ensureFonts(pdfMake);
 
   const crm =
@@ -782,6 +829,7 @@ export async function buildQuotationPdfBuffer(
     ...options,
     crm,
     plantHead,
+    pdfMake,
   });
 
   try {
