@@ -13,6 +13,7 @@ import {
   quotationDocumentUrl,
   quotationWasSentToCustomer,
 } from "@/modules/leads/quotations/document-url";
+import { downloadQuotationPdfFile } from "@/modules/leads/quotations/download-quotation-pdf";
 import { quotationStatusLabel } from "@/modules/leads/quotations/status";
 import {
   QUOTATION_RATES_PENDING_CODE,
@@ -307,16 +308,9 @@ export function LeadQuotationsPanel({
     }
   }
 
-  function downloadQuotationPdf(quotationId: string) {
-    // Same-tab anchor download keeps WhatsApp's popup gesture intact and saves the
-    // current (edited) quotation PDF to the user's Downloads for manual attach.
-    const anchor = document.createElement("a");
-    anchor.href = quotationDocumentUrl(quotationId, true);
-    anchor.download = "";
-    anchor.rel = "noopener";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
+  async function downloadQuotationPdf(quotationId: string) {
+    // Fetch as blob so failed JSON API responses are not saved as pdf.json.
+    return downloadQuotationPdfFile(quotationId);
   }
 
   async function shareViaWhatsApp(quotationId: string) {
@@ -348,22 +342,21 @@ export function LeadQuotationsPanel({
 
     // Open WhatsApp Web synchronously on the user click so the browser does not block it.
     const waWindow = window.open(waUrl, "_blank");
-    if (!waWindow) {
-      // Popup blocked — still download PDF, then navigate this tab to WhatsApp.
-      downloadQuotationPdf(quotationId);
-      toast.info("Quotation PDF download started. Attach it in WhatsApp after the page opens.");
-      window.location.assign(waUrl);
-      return;
-    }
-
-    // Download the edited quotation PDF right away for manual attach in chat.
-    downloadQuotationPdf(quotationId);
-    toast.info(
-      "Quotation PDF download started. In WhatsApp: attach → Documents → pick this PDF → Send.",
-    );
+    const popupBlocked = !waWindow;
 
     setWhatsappSharing(true);
+    toast.info("Preparing quotation PDF…");
     try {
+      const filename = await downloadQuotationPdf(quotationId);
+      toast.success(
+        `PDF saved (${filename}). In WhatsApp: attach → Documents → select this file → Send.`,
+      );
+
+      if (popupBlocked) {
+        window.location.assign(waUrl);
+        return;
+      }
+
       const data = await actionPost.post<{ id?: string }>(
         `/api/v1/quotations/${quotationId}/send`,
         { sentVia: "WHATSAPP" },
@@ -374,6 +367,14 @@ export function LeadQuotationsPanel({
       if (data) {
         void load();
         router.refresh();
+      }
+    } catch (error) {
+      const messageText =
+        error instanceof Error ? error.message : "Could not download quotation PDF.";
+      toast.error(messageText);
+      if (popupBlocked) {
+        // Still open WhatsApp so the text message can be sent even if PDF failed.
+        window.location.assign(waUrl);
       }
     } finally {
       setWhatsappSharing(false);
@@ -521,13 +522,23 @@ export function LeadQuotationsPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     {quotationWasSentToCustomer(selected.status) ? (
                       <>
-                        <a
+                        <button
+                          type="button"
                           className={actionPrimaryLinkClass}
-                          href={quotationDocumentUrl(selected.id, true)}
-                          download
+                          onClick={() => {
+                            void downloadQuotationPdf(selected.id)
+                              .then((filename) => toast.success(`Downloaded ${filename}`))
+                              .catch((error: unknown) => {
+                                toast.error(
+                                  error instanceof Error
+                                    ? error.message
+                                    : "Could not download quotation PDF.",
+                                );
+                              });
+                          }}
                         >
                           Download
-                        </a>
+                        </button>
                         <a
                           className={actionLinkClass}
                           href={quotationDocumentUrl(selected.id, false)}

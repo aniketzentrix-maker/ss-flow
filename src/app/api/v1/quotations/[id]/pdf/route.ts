@@ -9,6 +9,9 @@ import {
 import { renderHtmlToPdf } from "@/modules/leads/quotations/html-to-pdf";
 import { AppError } from "@/lib/errors";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const ARCHIVED_STATUSES = new Set(["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"]);
 
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {

@@ -1,6 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { when } from "@/lib/format";
+import { toast } from "@/components/toast";
 import { quotationDocumentUrl } from "@/modules/leads/quotations/document-url";
+import { downloadQuotationPdfFile } from "@/modules/leads/quotations/download-quotation-pdf";
 import { quotationStatusLabel } from "@/modules/leads/quotations/status";
 
 export type SentQuotationRow = {
@@ -12,6 +16,15 @@ export type SentQuotationRow = {
   sentVia: string | null;
   total: { toString(): string };
 };
+
+async function handleDownload(quotationId: string) {
+  try {
+    const filename = await downloadQuotationPdfFile(quotationId);
+    toast.success(`Downloaded ${filename}`);
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "Could not download quotation PDF.");
+  }
+}
 
 export function LeadSentQuotationDownloads({ quotations }: { quotations: SentQuotationRow[] }) {
   if (!quotations.length) return null;
@@ -29,13 +42,13 @@ export function LeadSentQuotationDownloads({ quotations }: { quotations: SentQuo
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a
+          <button
+            type="button"
             className="inline-flex h-10 items-center rounded-lg bg-info px-4 text-sm font-semibold text-white hover:opacity-90"
-            href={quotationDocumentUrl(latest.id, true)}
-            download
+            onClick={() => void handleDownload(latest.id)}
           >
             Download latest
-          </a>
+          </button>
           <a
             className="inline-flex h-10 items-center rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-muted/40"
             href={quotationDocumentUrl(latest.id, false)}
@@ -65,13 +78,13 @@ export function LeadSentQuotationDownloads({ quotations }: { quotations: SentQuo
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <a
+                <button
+                  type="button"
                   className="text-sm font-medium text-info hover:underline"
-                  href={quotationDocumentUrl(row.id, true)}
-                  download
+                  onClick={() => void handleDownload(row.id)}
                 >
                   Download
-                </a>
+                </button>
                 <Link
                   className="text-sm font-medium text-muted hover:text-foreground"
                   href={quotationDocumentUrl(row.id, false)}
