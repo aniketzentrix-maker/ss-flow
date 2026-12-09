@@ -176,7 +176,6 @@ export default async function LeadsPage({
                 cell: (row) =>
                   row.promisedDeliveryDate ? formatDate(row.promisedDeliveryDate) : "—",
               },
-              { id: "items", header: "Lines", cell: (row) => String(row._count.items) },
               {
                 id: "actions",
                 header: "Actions",
