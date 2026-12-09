@@ -367,8 +367,9 @@ export default async function LeadDetailPage({
     const baseRow: LeadItemSpecRow = {
       specs,
       description: String(
-        specs.variantDisplayName ??
+        item.parentProduct?.name ??
           item.product?.name ??
+          (typeof specs.productName === "string" ? specs.productName : null) ??
           item.itemDescription ??
           "—",
       ),
@@ -558,6 +559,7 @@ export default async function LeadDetailPage({
       quantity: row.quantity,
       uom: row.uom,
       offerRate: row.priceOffered,
+      pricingBasis: row.pricingBasis,
       gstPercent: `${row.gstPercent}%`,
       amountInclGstPcs: formatAmountInclGstPcs(
         row.quantity,
@@ -662,6 +664,7 @@ export default async function LeadDetailPage({
             canManage={canManageQuotations}
             canApprove={canApproveQuotations}
             skipPricingApproval={isAdminSession(session)}
+            leadEmail={lead.email}
           />
         </CreateDialog>
         {showLeadPipelineActions ? (
@@ -968,7 +971,7 @@ export default async function LeadDetailPage({
           count={lead.items.length}
           action={
             canEditRequestedItems ? (
-              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit products</DetailActionLink>
+              <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
             ) : undefined
           }
         >

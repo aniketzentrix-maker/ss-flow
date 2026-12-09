@@ -11,81 +11,48 @@ type Tx = Prisma.TransactionClient;
 /** Queue a customer-visible message (email/SMS/WhatsApp) via outbox for async delivery. */
 
 export async function queueCustomerNotification(
-
   tx: Tx,
-
   input: {
-
     plantId: string;
-
     channel: "email" | "sms" | "whatsapp";
-
     message: string;
-
     customerId?: string | null;
-
     leadId?: string | null;
-
     salesOrderId?: string | null;
-
     toEmail?: string | null;
-
     subject?: string | null;
-
+    /** When set, delivery attaches the sent quotation HTML document. */
+    quotationId?: string | null;
   },
-
 ) {
-
   const row = await tx.customerNotification.create({
-
     data: {
-
       id: uuidv7(),
-
       plantId: input.plantId,
-
       leadId: input.leadId ?? null,
-
       customerId: input.customerId ?? null,
-
       salesOrderId: input.salesOrderId ?? null,
-
       channel: input.channel,
-
       message: input.message,
-
       status: "pending",
-
     },
-
   });
 
   await tx.outbox.create({
-
     data: {
-
       id: uuidv7(),
-
       type: "customer.notification",
-
       payload: {
-
         notificationId: row.id,
-
         channel: input.channel,
-
         toEmail: input.toEmail?.trim() || null,
-
         subject: input.subject?.trim() || null,
-
+        quotationId: input.quotationId?.trim() || null,
       },
-
     },
-
   });
 
   return row.id;
-
 }
 
 

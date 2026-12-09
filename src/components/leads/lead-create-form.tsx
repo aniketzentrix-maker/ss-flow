@@ -256,9 +256,9 @@ type LineAmountResult =
   | { amount?: undefined; basis?: undefined; missing: string };
 
 /**
- * Line taxable amount:
- * - PCS demand → qty × per-pcs rate
- * - KG/other → estimated weight × rate when weight is known, else qty in rate UOM × rate
+ * Line taxable amount — driven by independent price basis (kg / pcs):
+ * - PER_PIECE → qty × per-pcs rate
+ * - PER_KG → estimated weight × rate (fallback: qty in rate UOM)
  */
 function leadLineAmount(
   unitPrice: string,
@@ -266,12 +266,20 @@ function leadLineAmount(
   demandUom: string,
   rateUom: string,
   estimatedWeightKg: string,
+  pricingBasis?: "" | "PER_KG" | "PER_PIECE",
 ): LineAmountResult | null {
   const rate = Number(unitPrice);
   if (!Number.isFinite(rate) || rate <= 0) return null;
 
   const demand = normalizeUom(demandUom || "");
-  if (demand === "PCS") {
+  const basis =
+    pricingBasis === "PER_KG" || pricingBasis === "PER_PIECE"
+      ? pricingBasis
+      : demand === "PCS"
+        ? "PER_PIECE"
+        : "PER_KG";
+
+  if (basis === "PER_PIECE") {
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) return null;
     return { amount: qty * rate, basis: "quantity" };
@@ -290,7 +298,7 @@ function leadLineAmount(
   if (rateQuantity == null) {
     return {
       missing:
-        "Estimated weight is required for final amount (weight × rate + GST). Complete dimensions or enter weight.",
+        "Estimated weight is required for ₹/kg amount (weight × rate + GST). Complete dimensions or enter weight.",
     };
   }
   return { amount: rateQuantity * rate, basis: "quantity" };
@@ -552,6 +560,12 @@ function LeadItemFields({
   const uom = useWatch({ control, name: `items.${index}.uom` });
   const quantity = useWatch({ control, name: `items.${index}.quantity` }) ?? "";
   const unitPrice = useWatch({ control, name: `items.${index}.unitPrice` }) ?? "";
+  const pricingBasis =
+    (useWatch({ control, name: `items.${index}.pricingBasis` }) as
+      | ""
+      | "PER_KG"
+      | "PER_PIECE"
+      | undefined) ?? "";
   const mfgGrade = useWatch({ control, name: `items.${index}.mfgGrade` }) ?? "";
   const itemRequiredDeliveryDate =
     useWatch({ control, name: `items.${index}.requiredDeliveryDate` }) ?? "";
@@ -1381,12 +1395,19 @@ function LeadItemFields({
         {(() => {
           const matchedVariant = variants.find((variant) => variant.id === selectedVariantId);
           const priceUom = matchedVariant?.uom || uom || "UOM";
+          const effectivePricingBasis: "PER_KG" | "PER_PIECE" =
+            pricingBasis === "PER_KG" || pricingBasis === "PER_PIECE"
+              ? pricingBasis
+              : normalizeUom(uom || "") === "PCS"
+                ? "PER_PIECE"
+                : "PER_KG";
           const lineTotal = leadLineAmount(
             unitPrice,
             quantity,
             uom || priceUom,
             priceUom,
             autoEstimatedWeight,
+            effectivePricingBasis,
           );
           const gstPercent = normalizeProductGst(selectedParent?.gstPercent);
           const gstPctNum = Number(gstPercent);
@@ -1553,41 +1574,55 @@ function LeadItemFields({
               <LeadField
                 label="Unit price"
                 detail="excl. GST"
-                className={rateEditor ? "md:col-span-4" : undefined}
+                className={rateEditor ? "md:col-span-4" : "md:col-span-2"}
               >
                 <div className="space-y-2">
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
-                      ₹
-                    </span>
-                    <input
-                      className={`${fieldClass} pl-7`}
-                      inputMode="decimal"
-                      placeholder={
-                        isSpecComplete
-                          ? normalizeUom(uom || "") === "PCS"
-                            ? "Enter per pcs price (₹/pcs)"
-                            : `Enter rate (${formatRatePerUom(matchedVariant?.uom || uom || "KG")})`
-                          : "Complete specification first"
-                      }
+                  <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
+                        ₹
+                      </span>
+                      <input
+                        className={`${fieldClass} pl-7`}
+                        inputMode="decimal"
+                        placeholder={
+                          isSpecComplete
+                            ? effectivePricingBasis === "PER_PIECE"
+                              ? "Enter per pcs price"
+                              : "Enter per kg price"
+                            : "Complete specification first"
+                        }
+                        disabled={!isSpecComplete}
+                        value={unitPrice}
+                        onChange={(event) =>
+                          setValue(`items.${index}.unitPrice`, event.target.value, {
+                            shouldDirty: true,
+                          })
+                        }
+                      />
+                    </div>
+                    <select
+                      className={fieldClass}
+                      aria-label="Price basis"
                       disabled={!isSpecComplete}
-                      value={unitPrice}
+                      value={effectivePricingBasis}
                       onChange={(event) =>
-                        setValue(`items.${index}.unitPrice`, event.target.value)
+                        setValue(
+                          `items.${index}.pricingBasis`,
+                          event.target.value === "PER_PIECE" ? "PER_PIECE" : "PER_KG",
+                          { shouldDirty: true },
+                        )
                       }
-                    />
+                    >
+                      <option value="PER_KG">kg</option>
+                      <option value="PER_PIECE">pcs</option>
+                    </select>
                   </div>
-                  {normalizeUom(uom || "") === "PCS" ? (
-                    <p className="text-[11px] font-medium text-info">
-                      Unit is pcs — fill the per pcs price here. Final amount = qty × rate + GST.
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-muted">
-                      {normalizeUom(uom || "") === "KG" || normalizeUom(uom || "") === "MT"
-                        ? "Unit is weight-based — fill the per kg price. Final amount uses estimated weight × rate + GST."
-                        : "This lead price is used on the quotation / sales order."}
-                    </p>
-                  )}
+                  <p className="text-[11px] font-medium text-info">
+                    {effectivePricingBasis === "PER_PIECE"
+                      ? "Price in pcs — final amount = qty × rate + GST."
+                      : "Price in kg — final amount = est. weight × rate + GST."}
+                  </p>
                   {ratePending && pricedResolution.status === "ambiguous" ? (
                     <AlertCallout size="sm">
                       <p>{RATE_AMBIGUOUS_MESSAGE}</p>
@@ -1692,7 +1727,7 @@ function LeadItemFields({
               <LeadField
                 label="Line amount"
                 detail={
-                  normalizeUom(uom || "") === "PCS"
+                  effectivePricingBasis === "PER_PIECE"
                     ? "qty × per pcs rate, excl. GST"
                     : "est. weight × rate, excl. GST"
                 }
@@ -1711,7 +1746,7 @@ function LeadItemFields({
                 />
                 {lineTotal?.missing ? (
                   <p className="mt-1 text-[11px] font-medium text-warning">{lineTotal.missing}</p>
-                ) : lineTotal?.basis === "quantity" && normalizeUom(uom || "") === "PCS" ? (
+                ) : effectivePricingBasis === "PER_PIECE" && lineTotal?.basis === "quantity" ? (
                   <p className="mt-1 text-[11px] text-muted">
                     {quantity || "0"} pcs × {formatInr(Number(unitPrice) || 0)}
                   </p>
@@ -1732,7 +1767,9 @@ function LeadItemFields({
               <LeadField
                 label="Final amount"
                 detail={
-                  normalizeUom(uom || "") === "PCS" ? "qty × rate + GST" : "weight × rate + GST"
+                  effectivePricingBasis === "PER_PIECE"
+                    ? "qty × rate + GST"
+                    : "weight × rate + GST"
                 }
               >
                 <input
@@ -1830,13 +1867,6 @@ function LeadItemFields({
               <LeadField label="Packing">
                 <input className={fieldClass} {...register(`items.${index}.packing`)} />
               </LeadField>
-              <LeadField label="Pricing basis">
-                <select className={fieldClass} {...register(`items.${index}.pricingBasis`)}>
-                  <option value="">—</option>
-                  <option value="PER_KG">Per kg</option>
-                  <option value="PER_PIECE">Per pcs</option>
-                </select>
-              </LeadField>
               <LeadField label="Artwork / logo file URL">
                 <input
                   className={fieldClass}
@@ -1884,6 +1914,10 @@ export function LeadCreateForm({
   initialDraftLeadNumber,
   myDrafts = [],
   autosaveUserHint = "session",
+  /** When set, form only adds product lines to this existing lead (same customer). */
+  appendToLeadId,
+  appendLeadNumber,
+  appendCustomerHint,
 }: {
   customers: LeadFormCustomer[];
   employees: { id: string; name: string }[];
@@ -1897,7 +1931,11 @@ export function LeadCreateForm({
   initialDraftLeadNumber?: string;
   myDrafts?: LeadDraftSummary[];
   autosaveUserHint?: string;
+  appendToLeadId?: string;
+  appendLeadNumber?: string;
+  appendCustomerHint?: string;
 }) {
+  const isAppendMode = Boolean(appendToLeadId);
   const { error, success, pending } = usePost();
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
@@ -2004,7 +2042,7 @@ export function LeadCreateForm({
 
   const draftAutosave = useLeadDraftAutosave<FormValues>({
     watch: form.watch,
-    enabled: !submitting,
+    enabled: !submitting && !isAppendMode,
     initialDraftId,
     userHint: autosaveUserHint,
     buildPayload: buildDraftPayload,
@@ -2124,10 +2162,149 @@ export function LeadCreateForm({
     };
   }
 
+  function mapFormItems(values: FormValues) {
+    const normalizeQty = (raw: string) => {
+      const trimmed = raw.trim();
+      return /^\d+(\.\d{1,3})?$/.test(trimmed) ? trimmed : "1";
+    };
+    return values.items.map((line) => {
+      const ratePendingLine =
+        Boolean(line.parentProductId) &&
+        (!line.productVariantId || !line.productId);
+      const unitRate =
+        line.unitPrice?.trim() && Number(line.unitPrice) > 0
+          ? line.unitPrice.trim()
+          : undefined;
+      const product = products.find((row) => row.id === line.parentProductId);
+      const weight = calculateLeadItemWeightKg({
+        configId: resolveProductFieldConfig(product)?.id ?? null,
+        uom: line.uom?.trim() || defaultUom,
+        quantity: normalizeQty(line.quantity),
+        specs: line.specifications,
+      });
+      return {
+        categoryId: line.categoryId || product?.categoryId || undefined,
+        productId: ratePendingLine ? undefined : line.productId || undefined,
+        parentProductId: line.parentProductId || undefined,
+        productVariantId: ratePendingLine
+          ? undefined
+          : line.productVariantId || undefined,
+        specifications: line.specifications,
+        size: line.size || undefined,
+        quantity: normalizeQty(line.quantity),
+        uom: line.uom?.trim() || defaultUom,
+        estimatedWeight: weight.status === "calculated" ? weight.totalWeightKg : undefined,
+        itemDescription: line.description || undefined,
+        notes: line.remarks || undefined,
+        mfgGrade: line.mfgGrade || undefined,
+        thickness: line.specifications?.thickness || undefined,
+        gaugeThicknessMm:
+          line.gaugeThicknessMm?.trim() ||
+          line.specifications?.thicknessConvertedMm?.trim() ||
+          line.specifications?.thickness?.trim() ||
+          undefined,
+        weightPerPieceGrams: line.weightPerPieceGrams || undefined,
+        finish: line.finish || line.specifications?.finish || undefined,
+        grade: line.specifications?.grade || undefined,
+        sizeOrCapacity: line.sizeOrCapacity || undefined,
+        packing: line.packing || undefined,
+        logoRequired: line.logoRequired || undefined,
+        artworkUrl: line.artworkUrl || undefined,
+        pricingBasis: line.pricingBasis || undefined,
+        targetPrice: unitRate,
+        marketPrice: unitRate,
+        priceOffered: unitRate,
+        requiredDeliveryDate: line.requiredDeliveryDate?.trim() || undefined,
+        promisedDeliveryDate: line.promisedDeliveryDate?.trim() || undefined,
+      };
+    });
+  }
+
+  async function submitAppendItems(values: FormValues) {
+    if (!appendToLeadId) return;
+    const normalizeQty = (raw: string) => {
+      const trimmed = raw.trim();
+      return /^\d+(\.\d{1,3})?$/.test(trimmed) ? trimmed : "1";
+    };
+    const invalidPieceWeight = values.items.find((line) => {
+      const product = products.find((row) => row.id === line.parentProductId);
+      const config = resolveProductFieldConfig(product);
+      if (!requiresDimensionsForPieceWeight(config?.id ?? null) || normalizeUom(line.uom) !== "PCS") {
+        return false;
+      }
+      return (
+        calculateLeadItemWeightKg({
+          configId: config?.id ?? null,
+          uom: line.uom,
+          quantity: normalizeQty(line.quantity),
+          specs: line.specifications,
+        }).status !== "calculated"
+      );
+    });
+    if (invalidPieceWeight) {
+      toast.error("For piece quantities, complete valid positive dimensions to calculate total weight.");
+      return;
+    }
+    const mappedItems = mapFormItems(values);
+    const filledItems = mappedItems.filter(
+      (line) =>
+        line.productId ||
+        line.parentProductId ||
+        line.itemDescription ||
+        line.size,
+    );
+    if (!filledItems.length) {
+      toast.error("Select at least one product to add to this lead.");
+      return;
+    }
+    const pendingRateCount = filledItems.filter(
+      (line) => line.parentProductId && (!line.productVariantId || !line.productId),
+    ).length;
+    if (pendingRateCount > 0) {
+      toast.info(
+        `${pendingRateCount} item(s) saved without a catalog variant — add a unit price before final quotation.`,
+      );
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch(`/api/v1/leads/${appendToLeadId}/items-add`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": idempotencyKeyRef.current,
+        },
+        body: JSON.stringify({ items: filledItems }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        toast.error(json?.error?.message ?? "Could not add products to this lead.");
+        return;
+      }
+      idempotencyKeyRef.current = crypto.randomUUID();
+      const added = Number(json?.data?.addedCount ?? filledItems.length);
+      toast.success(
+        added === 1
+          ? `Product added to ${appendLeadNumber || "lead"}.`
+          : `${added} products added to ${appendLeadNumber || "lead"}.`,
+      );
+      router.push(`/leads/${appendToLeadId}`);
+      void router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add products to this lead.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function submitLead(
     values: FormValues,
     successMode: "none" | "quotation" | "sales_order" = "none",
   ) {
+    if (isAppendMode) {
+      await submitAppendItems(values);
+      return;
+    }
         const pendingRateCount = values.items.filter(
           (line) =>
             line.parentProductId && (!line.productVariantId || !line.productId),
@@ -2159,10 +2336,6 @@ export function LeadCreateForm({
             return;
           }
         }
-        const normalizeQty = (raw: string) => {
-          const trimmed = raw.trim();
-          return /^\d+(\.\d{1,3})?$/.test(trimmed) ? trimmed : "1";
-        };
         const gstinRaw = values.gstin.trim().toUpperCase();
         if (gstinRaw.length > 0 && gstinRaw.length !== 15) {
           form.setError("gstin", {
@@ -2172,6 +2345,10 @@ export function LeadCreateForm({
           toast.error("Enter a valid 15-character GSTIN or leave blank.");
           return;
         }
+        const normalizeQty = (raw: string) => {
+          const trimmed = raw.trim();
+          return /^\d+(\.\d{1,3})?$/.test(trimmed) ? trimmed : "1";
+        };
         const invalidPieceWeight = values.items.find((line) => {
           const product = products.find((row) => row.id === line.parentProductId);
           const config = resolveProductFieldConfig(product);
@@ -2187,58 +2364,7 @@ export function LeadCreateForm({
           toast.error("For piece quantities, complete valid positive dimensions to calculate total weight.");
           return;
         }
-        const mappedItems = values.items.map((line) => {
-          const ratePendingLine =
-            Boolean(line.parentProductId) &&
-            (!line.productVariantId || !line.productId);
-          // Lead-entered unit price always flows to quotation (target / market / offered).
-          const unitRate =
-            line.unitPrice?.trim() && Number(line.unitPrice) > 0
-              ? line.unitPrice.trim()
-              : undefined;
-          const product = products.find((row) => row.id === line.parentProductId);
-          const weight = calculateLeadItemWeightKg({
-            configId: resolveProductFieldConfig(product)?.id ?? null,
-            uom: line.uom?.trim() || defaultUom,
-            quantity: normalizeQty(line.quantity),
-            specs: line.specifications,
-          });
-          return {
-            categoryId: line.categoryId || product?.categoryId || undefined,
-            productId: ratePendingLine ? undefined : line.productId || undefined,
-            parentProductId: line.parentProductId || undefined,
-            productVariantId: ratePendingLine
-              ? undefined
-              : line.productVariantId || undefined,
-            specifications: line.specifications,
-            size: line.size || undefined,
-            quantity: normalizeQty(line.quantity),
-            uom: line.uom?.trim() || defaultUom,
-            estimatedWeight: weight.status === "calculated" ? weight.totalWeightKg : undefined,
-            itemDescription: line.description || undefined,
-            notes: line.remarks || undefined,
-            mfgGrade: line.mfgGrade || undefined,
-            thickness: line.specifications?.thickness || undefined,
-            gaugeThicknessMm:
-              line.gaugeThicknessMm?.trim() ||
-              line.specifications?.thicknessConvertedMm?.trim() ||
-              line.specifications?.thickness?.trim() ||
-              undefined,
-            weightPerPieceGrams: line.weightPerPieceGrams || undefined,
-            finish: line.finish || line.specifications?.finish || undefined,
-            grade: line.specifications?.grade || undefined,
-            sizeOrCapacity: line.sizeOrCapacity || undefined,
-            packing: line.packing || undefined,
-            logoRequired: line.logoRequired || undefined,
-            artworkUrl: line.artworkUrl || undefined,
-            pricingBasis: line.pricingBasis || undefined,
-            targetPrice: unitRate,
-            marketPrice: unitRate,
-            priceOffered: unitRate,
-            requiredDeliveryDate: line.requiredDeliveryDate?.trim() || undefined,
-            promisedDeliveryDate: line.promisedDeliveryDate?.trim() || undefined,
-          };
-        });
+        const mappedItems = mapFormItems(values);
         const filledItems = mappedItems.filter(
           (line) =>
             line.productId ||
@@ -2358,48 +2484,74 @@ export function LeadCreateForm({
     <form
       className="space-y-5"
       onSubmit={form.handleSubmit((values) =>
-        void submitLead(values, values.result === "SUCCESS" ? "sales_order" : "none"),
+        void submitLead(
+          values,
+          isAppendMode
+            ? "none"
+            : values.result === "SUCCESS"
+              ? "sales_order"
+              : "none",
+        ),
       )}
     >
-      {!initialDraftId ? (
+      {isAppendMode ? (
+        <div className="rounded-[14px] border border-border bg-card px-4 py-3 text-sm text-muted">
+          Adding products to{" "}
+          <span className="font-semibold text-foreground">
+            {appendLeadNumber || "this lead"}
+          </span>
+          {appendCustomerHint ? (
+            <>
+              {" "}
+              · same customer{" "}
+              <span className="font-medium text-foreground">{appendCustomerHint}</span>
+            </>
+          ) : null}
+          . Existing lines stay unchanged — use Edit item on the lead to change one product.
+        </div>
+      ) : null}
+      {!isAppendMode && !initialDraftId ? (
         <LeadDraftRecoveryBanner drafts={draftList} onDiscard={(id) => void discardDraft(id)} />
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-        <p>
-          {draftAutosave.leadNumber
-            ? `Draft ${draftAutosave.leadNumber} autosaves as you type.`
-            : "This form autosaves as a draft so you can recover after a crash or power cut."}
-        </p>
-        <div className="flex items-center gap-2">
-          {saveLabel ? (
-            <span
-              className={
-                draftAutosave.status === "error"
-                  ? "font-medium text-danger"
-                  : draftAutosave.status === "offline"
-                    ? "font-medium text-warning"
-                    : "font-medium text-muted"
-              }
-            >
-              {saveLabel}
-            </span>
-          ) : null}
-          {draftAutosave.status === "error" ? (
-            <button
-              type="button"
-              className="underline"
-              onClick={() => void draftAutosave.saveNow(form.getValues(), { forceMeaningful: true })}
-            >
-              Retry
-            </button>
-          ) : null}
+      {!isAppendMode ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <p>
+            {draftAutosave.leadNumber
+              ? `Draft ${draftAutosave.leadNumber} autosaves as you type.`
+              : "This form autosaves as a draft so you can recover after a crash or power cut."}
+          </p>
+          <div className="flex items-center gap-2">
+            {saveLabel ? (
+              <span
+                className={
+                  draftAutosave.status === "error"
+                    ? "font-medium text-danger"
+                    : draftAutosave.status === "offline"
+                      ? "font-medium text-warning"
+                      : "font-medium text-muted"
+                }
+              >
+                {saveLabel}
+              </span>
+            ) : null}
+            {draftAutosave.status === "error" ? (
+              <button
+                type="button"
+                className="underline"
+                onClick={() => void draftAutosave.saveNow(form.getValues(), { forceMeaningful: true })}
+              >
+                Retry
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
-      <SectionCard
-        step={1}
-        title="Query & customer information"
-        detail="Search by contact person to autofill details, or enter a new contact."
-      >
+      ) : null}
+      {!isAppendMode ? (
+        <SectionCard
+          step={1}
+          title="Query & customer information"
+          detail="Search by contact person to autofill details, or enter a new contact."
+        >
         <div className="grid gap-4 md:grid-cols-3">
           <LeadField
             label="Contact person"
@@ -2579,12 +2731,21 @@ export function LeadCreateForm({
             />
           </LeadField>
         </div>
-      </SectionCard>
+        </SectionCard>
+      ) : null}
 
       <SectionCard
-        step={2}
-        title="Requested materials & specifications"
-        detail="What they need, specs, and per-product delivery dates."
+        step={isAppendMode ? 1 : 2}
+        title={
+          isAppendMode
+            ? "Add products to this lead"
+            : "Requested materials & specifications"
+        }
+        detail={
+          isAppendMode
+            ? "Pick a different product for the same customer. You can add multiple lines."
+            : "What they need, specs, and per-product delivery dates."
+        }
       >
         <div className="space-y-4">
           {fields.map((field, index) => (
@@ -2614,72 +2775,74 @@ export function LeadCreateForm({
         </button>
       </SectionCard>
 
-      <SectionCard
-        step={3}
-        title="Office use & follow-up"
-        detail="Internal tracking only."
-      >
-        <div className="grid gap-4 md:grid-cols-2">
-          <LeadField label="Attended by">
-            <select className={fieldClass} {...form.register("attendedById")}>
-              <option value="">Select employee</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </LeadField>
-          <LeadField label="Result">
-            <select className={fieldClass} {...form.register("result")}>
-              <option value="PENDING">Pending</option>
-              <option value="SUCCESS">Success</option>
-              <option value="FAILURE">Failure</option>
-            </select>
-          </LeadField>
-          {result === "FAILURE" ? (
-            <LeadField label="Reason for no" required className="md:col-span-2">
-              <select className={fieldClass} {...form.register("resultReason")}>
-                <option value="">Select reason</option>
-                <option value="Price">Price</option>
-                <option value="Availability">Availability</option>
-                <option value="Others">Others</option>
+      {!isAppendMode ? (
+        <SectionCard
+          step={3}
+          title="Office use & follow-up"
+          detail="Internal tracking only."
+        >
+          <div className="grid gap-4 md:grid-cols-2">
+            <LeadField label="Attended by">
+              <select className={fieldClass} {...form.register("attendedById")}>
+                <option value="">Select employee</option>
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.name}
+                  </option>
+                ))}
               </select>
             </LeadField>
-          ) : null}
-          {result === "SUCCESS" ? (
-            <LeadField
-              label="Set quote validity (hours)"
-              detail="Used when you send quotation (optional) or create lead & sales order"
-            >
+            <LeadField label="Result">
+              <select className={fieldClass} {...form.register("result")}>
+                <option value="PENDING">Pending</option>
+                <option value="SUCCESS">Success</option>
+                <option value="FAILURE">Failure</option>
+              </select>
+            </LeadField>
+            {result === "FAILURE" ? (
+              <LeadField label="Reason for no" required className="md:col-span-2">
+                <select className={fieldClass} {...form.register("resultReason")}>
+                  <option value="">Select reason</option>
+                  <option value="Price">Price</option>
+                  <option value="Availability">Availability</option>
+                  <option value="Others">Others</option>
+                </select>
+              </LeadField>
+            ) : null}
+            {result === "SUCCESS" ? (
+              <LeadField
+                label="Set quote validity (hours)"
+                detail="Used when you send quotation (optional) or create lead & sales order"
+              >
+                <input
+                  type="number"
+                  min={0.1}
+                  step="any"
+                  className={fieldClass}
+                  value={quoteValidityHours}
+                  onChange={(e) => setQuoteValidityHours(e.target.value)}
+                  placeholder="1"
+                />
+              </LeadField>
+            ) : null}
+          </div>
+          <div className="mt-4">
+            <LeadField label="Office remarks">
               <input
-                type="number"
-                min={0.1}
-                step="any"
                 className={fieldClass}
-                value={quoteValidityHours}
-                onChange={(e) => setQuoteValidityHours(e.target.value)}
-                placeholder="1"
+                placeholder="Internal remarks"
+                {...form.register("officeRemarks")}
               />
             </LeadField>
-          ) : null}
-        </div>
-        <div className="mt-4">
-          <LeadField label="Office remarks">
-            <input
-              className={fieldClass}
-              placeholder="Internal remarks"
-              {...form.register("officeRemarks")}
-            />
-          </LeadField>
-        </div>
-      </SectionCard>
+          </div>
+        </SectionCard>
+      ) : null}
 
       <FormFeedback error={error} success={success} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted">
           <RequiredAsterisk /> Required field
-          {result === "SUCCESS" ? (
+          {!isAppendMode && result === "SUCCESS" ? (
             <span className="mt-1 block text-xs text-info">
               Result = Success: Create lead & sales order. Send quotation is optional — if you
               skip it, only the sales order is created (quotation is not sent).
@@ -2687,10 +2850,21 @@ export function LeadCreateForm({
           ) : null}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <Link href="/leads" className="btn-secondary h-11 px-5">
+          <Link
+            href={isAppendMode && appendToLeadId ? `/leads/${appendToLeadId}` : "/leads"}
+            className="btn-secondary h-11 px-5"
+          >
             Cancel
           </Link>
-          {result === "SUCCESS" ? (
+          {isAppendMode ? (
+            <button
+              type="submit"
+              disabled={submitting || pending}
+              className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting || pending ? "Saving…" : "Add products to lead"}
+            </button>
+          ) : result === "SUCCESS" ? (
             <>
               <button
                 type="button"

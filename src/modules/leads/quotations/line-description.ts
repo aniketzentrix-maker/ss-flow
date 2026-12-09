@@ -34,24 +34,34 @@ export type LeadItemLineSource = {
   productVariant?: { displayName?: string | null; sku?: string | null } | null;
 };
 
-/** Primary product / material title for quotation lines (from lead create data). */
+/** Keep only the base product name (e.g. "Circle"), not grade/finish/thickness suffixes. */
+function productBaseName(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return trimmed.split(/\s*·\s*/)[0]?.trim() || trimmed;
+}
+
+/** Primary product / material title for quotation lines — product name only. */
 export function buildLeadItemLineTitle(item: LeadItemLineSource): string {
   const specs = parseSpecs(item.specifications);
-  const variantName = specString(specs.variantDisplayName);
-  const fromCatalog =
-    variantName ||
-    item.productVariant?.displayName?.trim() ||
-    item.parentProduct?.name?.trim() ||
-    item.product?.name?.trim() ||
-    "";
+  const parentName =
+    item.parentProduct?.name?.trim() || specString(specs.productName);
+  if (parentName) return productBaseName(parentName);
 
-  if (fromCatalog) return fromCatalog;
+  const productName = item.product?.name?.trim();
+  if (productName) return productBaseName(productName);
+
+  const variantName =
+    specString(specs.variantDisplayName) ||
+    item.productVariant?.displayName?.trim() ||
+    "";
+  if (variantName) return productBaseName(variantName);
 
   if (!isWeakDescription(item.itemDescription)) {
-    return item.itemDescription!.trim();
+    return productBaseName(item.itemDescription!.trim());
   }
 
-  return item.product?.name?.trim() || "Requested material";
+  return "Requested material";
 }
 
 /** Spec subtitle (grade, thickness, dimensions, finish). */
@@ -202,7 +212,7 @@ export function quotationLinePresentation(line: QuotationLineForDisplay) {
   const dash = raw.indexOf(" — ");
   if (dash > 0) {
     return {
-      title: raw.slice(0, dash),
+      title: productBaseName(raw.slice(0, dash)),
       spec: raw.slice(dash + 3),
       grade: line.grade?.trim() || "—",
       size: storedSize,
@@ -210,7 +220,7 @@ export function quotationLinePresentation(line: QuotationLineForDisplay) {
   }
 
   return {
-    title: raw,
+    title: productBaseName(raw),
     spec: "",
     grade: line.grade?.trim() || "—",
     size: storedSize,

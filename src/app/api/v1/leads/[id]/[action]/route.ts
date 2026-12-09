@@ -7,6 +7,7 @@ import {
   leadAssignSchema,
   leadConvertSchema,
   leadHeaderUpdateSchema,
+  leadItemsAddSchema,
   leadItemsUpdateSchema,
   leadStatusChangeSchema,
   leadVerifySchema,
@@ -76,6 +77,13 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       const session = await requirePermission("lead.manage");
       const body = await readJson(request, leadItemsUpdateSchema);
       return jsonData(await updateLeadItems(session, id, body, key));
+    }
+    if (action === "items-add") {
+      const session = await requirePermission("lead.manage");
+      const body = await readJson(request, leadItemsAddSchema);
+      // Resolve via namespace import so Turbopack picks up newly added named exports after HMR.
+      const { addLeadItems: appendLeadItems } = await import("@/modules/leads/commands");
+      return jsonData(await appendLeadItems(session, id, body, key));
     }
     if (action === "activity") {
       const session = await requirePermission("lead.manage");

@@ -495,10 +495,20 @@ export function LeadEditForm({
         title="Requested products"
         detail={
           canEditItems
-            ? "Edit product specs, qty, rates, and delivery dates for each line."
+            ? "Edit one line with Edit item, or add a different product for this same lead."
             : "Product lines are read-only after conversion / closed follow-up."
         }
       >
+        {canEditItems ? (
+          <div className="mb-3 flex flex-wrap justify-end">
+            <Link
+              href={`/leads/${leadId}/add-product`}
+              className="inline-flex h-9 items-center justify-center rounded-[10px] bg-info px-4 text-sm font-semibold text-white transition hover:opacity-90"
+            >
+              Add product
+            </Link>
+          </div>
+        ) : null}
         <LeadRequestedItemsPanel leadId={leadId} canEdit={canEditItems} items={items} />
       </SectionCard>
     </div>

@@ -110,10 +110,9 @@ export default async function EditLeadPage({
         (typeof specs.categoryName === "string" ? specs.categoryName : "") ||
         "—",
       description:
-        (typeof specs.variantDisplayName === "string"
-          ? specs.variantDisplayName
-          : "") ||
+        item.parentProduct?.name ||
         item.product?.name ||
+        (typeof specs.productName === "string" ? specs.productName : "") ||
         item.itemDescription ||
         "Requested item",
       sku:

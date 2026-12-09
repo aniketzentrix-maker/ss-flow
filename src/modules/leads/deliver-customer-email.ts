@@ -72,10 +72,37 @@ export async function deliverCustomerNotificationById(notificationId: string) {
   }
 
   try {
+    const quotationId =
+      typeof payload.quotationId === "string" ? payload.quotationId.trim() : "";
+    let attachments:
+      | { filename: string; content: string; contentType: string }[]
+      | undefined;
+    if (quotationId) {
+      const quote = await prisma.quotation.findFirst({
+        where: { id: quotationId },
+        select: {
+          quotationNumber: true,
+          version: true,
+          sentDocumentHtml: true,
+        },
+      });
+      if (quote?.sentDocumentHtml?.trim()) {
+        const safeName = quote.quotationNumber.replace(/[^\w-]+/g, "-");
+        attachments = [
+          {
+            filename: `${safeName}-v${quote.version}.html`,
+            content: quote.sentDocumentHtml,
+            contentType: "text/html; charset=utf-8",
+          },
+        ];
+      }
+    }
+
     const result = await sendEmail({
       to,
       subject: subjectFor(row, payload),
       text: row.message,
+      attachments,
     });
     await prisma.customerNotification.update({
       where: { id: notificationId },

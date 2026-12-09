@@ -43,6 +43,8 @@ export const quotationDetailInclude = {
           mfgGrade: true,
           gaugeThicknessMm: true,
           uom: true,
+          estimatedWeight: true,
+          pricingBasis: true,
           expectedDeliveryDate: true,
           product: { select: { name: true, code: true, grade: true } },
           parentProduct: { select: { name: true, sku: true } },
@@ -82,8 +84,8 @@ export async function listSentQuotationsForLead(leadId: string, plantIds: string
 
 export async function listLeadQuotations(leadId: string, plantIds: string[]) {
   return prisma.quotation.findMany({
-    where: { leadId, plantId: { in: plantIds } },
-    orderBy: [{ groupId: "desc" }, { version: "desc" }],
+    where: { leadId, plantId: { in: plantIds }, status: { not: "SUPERSEDED" } },
+    orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
     select: {
       id: true,
       plantId: true,
@@ -101,6 +103,7 @@ export async function listLeadQuotations(leadId: string, plantIds: string[]) {
       sentAt: true,
       sentVia: true,
       createdAt: true,
+      updatedAt: true,
       createdBy: { select: { id: true, name: true } },
       approvedBy: { select: { id: true, name: true } },
       _count: { select: { items: true } },
@@ -138,6 +141,7 @@ export function serializeQuotationSummary(
     // Sent quotations always archive HTML on send; avoid loading the HTML blob in list views.
     hasSentCopy: Boolean(row.sentAt),
     createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
     itemCount: row._count.items,
   };
 }
@@ -211,6 +215,7 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
             ...item.leadItem,
             expectedDeliveryDate: item.leadItem.expectedDeliveryDate?.toISOString().slice(0, 10) ?? null,
             gaugeThicknessMm: item.leadItem.gaugeThicknessMm?.toString() ?? null,
+            estimatedWeight: item.leadItem.estimatedWeight?.toString() ?? null,
           }
         : null,
     })),

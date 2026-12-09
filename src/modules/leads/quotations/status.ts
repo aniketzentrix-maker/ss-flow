@@ -33,7 +33,8 @@ export function quotationCanSend(status: string) {
 }
 
 export function quotationCanRevise(status: string) {
-  return status === "SENT" || status === "EXPIRED";
+  // One quotation per lead: reopen the same QT for edit + re-send.
+  return status === "SENT" || status === "EXPIRED" || status === "ACCEPTED" || status === "REJECTED";
 }
 
 export function quotationCanAcceptOnConvert(status: string) {

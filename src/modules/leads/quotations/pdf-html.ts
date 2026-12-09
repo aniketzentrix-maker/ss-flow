@@ -3,7 +3,7 @@ import path from "node:path";
 import type { quotationDetail } from "@/modules/leads/quotations/queries";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
 import { formatDate as formatDateIst, formatDateTime as formatDateTimeIst } from "@/lib/format";
-import { formatUomLabel } from "@/lib/domain/uom";
+import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import { SS_METALS_LETTERHEAD } from "@/modules/leads/quotations/company-letterhead";
 import {
   resolveCrmParty,
@@ -109,10 +109,39 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
     const deliveryLabel = deliveryBy ? formatDate(deliveryBy) : "—";
     const gstPct = normalizeGstPercentLabel(item.gstPercent ?? quote.gstPercent);
     const amountInclusive = amountInclusiveOfGst(item.amount, gstPct);
-    const weightLabel =
+    const leadEstimatedWeight =
+      item.leadItem &&
+      "estimatedWeight" in item.leadItem &&
+      item.leadItem.estimatedWeight != null
+        ? String(item.leadItem.estimatedWeight)
+        : "";
+    const weightRaw =
       item.weightKg != null && Number(item.weightKg.toString()) > 0
-        ? `${escapeHtml(item.weightKg.toString())} kg`
-        : "—";
+        ? item.weightKg.toString()
+        : leadEstimatedWeight && Number(leadEstimatedWeight) > 0
+          ? leadEstimatedWeight
+          : "";
+    const weightLabel = weightRaw ? `${escapeHtml(weightRaw)} kg` : "—";
+    const pricingBasis = String(
+      item.pricingBasis ??
+        (item.leadItem && "pricingBasis" in item.leadItem
+          ? item.leadItem.pricingBasis
+          : "") ??
+        "",
+    )
+      .trim()
+      .toUpperCase();
+    const offerUnit =
+      pricingBasis === "PER_KG"
+        ? "kg"
+        : pricingBasis === "PER_PIECE" || pricingBasis === "PER_PCS"
+          ? "pcs"
+          : normalizeUom(item.uom) === "PCS"
+            ? "pcs"
+            : normalizeUom(item.uom) === "KG" || normalizeUom(item.uom) === "MT"
+              ? "kg"
+              : "kg";
+    const offerLabel = `${formatInr(item.rate)}/${escapeHtml(offerUnit)}`;
     return `
     <tr>
       <td class="col-sno">${index + 1}</td>
@@ -123,7 +152,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       <td class="col-size">${escapeHtml(line.size)}</td>
       <td class="col-qty num">${escapeHtml(item.qty.toString())} ${escapeHtml(formatUomLabel(item.uom))}</td>
       <td class="col-weight num">${weightLabel}</td>
-      <td class="col-rate num">${formatInr(item.rate)}</td>
+      <td class="col-rate num">${offerLabel}</td>
       <td class="col-vog num">${formatInr(item.amount)}</td>
       <td class="col-gst num">${escapeHtml(gstPct)}%</td>
       <td class="col-amt num">${formatInr(amountInclusive)}</td>
@@ -163,12 +192,15 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
   const advanceAmount = Number(advanceRaw);
   const hasAdvance = Number.isFinite(advanceAmount) && advanceAmount > 0;
   const totalEstimate = Number(quote.total);
-  const estimateAfterAdvance =
+  const finalAfterAdvance =
     hasAdvance && Number.isFinite(totalEstimate)
       ? Math.max(0, totalEstimate - advanceAmount)
-      : totalEstimate;
-  const advanceRow = hasAdvance
-    ? `<tr><td class="label">Advance Payment</td><td class="num">₹ ${formatInr(advanceRaw)}</td></tr>`
+      : null;
+  const advanceAndFinalRows = hasAdvance
+    ? `<tr><td class="label">Advance Amount</td><td class="num">₹ ${formatInr(advanceRaw)}</td></tr>
+          <tr class="grand final"><td>Final Amount</td><td class="num">₹ ${formatInr(
+            finalAfterAdvance!.toFixed(2),
+          )}</td></tr>`
     : "";
 
   const termsBlock = STANDARD_QUOTATION_TERMS.map((term) => `<li>${escapeHtml(term)}</li>`).join(
@@ -375,7 +407,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       text-align: center;
     }
     .col-qty { width: 58px; }
-    .col-rate { width: 56px; }
+    .col-rate { width: 64px; }
     .col-vog { width: 72px; }
     .col-gst { width: 40px; text-align: center; }
     .col-amt { width: 80px; }
@@ -444,6 +476,9 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
       color: #fff;
       font-weight: 800;
       font-size: 12.5px;
+    }
+    .totals .grand.final td {
+      background: ${NAVY_SOFT};
     }
     .signatures {
       display: grid;
@@ -567,10 +602,8 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
           <tr><td class="label">Freight</td><td class="num">₹ ${formatInr(quote.freightAmount)}</td></tr>
           <tr><td class="label">Loading</td><td class="num">₹ ${formatInr(quote.loadingCharges)}</td></tr>
           <tr><td class="label">GST</td><td class="num">${gstValue}</td></tr>
-          ${advanceRow}
-          <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(
-            hasAdvance ? estimateAfterAdvance.toFixed(2) : quote.total,
-          )}</td></tr>
+          <tr class="grand"><td>Total Estimate Value</td><td class="num">₹ ${formatInr(quote.total)}</td></tr>
+          ${advanceAndFinalRows}
         </table>
       </div>
     </div>

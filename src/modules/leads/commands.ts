@@ -1967,6 +1967,70 @@ export async function updateLeadItems(
   });
 }
 
+/** Append new product lines to an existing pending lead (same customer / lead). */
+export async function addLeadItems(
+  session: SessionUser,
+  leadId: string,
+  input: { items: LeadItemInput[] },
+  key: string | null,
+) {
+  allow(session, "lead.manage");
+  return runCommand({
+    userId: session.userId,
+    route: "lead.items.add",
+    key,
+    run: async (tx) => {
+      const lead = await leadForSession(tx, leadId, session);
+      if (lead.status === "CONVERTED" || lead.salesOrderId) {
+        throw new AppError(409, "INVALID_STATE", "Converted leads cannot add requested items.");
+      }
+      if ((lead.result ?? "PENDING").toUpperCase() !== "PENDING") {
+        throw new AppError(
+          409,
+          "INVALID_STATE",
+          "Requested items can only be added while official follow-up is Pending.",
+        );
+      }
+      if (!input.items.length) {
+        throw new AppError(400, "VALIDATION", "Provide at least one product to add.");
+      }
+
+      await createLeadItems(tx, leadId, lead.plantId, input.items);
+
+      const refreshed = await tx.leadItem.findMany({
+        where: { leadId },
+        select: { requiredDeliveryDate: true, promisedDeliveryDate: true },
+      });
+      const earliestRequired = refreshed
+        .map((row) => row.requiredDeliveryDate)
+        .filter((value): value is Date => Boolean(value))
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+      const earliestPromised = refreshed
+        .map((row) => row.promisedDeliveryDate)
+        .filter((value): value is Date => Boolean(value))
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+
+      await tx.lead.update({
+        where: { id: leadId },
+        data: {
+          requiredDeliveryDate: earliestRequired ?? null,
+          promisedDeliveryDate: earliestPromised ?? null,
+          lastActivityAt: new Date(),
+        },
+      });
+
+      await addLeadActivity(tx, {
+        leadId,
+        userId: session.userId,
+        activityType: "update",
+        description: `Added ${input.items.length} requested product line(s).`,
+      });
+
+      return { id: leadId, addedCount: input.items.length };
+    },
+  });
+}
+
 export async function updateLeadDeliveryDates(
   session: SessionUser,
   leadId: string,

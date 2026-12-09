@@ -24,6 +24,7 @@ import {
   validUntilIsoFromHours,
 } from "@/modules/leads/quotations/validity-hours";
 import { formatDate } from "@/lib/format";
+import { toast } from "@/components/toast";
 
 type QuotationSummary = {
   id: string;
@@ -39,6 +40,7 @@ type QuotationSummary = {
   sentVia: string | null;
   hasSentCopy: boolean;
   createdAt: string;
+  updatedAt?: string;
   itemCount: number;
   /** True when current user is the creator's senior (or admin). */
   viewerCanApprovePricing?: boolean;
@@ -84,11 +86,14 @@ export function LeadQuotationsPanel({
   leadId,
   canManage,
   skipPricingApproval = false,
+  leadEmail = "",
 }: {
   leadId: string;
   canManage: boolean;
   /** Plant admin: no senior price-approval workflow. */
   skipPricingApproval?: boolean;
+  /** Email captured on lead create — used as default quotation recipient. */
+  leadEmail?: string | null;
   /** @deprecated Approvers are resolved per quotation via viewerCanApprovePricing. */
   canApprove?: boolean;
 }) {
@@ -96,7 +101,8 @@ export function LeadQuotationsPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("MANUAL");
+  const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("EMAIL");
+  const [sendToEmail, setSendToEmail] = useState((leadEmail ?? "").trim());
   const [quoteValidityHours, setQuoteValidityHours] = useState(
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
   );
@@ -133,19 +139,32 @@ export function LeadQuotationsPanel({
   }, [load]);
 
   useEffect(() => {
-    if (!rows.length) return;
-    if (selectedId && rows.some((row) => row.id === selectedId)) return;
-    const preferred =
-      rows.find((row) => row.status === "DRAFT") ??
-      [...rows].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      )[0];
+    setSendToEmail((leadEmail ?? "").trim());
+  }, [leadEmail]);
+
+  // One active quotation per lead — if legacy duplicates exist, keep the newest / draft.
+  const activeRows = useMemo(() => {
+    if (rows.length <= 1) return rows;
+    const draft = rows.find((row) => row.status === "DRAFT");
+    if (draft) return [draft];
+    const sorted = [...rows].sort(
+      (a, b) =>
+        new Date(b.updatedAt ?? b.createdAt).getTime() -
+        new Date(a.updatedAt ?? a.createdAt).getTime(),
+    );
+    return sorted[0] ? [sorted[0]] : rows;
+  }, [rows]);
+
+  useEffect(() => {
+    if (!activeRows.length) return;
+    if (selectedId && activeRows.some((row) => row.id === selectedId)) return;
+    const preferred = activeRows[0];
     if (preferred) setSelectedId(preferred.id);
-  }, [rows, selectedId]);
+  }, [activeRows, selectedId]);
 
   const timeline = useMemo(() => {
     const byGroup = new Map<string, QuotationSummary[]>();
-    for (const row of rows) {
+    for (const row of activeRows) {
       const list = byGroup.get(row.groupId) ?? [];
       list.push(row);
       byGroup.set(row.groupId, list);
@@ -153,9 +172,9 @@ export function LeadQuotationsPanel({
     return [...byGroup.values()].map((versions) =>
       [...versions].sort((a, b) => a.version - b.version),
     );
-  }, [rows]);
+  }, [activeRows]);
 
-  const selected = rows.find((row) => row.id === selectedId) ?? null;
+  const selected = activeRows.find((row) => row.id === selectedId) ?? null;
   const skipsPricingApproval =
     skipPricingApproval ||
     selected?.viewerSkipsPricingApproval ||
@@ -164,10 +183,14 @@ export function LeadQuotationsPanel({
   async function createDraft() {
     const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
     const validUntil = validUntilIsoFromHours(hours);
-    const data = await createPost.post<{ id?: string }>(
+    const data = await createPost.post<{ id?: string; reused?: boolean }>(
       `/api/v1/leads/${leadId}/quotations`,
       validUntil ? { validUntil } : {},
-      { successMessage: "Draft quotation created." },
+      {
+        successMessage: rows.length
+          ? "Same quotation reopened — edit and send again."
+          : "Draft quotation created.",
+      },
     );
     if (data?.id) setSelectedId(data.id);
     if (data) void load();
@@ -182,11 +205,23 @@ export function LeadQuotationsPanel({
     action: "send" | "revise" | "approve" | "request-approval",
     id: string,
   ) {
-    const body = action === "send" ? { sentVia } : undefined;
+    if (action === "send" && sentVia === "EMAIL" && !sendToEmail.trim()) {
+      toast.error("Enter a customer email to send this quotation.");
+      return;
+    }
+    const body =
+      action === "send"
+        ? {
+            sentVia,
+            ...(sentVia === "EMAIL" ? { toEmail: sendToEmail.trim() } : {}),
+          }
+        : undefined;
     const data = await actionPost.post<{ id?: string }>(`/api/v1/quotations/${id}/${action}`, body, {
       successMessage:
         action === "send"
-          ? "Quotation sent."
+          ? sentVia === "EMAIL"
+            ? `Quotation emailed to ${sendToEmail.trim()}.`
+            : "Quotation marked sent."
           : action === "revise"
             ? "Quotation reopened — edit and mark sent again (same quote)."
             : action === "request-approval"
@@ -200,7 +235,14 @@ export function LeadQuotationsPanel({
     }
   }
 
-  const hasDraft = rows.some((row) => row.status === "DRAFT");
+  const hasDraft = activeRows.some((row) => row.status === "DRAFT");
+  const hasAnyQuote = activeRows.length > 0;
+  const canReopenSelected =
+    selected != null &&
+    (selected.status === "SENT" ||
+      selected.status === "EXPIRED" ||
+      selected.status === "ACCEPTED" ||
+      selected.status === "REJECTED");
 
   return (
     <section className="overflow-hidden rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)] shadow-sm">
@@ -209,40 +251,39 @@ export function LeadQuotationsPanel({
           <h2 className="text-[12px] font-bold text-[var(--detail-text)]">Quotations</h2>
           <p className="mt-0.5 text-[11px] text-[var(--detail-muted)]">
             {canManage
-              ? hasDraft
-                ? skipsPricingApproval
-                  ? "Edit rates on this draft, save, preview, then mark sent. Same quote stays editable."
-                  : "Edit rates on this draft, save, get senior approval if needed, then mark sent."
+              ? hasAnyQuote
+                ? hasDraft
+                  ? skipsPricingApproval
+                    ? "One quotation per lead — edit this draft, save, then send again (same QT number)."
+                    : "One quotation per lead — edit this draft, get approval if needed, then send again."
+                  : "One quotation per lead — use Edit & re-send to change rates and send the same quote again."
                 : skipsPricingApproval
-                  ? "Generate a draft, set offer rates, then mark sent."
-                  : "Generate a draft, set offer rates, request senior approval, then mark sent."
+                  ? "Generate the quotation once, set offer rates, then mark sent. You can edit and re-send the same quote."
+                  : "Generate the quotation once, set offer rates, request senior approval, then mark sent."
               : "Quotation history for this lead (view / download)."}
           </p>
         </div>
-        {canManage ? (
+        {canManage && !hasAnyQuote ? (
           <div className="flex flex-wrap items-end gap-3">
-            {!hasDraft ? (
-              <div className="min-w-[140px] sm:max-w-[160px]">
-                <Field label="Set quote validity (hours)">
-                  <input
-                    type="number"
-                    min={0.1}
-                    step="any"
-                    className={controlClass}
-                    value={quoteValidityHours}
-                    onChange={(e) => setQuoteValidityHours(e.target.value)}
-                    placeholder="1"
-                  />
-                </Field>
-              </div>
-            ) : null}
+            <div className="min-w-[140px] sm:max-w-[160px]">
+              <Field label="Set quote validity (hours)">
+                <input
+                  type="number"
+                  min={0.1}
+                  step="any"
+                  className={controlClass}
+                  value={quoteValidityHours}
+                  onChange={(e) => setQuoteValidityHours(e.target.value)}
+                  placeholder="1"
+                />
+              </Field>
+            </div>
             <Button
               type="button"
-              tone={hasDraft ? "ghost" : undefined}
               pending={createPost.pending}
               onClick={() => void createDraft()}
             >
-              {hasDraft ? "New quotation" : "Generate quotation"}
+              Generate quotation
             </Button>
           </div>
         ) : null}
@@ -274,11 +315,11 @@ export function LeadQuotationsPanel({
           </AlertCallout>
         ) : null}
 
-        {!loading && !error && !rows.length ? (
+        {!loading && !error && !activeRows.length ? (
           <p className="text-sm text-muted">No quotations yet. Generate a draft to set offer rates.</p>
         ) : null}
 
-        {rows.length ? (
+        {activeRows.length ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               {timeline.map((chain) => (
@@ -385,11 +426,9 @@ export function LeadQuotationsPanel({
                         </Button>
                       )
                     ) : null}
-                    {canManage &&
-                    (selected.status === "SENT" || selected.status === "EXPIRED") ? (
+                    {canManage && canReopenSelected ? (
                       <Button
                         type="button"
-                        tone="ghost"
                         pending={actionPost.pending}
                         onClick={() => void runAction("revise", selected.id)}
                       >
@@ -397,28 +436,53 @@ export function LeadQuotationsPanel({
                       </Button>
                     ) : null}
                     {canManage && selected.status === "DRAFT" ? (
-                      <>
+                      <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
                         <div className="min-w-[120px]">
-                          <select
-                            className={controlClass}
-                            value={sentVia}
-                            aria-label="Send via"
-                            onChange={(e) => setSentVia(e.target.value as typeof sentVia)}
-                          >
-                            <option value="EMAIL">Email</option>
-                            <option value="WHATSAPP">WhatsApp</option>
-                            <option value="MANUAL">Manual</option>
-                          </select>
+                          <Field label="Send via">
+                            <select
+                              className={controlClass}
+                              value={sentVia}
+                              aria-label="Send via"
+                              onChange={(e) =>
+                                setSentVia(e.target.value as typeof sentVia)
+                              }
+                            >
+                              <option value="EMAIL">Email</option>
+                              <option value="WHATSAPP">WhatsApp</option>
+                              <option value="MANUAL">Manual</option>
+                            </select>
+                          </Field>
                         </div>
+                        {sentVia === "EMAIL" ? (
+                          <div className="min-w-[220px] flex-1 sm:max-w-[280px]">
+                            <Field
+                              label="Customer email"
+                              required
+                              detail={
+                                (leadEmail ?? "").trim()
+                                  ? "From lead"
+                                  : "Not on lead — enter to send"
+                              }
+                            >
+                              <input
+                                type="email"
+                                className={controlClass}
+                                value={sendToEmail}
+                                placeholder="customer@email.com"
+                                onChange={(e) => setSendToEmail(e.target.value)}
+                              />
+                            </Field>
+                          </div>
+                        ) : null}
                         <Button
                           type="button"
                           pending={actionPost.pending}
                           disabled={!selected.approvedAt && !skipsPricingApproval}
                           onClick={() => void runAction("send", selected.id)}
                         >
-                          Mark sent
+                          {sentVia === "EMAIL" ? "Send email" : "Mark sent"}
                         </Button>
-                      </>
+                      </div>
                     ) : null}
                   </div>
                 </div>

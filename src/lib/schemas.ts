@@ -1043,6 +1043,8 @@ export const quotationUpdateSchema = z.object({
 
 export const quotationSendSchema = z.object({
   sentVia: z.enum(["EMAIL", "WHATSAPP", "MANUAL"]),
+  /** Recipient override when lead has no email, or to send to a different address. */
+  toEmail: optionalEmail,
 });
 
 export const leadConvertSchema = z.object({
@@ -1155,6 +1157,11 @@ export const leadItemsUpdateSchema = z.object({
       }),
     )
     .min(1),
+});
+
+/** Append new product lines to an existing pending lead (same customer). */
+export const leadItemsAddSchema = z.object({
+  items: z.array(leadItemSchema).min(1),
 });
 
 export const publicLeadEnquirySchema = z.object({

@@ -8,6 +8,8 @@ import { audit, nextNumber, notifyUsers, runCommand } from "@/lib/inventory/post
 import { allow, allowAny } from "@/modules/shared/allow";
 import { addLeadActivity, recordLeadStatus } from "@/modules/leads/record";
 import { canTransitionLead } from "@/modules/leads/status";
+import { prisma } from "@/db";
+import { isSmtpConfigured } from "@/lib/mail/send-email";
 import { leadEmailSubject } from "@/modules/leads/lead-email";
 import { queueCustomerNotification } from "@/modules/leads/customer-notify";
 import { deliverCustomerNotificationById } from "@/modules/leads/deliver-customer-email";
@@ -363,6 +365,10 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
       throw new AppError(400, "VALIDATION", "Cannot calculate this line amount from the selected quantity and price units.");
     }
     const resolvedGst = normalizeProductGst(gstPercent);
+    // Prefer explicit PDF weight; otherwise auto-fill from estimated / calculated weight.
+    const weightKg =
+      parseOptionalWeightKg(line.weightKg) ??
+      (totalWeightKg && Number(totalWeightKg) > 0 ? new Decimal(totalWeightKg) : null);
     rows.push({
       id: uuidv7(),
       sortOrder: i,
@@ -371,7 +377,7 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
       description,
       grade,
       size,
-      weightKg: parseOptionalWeightKg(line.weightKg),
+      weightKg,
       qty: new Decimal(line.qty),
       uom: quantityUom,
       listRate: line.listRate ? new Decimal(line.listRate) : null,
@@ -452,6 +458,57 @@ async function syncLeadAfterQuoteSend(
   });
 }
 
+function mapQuotationItemsToLines(
+  items: {
+    leadItemId: string | null;
+    productId: string | null;
+    description: string | null;
+    grade: string | null;
+    size: string | null;
+    weightKg: Decimal | null;
+    qty: Decimal;
+    uom: string;
+    listRate: Decimal | null;
+    rate: Decimal;
+    pricingBasis: string | null;
+    gstPercent: Decimal | null;
+    expectedDeliveryDate: Date | null;
+  }[],
+): QuotationLineWrite[] {
+  return items.map((item) => ({
+    leadItemId: item.leadItemId ?? undefined,
+    productId: item.productId ?? undefined,
+    description: item.description ?? undefined,
+    grade: item.grade ?? undefined,
+    size: item.size ?? undefined,
+    weightKg: item.weightKg?.toString(),
+    qty: item.qty.toString(),
+    uom: item.uom,
+    listRate: item.listRate?.toString(),
+    rate: item.rate.toString(),
+    pricingBasis: item.pricingBasis ?? undefined,
+    gstPercent: normalizeProductGst(item.gstPercent?.toString()),
+    expectedDeliveryDate: dateOnlyIso(item.expectedDeliveryDate),
+  }));
+}
+
+/**
+ * One quotation per lead: prefer an open draft, else the latest revisable quote.
+ * Older duplicates (from before this rule) are ignored in favour of the newest.
+ */
+async function findReusableQuotationForLead(tx: Tx, leadId: string, plantId: string) {
+  const rows = await tx.quotation.findMany({
+    where: { leadId, plantId, status: { not: "SUPERSEDED" } },
+    include: { items: { orderBy: { sortOrder: "asc" } } },
+    orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+  });
+  if (!rows.length) return null;
+  const draft = rows.find((row) => row.status === "DRAFT");
+  if (draft) return draft;
+  const revisable = rows.find((row) => quotationCanRevise(row.status));
+  return revisable ?? rows[0] ?? null;
+}
+
 export async function createQuotationDraft(
   session: SessionUser,
   leadId: string,
@@ -468,15 +525,174 @@ export async function createQuotationDraft(
       const lead = await loadLeadForQuote(tx, leadId, plantIds);
       const plantId = lead.plantId;
 
-      const version = 1;
-      const groupId = uuidv7();
-      const parentQuotationId: string | null = null;
       const sourcingFromLeadItems = !input.items?.length && !input.fromQuotationId;
       // Final quotation from lead: block entirely when any line is rate-pending.
       // Do this before writing quotation header/lines. Draft-lead saves stay untouched.
       if (sourcingFromLeadItems) {
         assertLeadItemsPricedForFinalQuotation(lead.items);
       }
+
+      const existing = await findReusableQuotationForLead(tx, leadId, plantId);
+      if (existing) {
+        const wasReopened = existing.status !== "DRAFT";
+        if (wasReopened && !quotationCanRevise(existing.status) && existing.status !== "DRAFT") {
+          throw new AppError(
+            409,
+            "INVALID_STATE",
+            `This lead already has quotation ${existing.quotationNumber}. Reopen it to edit and re-send.`,
+          );
+        }
+
+        let lines: QuotationLineWrite[];
+        if (input.items?.length) {
+          lines = input.items;
+        } else if (input.fromQuotationId) {
+          const source =
+            input.fromQuotationId === existing.id
+              ? existing
+              : await tx.quotation.findFirst({
+                  where: { id: input.fromQuotationId, leadId, plantId },
+                  include: { items: { orderBy: { sortOrder: "asc" } } },
+                });
+          if (!source) throw new AppError(404, "NOT_FOUND", "Source quotation not found.");
+          lines = mapQuotationItemsToLines(source.items);
+        } else {
+          // Keep saved quote rates; append any new lead items not yet on the quote.
+          const kept = mapQuotationItemsToLines(existing.items);
+          const covered = new Set(kept.map((line) => line.leadItemId).filter(Boolean));
+          const missing = lead.items.filter((item) => !covered.has(item.id));
+          lines =
+            missing.length > 0 ? [...kept, ...linesFromLeadItems(missing)] : kept.length ? kept : linesFromLeadItems(lead.items);
+        }
+
+        const itemRows = await buildItemRows(tx, plantId, lines);
+        const totals = headerTotals(
+          {
+            freightAmount: input.freightAmount ?? existing.freightAmount.toString(),
+            loadingCharges: input.loadingCharges ?? existing.loadingCharges.toString(),
+            gstPercent: input.gstPercent ?? existing.gstPercent?.toString(),
+          },
+          itemRows,
+        );
+        const hasOfferRates = quotationNeedsPricingApproval(
+          itemRows.map((row) => ({
+            listRate: row.listRate?.toString(),
+            rate: row.rate.toString(),
+          })),
+        );
+        const adminSkipsApproval = sessionSkipsQuotationPricingApproval(session);
+        const approvalRequired = hasOfferRates && !adminSkipsApproval;
+        const approvedAt = adminSkipsApproval && hasOfferRates ? new Date() : null;
+        const approvedById = approvedAt ? session.userId : null;
+        const validUntil = input.validUntil
+          ? new Date(input.validUntil)
+          : existing.validUntil.getTime() < Date.now()
+            ? defaultValidUntil()
+            : existing.validUntil;
+
+        await tx.quotationItem.deleteMany({ where: { quotationId: existing.id } });
+        await tx.quotation.update({
+          where: { id: existing.id },
+          data: {
+            status: "DRAFT",
+            validUntil,
+            paymentTerms:
+              input.paymentTerms !== undefined
+                ? input.paymentTerms.trim() || null
+                : existing.paymentTerms,
+            deliveryTerms:
+              input.deliveryTerms !== undefined
+                ? input.deliveryTerms.trim() || null
+                : existing.deliveryTerms,
+            deliveryTimeDays:
+              input.deliveryTimeDays !== undefined
+                ? input.deliveryTimeDays
+                : existing.deliveryTimeDays,
+            freightAmount: new Decimal(
+              input.freightAmount ?? existing.freightAmount.toString(),
+            ),
+            loadingCharges: new Decimal(
+              input.loadingCharges ?? existing.loadingCharges.toString(),
+            ),
+            gstPercent: new Decimal(totals.headerGst),
+            taxBreakup: totals.taxBreakup as Prisma.InputJsonObject,
+            subtotal: new Decimal(totals.subtotal),
+            total: new Decimal(totals.total),
+            notes: input.notes !== undefined ? input.notes.trim() || null : existing.notes,
+            includesMtc: input.includesMtc ?? existing.includesMtc,
+            thirdPartyInspection:
+              input.thirdPartyInspection ?? existing.thirdPartyInspection,
+            approvalRequired,
+            approvedById,
+            approvedAt,
+            sentAt: null,
+            sentVia: null,
+            sentDocumentHtml: null,
+            items: {
+              create: itemRows.map(({ id: itemId, ...row }) => ({ id: itemId, ...row })),
+            },
+          },
+        });
+
+        // Collapse legacy duplicates so this lead keeps a single active quotation.
+        await tx.quotation.updateMany({
+          where: {
+            leadId,
+            plantId,
+            id: { not: existing.id },
+            status: { not: "SUPERSEDED" },
+          },
+          data: { status: "SUPERSEDED" },
+        });
+
+        if (
+          wasReopened &&
+          lead.status !== "NEGOTIATION" &&
+          canTransitionLead(lead.status, "NEGOTIATION", { orderType: lead.orderType })
+        ) {
+          await recordLeadStatus(
+            tx,
+            leadId,
+            session.userId,
+            lead.status,
+            "NEGOTIATION",
+            `Reopened ${existing.quotationNumber} v${existing.version} for edit and re-send`,
+          );
+        }
+
+        await addLeadActivity(tx, {
+          leadId,
+          userId: session.userId,
+          activityType: "quotation",
+          description: wasReopened
+            ? `Reopened ${existing.quotationNumber} v${existing.version} for edit and re-send (same quotation).`
+            : `Refreshed draft ${existing.quotationNumber} v${existing.version} (same quotation).`,
+        });
+
+        await audit(tx, {
+          userId: session.userId,
+          action: wasReopened ? "quotation.revise" : "quotation.refresh",
+          resource: "quotation",
+          resourceId: existing.id,
+          payload: {
+            leadId,
+            quotationNumber: existing.quotationNumber,
+            version: existing.version,
+            reused: true,
+          },
+        });
+
+        return {
+          id: existing.id,
+          quotationNumber: existing.quotationNumber,
+          version: existing.version,
+          reused: true as const,
+        };
+      }
+
+      const version = 1;
+      const groupId = uuidv7();
+      const parentQuotationId: string | null = null;
       let lines = input.items && input.items.length > 0 ? input.items : linesFromLeadItems(lead.items);
 
       if (input.fromQuotationId) {
@@ -486,21 +702,7 @@ export async function createQuotationDraft(
         });
         if (!source) throw new AppError(404, "NOT_FOUND", "Source quotation not found.");
         if (!input.items?.length) {
-          lines = source.items.map((item) => ({
-            leadItemId: item.leadItemId ?? undefined,
-            productId: item.productId ?? undefined,
-            description: item.description ?? undefined,
-            grade: item.grade ?? undefined,
-            size: item.size ?? undefined,
-            weightKg: item.weightKg?.toString(),
-            qty: item.qty.toString(),
-            uom: item.uom,
-            listRate: item.listRate?.toString(),
-            rate: item.rate.toString(),
-            pricingBasis: item.pricingBasis ?? undefined,
-            gstPercent: normalizeProductGst(item.gstPercent?.toString()),
-            expectedDeliveryDate: dateOnlyIso(item.expectedDeliveryDate),
-          }));
+          lines = mapQuotationItemsToLines(source.items);
         }
       }
 
@@ -562,7 +764,7 @@ export async function createQuotationDraft(
         payload: { leadId, quotationNumber, version },
       });
 
-      return { id, quotationNumber, version };
+      return { id, quotationNumber, version, reused: false as const };
     },
   });
 }
@@ -897,11 +1099,20 @@ export async function approveQuotation(session: SessionUser, quotationId: string
 export async function sendQuotation(
   session: SessionUser,
   quotationId: string,
-  input: { sentVia: QuotationSentVia },
+  input: { sentVia: QuotationSentVia; toEmail?: string },
   key: string | null,
 ) {
   allow(session, "lead.manage");
   const plantIds = await plantIdsForSession(session);
+
+  if (input.sentVia === "EMAIL" && !isSmtpConfigured()) {
+    throw new AppError(
+      503,
+      "SMTP_NOT_CONFIGURED",
+      "Email sending is not configured. Set SMTP_HOST, SMTP_FROM, SMTP_USER, and SMTP_PASSWORD (Gmail App Password), then restart the server.",
+    );
+  }
+
   return runCommand({
     userId: session.userId,
     route: "quotation.send",
@@ -965,18 +1176,33 @@ export async function sendQuotation(
         fromRevision,
       );
 
+      const leadStatusBeforeSend = quote.lead.status;
       let emailNotificationId: string | null = null;
+      let emailTo: string | null = null;
       if (input.sentVia === "EMAIL") {
-        const toEmail = quote.lead.email?.trim();
+        const override = input.toEmail?.trim() ?? "";
+        const leadEmail = quote.lead.email?.trim() ?? "";
+        const toEmail = override || leadEmail;
         if (!toEmail) {
-          throw new AppError(400, "VALIDATION", "Lead has no email address. Use WhatsApp or manual send.");
+          throw new AppError(
+            400,
+            "VALIDATION",
+            "Enter a customer email address to send this quotation by email.",
+          );
         }
+        if (override && override.toLowerCase() !== leadEmail.toLowerCase()) {
+          await tx.lead.update({
+            where: { id: quote.leadId },
+            data: { email: override },
+          });
+        }
+        emailTo = toEmail;
         const total = quote.total.toString();
         const message =
           `Dear ${quote.lead.customerName},\n\n` +
           `Please find our quotation ${quote.quotationNumber} (version ${quote.version}) for your enquiry ${quote.lead.leadNumber}.\n` +
           `Quoted total (incl. charges as per quote): ₹${total}.\n\n` +
-          `Our team will share the detailed PDF shortly. Contact us for any clarifications.\n\n` +
+          `The quotation document is attached to this email. Contact us for any clarifications.\n\n` +
           `Regards,\nSS Metals`;
         emailNotificationId = await queueCustomerNotification(tx, {
           plantId: quote.plantId,
@@ -985,18 +1211,60 @@ export async function sendQuotation(
           message,
           toEmail,
           subject: leadEmailSubject(quote.lead.leadNumber, `Quotation ${quote.quotationNumber}`),
+          quotationId,
         });
       }
 
-      return { id: quotationId, status: "SENT" as const, emailNotificationId };
+      return {
+        id: quotationId,
+        status: "SENT" as const,
+        emailNotificationId,
+        emailTo,
+        leadId: quote.leadId,
+        leadStatusBeforeSend,
+      };
     },
   }).then(async (result) => {
-    if (result.emailNotificationId) {
-      void deliverCustomerNotificationById(result.emailNotificationId).catch((error) =>
-        console.error("[quotation.send.email]", result.emailNotificationId, error),
+    if (!result.emailNotificationId) {
+      return { id: result.id, status: result.status };
+    }
+
+    try {
+      await deliverCustomerNotificationById(result.emailNotificationId);
+      return { id: result.id, status: result.status, emailTo: result.emailTo };
+    } catch (error) {
+      // Keep draft editable — do not leave a false "sent" when SMTP failed.
+      await prisma.quotation.update({
+        where: { id: result.id },
+        data: {
+          status: "DRAFT",
+          sentAt: null,
+          sentVia: null,
+          sentDocumentHtml: null,
+        },
+      });
+      const lead = await prisma.lead.findFirst({
+        where: { id: result.leadId },
+        select: { status: true },
+      });
+      if (
+        lead &&
+        result.leadStatusBeforeSend &&
+        lead.status !== result.leadStatusBeforeSend &&
+        (lead.status === "QUOTATION_SENT" || lead.status === "NEGOTIATION")
+      ) {
+        await prisma.lead.update({
+          where: { id: result.leadId },
+          data: { status: result.leadStatusBeforeSend },
+        });
+      }
+      const detail = error instanceof Error ? error.message : "Email send failed.";
+      throw new AppError(
+        502,
+        "EMAIL_FAILED",
+        `Could not email quotation${result.emailTo ? ` to ${result.emailTo}` : ""}: ${detail}`,
       );
     }
-    return { id: result.id, status: result.status };
   });
 }
 
@@ -1033,7 +1301,18 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
           validUntil,
           sentAt: null,
           sentVia: null,
+          sentDocumentHtml: null,
         },
+      });
+
+      await tx.quotation.updateMany({
+        where: {
+          leadId: source.leadId,
+          plantId: source.plantId,
+          id: { not: source.id },
+          status: { not: "SUPERSEDED" },
+        },
+        data: { status: "SUPERSEDED" },
       });
 
       if (

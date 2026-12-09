@@ -37,6 +37,8 @@ export type LeadRequestedItemDraft = {
   quantity: string;
   uom: string;
   offerRate: string;
+  /** Independent price basis from lead form: PER_KG | PER_PIECE. */
+  pricingBasis?: string | null;
   gstPercent: string;
   /** Qty × offer rate + GST. */
   amountInclGstPcs: string;
@@ -61,6 +63,18 @@ export type LeadRequestedItemDraft = {
 
 const fieldClass =
   "h-11 w-full rounded-[10px] border border-border bg-card px-3 text-sm text-foreground outline-none transition placeholder:text-muted/70 focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25";
+
+function isPerKgPricingBasis(pricingBasis: string | null | undefined, uom: string) {
+  const basis = (pricingBasis ?? "").trim().toUpperCase();
+  if (basis === "PER_KG") return true;
+  if (basis === "PER_PIECE" || basis === "PER_PCS") return false;
+  const unit = normalizeUom(uom);
+  return unit === "KG" || unit === "MT";
+}
+
+function offerRateUnitSuffix(pricingBasis: string | null | undefined, uom: string) {
+  return isPerKgPricingBasis(pricingBasis, uom) ? " / kg" : " / pcs";
+}
 
 function ItemFacts({ fields }: { fields: [string, ReactNode][] }) {
   return (
@@ -323,19 +337,13 @@ export function LeadRequestedItemsPanel({
               [
                 "Offer rate",
                 row.offerRate
-                  ? `₹${row.offerRate}${
-                      normalizeUom(row.uom) === "PCS"
-                        ? " / pcs"
-                        : normalizeUom(row.uom) === "KG" || normalizeUom(row.uom) === "MT"
-                          ? " / kg"
-                          : ""
-                    }`
+                  ? `₹${row.offerRate}${offerRateUnitSuffix(row.pricingBasis, row.uom)}`
                   : "",
               ],
               ["GST", row.gstPercent],
-              normalizeUom(row.uom) === "PCS"
-                ? ["Amount incl. GST (pcs)", row.amountInclGstPcs]
-                : ["Amount incl. GST (kg)", row.amountInclGstKg],
+              isPerKgPricingBasis(row.pricingBasis, row.uom)
+                ? ["Amount incl. GST (kg)", row.amountInclGstKg]
+                : ["Amount incl. GST (pcs)", row.amountInclGstPcs],
               ["Required delivery", row.requiredDeliveryLabel],
               ["Promised delivery", row.promisedDeliveryLabel],
             ]}
