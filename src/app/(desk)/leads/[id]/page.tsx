@@ -439,12 +439,12 @@ export default async function LeadDetailPage({
           item.product?.taxRate?.toString(),
       ),
       requiredDelivery: item.requiredDeliveryDate
-        ? when(item.requiredDeliveryDate)
+        ? formatDate(item.requiredDeliveryDate)
         : item.expectedDeliveryDate
-          ? when(item.expectedDeliveryDate)
+          ? formatDate(item.expectedDeliveryDate)
           : "—",
       promisedDelivery: item.promisedDeliveryDate
-        ? when(item.promisedDeliveryDate)
+        ? formatDate(item.promisedDeliveryDate)
         : "—",
     };
   });
