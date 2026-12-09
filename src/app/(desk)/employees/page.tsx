@@ -46,15 +46,7 @@ export default async function EmployeesPage() {
           {
             id: "manager",
             header: "Reporting manager",
-            cell: (row) =>
-              row.supervisor
-                ? `${row.supervisor.name} (${row.supervisor.code})`
-                : "—",
-          },
-          {
-            id: "reports",
-            header: "Direct reports",
-            cell: (row) => String(row._count.reports),
+            cell: (row) => row.supervisor?.name ?? "—",
           },
           {
             id: "actions",

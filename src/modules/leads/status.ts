@@ -18,7 +18,7 @@ export type LeadSource = (typeof LEAD_SOURCES)[number];
 export const LEAD_SOURCE_LABELS: Record<LeadSource, string> = {
   WEBSITE: "Website",
   VISIT: "Visit",
-  PHONE: "Phone call",
+  PHONE: "Phone",
   REFERRAL: "Referral",
   INDIAMART: "IndiaMART",
   JUSTDIAL: "JustDial",

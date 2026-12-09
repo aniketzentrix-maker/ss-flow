@@ -7,7 +7,7 @@ import { LeadListTabs, type LeadListTab } from "@/components/leads/lead-list-tab
 import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
-import { when } from "@/lib/format";
+import { formatDate, when } from "@/lib/format";
 import { LeadStaleBadge } from "@/components/leads/lead-follow-up-badges";
 import { LeadDiscardedDraftList, LeadDraftRecoveryBanner } from "@/components/leads/lead-draft-recovery-banner";
 import { isFollowUpOverdue, leadStaleLevel } from "@/modules/leads/follow-up";
@@ -133,7 +133,15 @@ export default async function LeadsPage({
                 ),
               },
               { id: "source", header: "Source", cell: (row) => leadSourceLabel(row.source) },
-              { id: "assignee", header: "Assigned", cell: (row) => row.assignee?.name ?? "—" },
+              {
+                id: "assignee",
+                header: "Assigned",
+                cell: (row) => {
+                  const name = row.assignee?.name?.trim();
+                  if (!name) return "—";
+                  return name.toLowerCase() === "plant admin" ? "Admin" : name;
+                },
+              },
               {
                 id: "followup",
                 header: "Next follow-up",
@@ -155,12 +163,18 @@ export default async function LeadsPage({
               {
                 id: "requiredDate",
                 header: "Required",
-                cell: (row) => (row.requiredDeliveryDate ? when(row.requiredDeliveryDate) : "—"),
+                headerClassName: "whitespace-nowrap",
+                cellClassName: "whitespace-nowrap",
+                cell: (row) =>
+                  row.requiredDeliveryDate ? formatDate(row.requiredDeliveryDate) : "—",
               },
               {
                 id: "promisedDate",
                 header: "Promised",
-                cell: (row) => (row.promisedDeliveryDate ? when(row.promisedDeliveryDate) : "—"),
+                headerClassName: "whitespace-nowrap",
+                cellClassName: "whitespace-nowrap",
+                cell: (row) =>
+                  row.promisedDeliveryDate ? formatDate(row.promisedDeliveryDate) : "—",
               },
               { id: "items", header: "Lines", cell: (row) => String(row._count.items) },
               {

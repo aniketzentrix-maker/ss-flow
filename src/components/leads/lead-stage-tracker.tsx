@@ -1,4 +1,4 @@
-import { Check, Circle, X } from "lucide-react";
+import { Check, ChartColumn, Circle, X } from "lucide-react";
 import { when } from "@/lib/format";
 import { leadStatusLabel } from "@/modules/leads/status";
 
@@ -17,31 +17,81 @@ export function LeadStageTracker({
   const steps = recent.slice(0, 3).reverse();
 
   return (
-    <section aria-label="Lead progress" className="rounded-xl border border-border bg-card px-4 py-3 shadow-sm">
-      <h2 className="mb-2 text-xs font-semibold text-muted">Lead progress</h2>
-      <ol className="flex flex-col gap-2 sm:flex-row sm:gap-0">
+    <section
+      aria-label="Lead progress"
+      className="rounded-[14px] border border-[#e5e8ee] bg-white px-3 py-2.5 shadow-sm sm:px-4"
+    >
+      <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-[#10284d]">
+        <ChartColumn className="size-3.5 text-[#10284d]" strokeWidth={1.75} aria-hidden />
+        Lead Progress
+      </h2>
+
+      <ol className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-0">
         {steps.map((step, index) => {
           const current = index === steps.length - 1;
           const stopped = step.to === "LOST" || step.to === "REJECTED";
           const completed = !current || step.to === "CONVERTED";
-          const Icon = stopped ? X : completed ? Check : Circle;
-          const color = stopped ? "bg-danger" : completed ? "bg-success" : "bg-info";
+          const label = leadStatusLabel(step.to);
+
           return (
-            <li key={index} aria-current={current ? "step" : undefined} className="flex min-w-0 items-start sm:flex-1">
-              <span className={`relative mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-white ${color}`}>
-                {current && !stopped && !completed ? (
-                  <span aria-hidden="true" className="absolute inset-0 rounded-full bg-info/40 motion-safe:animate-[ping_1.4s_ease-out_2]" />
-                ) : null}
-                <Icon aria-hidden="true" size={12} strokeWidth={3} className={Icon === Circle ? "size-2 fill-current" : undefined} />
-              </span>
-              <div className="min-w-0 pl-2">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-sm font-semibold">{leadStatusLabel(step.to)}</span>
-                  {current ? <span className="text-xs font-medium text-muted">Current</span> : null}
-                </div>
-                {step.date ? <p className="break-words text-xs text-muted">{when(step.date)}{step.user ? ` · ${step.user}` : ""}</p> : null}
+            <li
+              key={`${step.to}-${index}`}
+              aria-current={current ? "step" : undefined}
+              className="relative flex min-w-0 sm:flex-1 sm:flex-col sm:items-center sm:text-center"
+            >
+              <div className="flex items-center sm:w-full sm:justify-center">
+                {index > 0 ? (
+                  <span
+                    aria-hidden
+                    className="mr-2 hidden h-px min-w-3 flex-1 bg-[#d7dde6] sm:block"
+                  />
+                ) : (
+                  <span aria-hidden className="mr-2 hidden min-w-3 flex-1 sm:block" />
+                )}
+
+                <span
+                  className={`relative z-[1] grid size-6 shrink-0 place-items-center rounded-full ${
+                    stopped
+                      ? "bg-[#dc2626] text-white"
+                      : completed
+                        ? "bg-[#16a34a] text-white"
+                        : "bg-[#10284d] text-[#f2b735] ring-2 ring-[#f2b735]/35"
+                  }`}
+                >
+                  {stopped ? (
+                    <X className="size-3" strokeWidth={3} aria-hidden />
+                  ) : completed ? (
+                    <Check className="size-3" strokeWidth={3} aria-hidden />
+                  ) : (
+                    <Circle className="size-2 fill-current" strokeWidth={0} aria-hidden />
+                  )}
+                </span>
+
+                {!current ? (
+                  <span
+                    aria-hidden
+                    className="ml-2 hidden h-px min-w-3 flex-1 bg-[#d7dde6] sm:block"
+                  />
+                ) : (
+                  <span aria-hidden className="ml-2 hidden min-w-3 flex-1 sm:block" />
+                )}
               </div>
-              {!current ? <span aria-hidden="true" className="mx-3 mt-3 hidden h-px min-w-3 flex-1 bg-border sm:block" /> : null}
+
+              <div className="min-w-0 pl-2.5 sm:mt-1.5 sm:pl-0 sm:px-1">
+                <p
+                  className={`truncate text-[12px] leading-tight ${
+                    current ? "font-bold text-[#10284d]" : "font-semibold text-[#243447]"
+                  }`}
+                >
+                  {label}
+                </p>
+                {step.date ? (
+                  <p className="mt-0.5 break-words text-[10px] leading-tight text-[#8a92a3]">
+                    {when(step.date)}
+                    {step.user ? ` · ${step.user}` : ""}
+                  </p>
+                ) : null}
+              </div>
             </li>
           );
         })}

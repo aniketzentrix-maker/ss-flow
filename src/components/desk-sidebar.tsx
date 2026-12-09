@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Factory, X } from "lucide-react";
+import { SS_METALS_LETTERHEAD } from "@/modules/leads/quotations/company-letterhead";
 import {
   NAV_ICONS,
   SIDEBAR_GROUP_ICONS,
@@ -14,7 +15,8 @@ import {
   type SidebarBlock,
 } from "@/lib/desk-nav-ui";
 
-const SIDEBAR_WIDTH = 260;
+const SIDEBAR_WIDTH = 235;
+const ICON_STROKE = 1.75;
 
 function groupOpenByPath(pathname: string, groupId: string, hrefs: string[]) {
   if (groupId === "jobs") {
@@ -126,6 +128,11 @@ export function DeskSidebar({
     );
   }
 
+  function handleNav() {
+    onNavigate?.();
+    onMobileClose();
+  }
+
   function renderLink(href: string, label: string, nested = false) {
     const Icon = NAV_ICONS[href] ?? Factory;
     const active = isActive(href);
@@ -136,13 +143,10 @@ export function DeskSidebar({
           href={href}
           prefetch={false}
           aria-current={active ? "page" : undefined}
-          onClick={() => {
-            onNavigate?.();
-            onMobileClose();
-          }}
-          className={`flex h-9 items-center rounded-lg pl-9 pr-3 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+          onClick={handleNav}
+          className={`flex h-9 items-center rounded-[10px] pl-10 pr-3 text-[13px] font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${
             active
-              ? "bg-[var(--accent-soft)] font-semibold text-[var(--brand)]"
+              ? "bg-[var(--sb-nested-active)] font-semibold text-[var(--sb-active)]"
               : "text-[var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[var(--sb-text-strong)]"
           }`}
         >
@@ -156,22 +160,26 @@ export function DeskSidebar({
         href={href}
         prefetch={false}
         aria-current={active ? "page" : undefined}
-        onClick={() => {
-          onNavigate?.();
-          onMobileClose();
-        }}
-        className={`cursor-pointer flex h-10 items-center gap-3 rounded-xl px-3 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+        onClick={handleNav}
+        className={`flex h-10 items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${
           active
-            ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]"
+            ? "bg-[var(--sb-active)] font-semibold text-[var(--sb-active-text)] shadow-sm"
             : "text-[var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[var(--sb-text-strong)]"
         }`}
       >
         <Icon
-          className={`size-[18px] shrink-0 ${active ? "text-[var(--on-accent)]" : ""}`}
-          strokeWidth={1.75}
+          className={`size-[18px] shrink-0 ${active ? "text-[var(--sb-active-text)]" : "text-[var(--sb-text)]"}`}
+          strokeWidth={ICON_STROKE}
           aria-hidden
         />
-        <span className="truncate">{label}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {active ? (
+          <ChevronRight
+            className="size-4 shrink-0 text-[var(--sb-active-text)]"
+            strokeWidth={ICON_STROKE}
+            aria-hidden
+          />
+        ) : null}
       </Link>
     );
   }
@@ -198,13 +206,14 @@ export function DeskSidebar({
   }
 
   const navBody = (
-    <div className="space-y-0.5">
+    <div className="space-y-1">
       {entries.map((entry) => {
         if (entry.kind === "link") {
           return renderLink(entry.item.href, entry.item.label);
         }
         const open = isGroupOpen(entry.block.id, entry.block.hrefs);
-        const GroupIcon = SIDEBAR_GROUP_ICONS[entry.block.id] ?? NAV_ICONS[entry.groupItems[0]!.href] ?? Factory;
+        const GroupIcon =
+          SIDEBAR_GROUP_ICONS[entry.block.id] ?? NAV_ICONS[entry.groupItems[0]!.href] ?? Factory;
         const groupActive = entry.groupItems.some((item) => isActive(item.href));
         return (
           <div key={entry.block.id}>
@@ -212,26 +221,30 @@ export function DeskSidebar({
               type="button"
               aria-expanded={open}
               onClick={() => toggleGroup(entry.block.id, entry.block.hrefs)}
-              className={`cursor-pointer flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+              className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${
                 groupActive
-                  ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]"
+                  ? "bg-[var(--sb-active)] font-semibold text-[var(--sb-active-text)] shadow-sm"
                   : "text-[var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[var(--sb-text-strong)]"
               }`}
             >
               <GroupIcon
-                className={`size-[18px] shrink-0 ${groupActive ? "text-[var(--on-accent)]" : ""}`}
-                strokeWidth={1.75}
+                className={`size-[18px] shrink-0 ${
+                  groupActive ? "text-[var(--sb-active-text)]" : "text-[var(--sb-text)]"
+                }`}
+                strokeWidth={ICON_STROKE}
                 aria-hidden
               />
-              <span className="flex-1 truncate text-left">{entry.block.label}</span>
+              <span className="min-w-0 flex-1 truncate text-left">{entry.block.label}</span>
               <ChevronRight
-                className={`size-4 shrink-0 transition-transform duration-200 ${groupActive ? "text-[var(--on-accent)]" : "text-[var(--sb-section-label)]"} ${open ? "rotate-90" : ""}`}
-                strokeWidth={1.75}
+                className={`size-4 shrink-0 transition-transform duration-200 ${
+                  groupActive ? "text-[var(--sb-active-text)]" : "text-[var(--sb-section-label)]"
+                } ${open ? "rotate-90" : ""}`}
+                strokeWidth={ICON_STROKE}
                 aria-hidden
               />
             </button>
             {open ? (
-              <div className="mt-0.5 space-y-0.5 pb-1">
+              <div className="mt-1 space-y-0.5 pb-1">
                 {entry.groupItems.map((item) => renderLink(item.href, item.label, true))}
               </div>
             ) : null}
@@ -241,46 +254,56 @@ export function DeskSidebar({
     </div>
   );
 
+  const brandBlock = (
+    <div className="shrink-0 px-3 pb-3 pt-4">
+      <Link
+        href="https://ss-metals-ruby.vercel.app/"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-2.5 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)]"
+      >
+        <div className="relative size-10 shrink-0 overflow-hidden rounded-[10px] bg-white/5 ring-1 ring-white/10">
+          <Image
+            src={`/brand/${SS_METALS_LETTERHEAD.logoFile}`}
+            alt="SS Metals"
+            width={40}
+            height={40}
+            priority
+            className="size-full object-contain"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold leading-tight tracking-[0.04em] text-[var(--sb-text-strong)]">
+            {SS_METALS_LETTERHEAD.companyName}
+          </span>
+          <span className="mt-1 block font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.1em] text-[var(--sb-label)]">
+            EST. 1987 · MORADABAD
+          </span>
+        </div>
+      </Link>
+      <div
+        className="mt-3.5 h-px w-full"
+        style={{ background: "linear-gradient(90deg, transparent, var(--sb-divider), transparent)" }}
+        aria-hidden
+      />
+    </div>
+  );
+
   const aside = (
     <aside
       style={{ width: SIDEBAR_WIDTH }}
-      className="sidebar-scroll flex h-full shrink-0 flex-col border-r border-[var(--sb-border)] bg-[var(--sb-bg)] px-2 pb-4 pt-3 text-[var(--sb-text)]"
+      className="flex h-full shrink-0 flex-col overflow-hidden rounded-r-[18px] bg-[var(--sb-bg)] text-[var(--sb-text)] shadow-[4px_0_24px_rgba(16,40,77,0.18)]"
     >
-      <div className="mb-2 border-b border-[var(--sb-border)] px-2 pb-3.5">
-        <Link
-          href="https://ss-metals-ruby.vercel.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2.5 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-        >
-          <div className="relative size-[36px] shrink-0 overflow-hidden rounded-[10px] shadow-xs">
-            <Image
-              src="/brand/ss-badge-blue.png"
-              alt="SS Metals"
-              width={36}
-              height={36}
-              priority
-              className="size-full object-contain"
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <span className="block font-bold tracking-[0.03em] text-[15px] leading-tight text-[var(--sb-text-strong)]">
-              SS METALS
-            </span>
-            <span className="mt-1 block font-mono text-[9.5px] font-medium tracking-[0.08em] text-[var(--sb-label)] leading-none uppercase">
-              EST. 1987 · MORADABAD
-            </span>
-          </div>
-        </Link>
-      </div>
-
-      <nav className="sidebar-scroll flex flex-1 flex-col overflow-y-auto pb-4">{navBody}</nav>
+      {brandBlock}
+      <nav className="sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-4">
+        {navBody}
+      </nav>
     </aside>
   );
 
   return (
     <>
-      <div className="sticky top-0 hidden h-screen shrink-0 lg:flex">{aside}</div>
+      <div className="sticky top-0 z-20 hidden h-screen shrink-0 lg:flex">{aside}</div>
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
@@ -291,21 +314,19 @@ export function DeskSidebar({
           />
           <div
             ref={mobileDrawerRef}
-            className="relative flex h-full max-w-[260px] flex-col bg-[var(--sb-bg)] shadow-xl"
+            className="relative h-full w-[min(100%,235px)] overflow-hidden bg-[var(--sb-bg)] shadow-xl"
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
           >
-            <div className="flex items-center justify-end border-b border-[var(--sb-border)] p-2">
-              <button
-                type="button"
-                className="grid size-10 place-items-center rounded-lg text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
-                onClick={onMobileClose}
-                aria-label="Close menu"
-              >
-                <X className="size-5" strokeWidth={1.75} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="absolute right-2 top-3 z-10 grid size-9 place-items-center rounded-[10px] text-[var(--sb-text)] hover:bg-[var(--sb-hover)]"
+              onClick={onMobileClose}
+              aria-label="Close menu"
+            >
+              <X className="size-5" strokeWidth={ICON_STROKE} />
+            </button>
             {aside}
           </div>
         </div>

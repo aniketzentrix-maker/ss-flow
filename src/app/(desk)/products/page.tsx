@@ -185,7 +185,6 @@ export default async function ProductsHubPage({
           columns={[
             { id: "sku", header: "SKU", cell: (row) => row.sku },
             { id: "name", header: "Product", cell: (row) => row.name },
-            { id: "specifications", header: "Active specs", cell: (row) => row._count.variants },
             { id: "status", header: "Status", cell: (row) => row.isActive ? "Active" : "Inactive" },
             {
               id: "business",

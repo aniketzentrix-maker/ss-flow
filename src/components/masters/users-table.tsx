@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { DataTable, DeskPrimaryCta } from "@/components/desk";
 import { UserRowActions } from "@/components/masters/user-row-actions";
 import { controlClass } from "@/components/ui";
-import { when } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
 
 export type DeskUserTableRow = {
@@ -74,12 +74,16 @@ export function UsersTable({
           {
             id: "created",
             header: "Created",
-            cell: (row) => when(row.createdAt),
+            headerClassName: "whitespace-nowrap",
+            cellClassName: "whitespace-nowrap",
+            cell: (row) => formatDate(row.createdAt),
           },
           {
             id: "updated",
             header: "Updated",
-            cell: (row) => when(row.updatedAt),
+            headerClassName: "whitespace-nowrap",
+            cellClassName: "whitespace-nowrap",
+            cell: (row) => formatDate(row.updatedAt),
           },
           {
             id: "actions",

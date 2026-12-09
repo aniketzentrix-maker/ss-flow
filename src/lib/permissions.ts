@@ -90,7 +90,7 @@ export const deskNav = [
   { href: "/dashboard", label: "Dashboard", permission: "dashboard.view", group: "Overview" },
   { href: "/users", label: "Directory", permission: "user.manage", group: "Access" },
   { href: "/employees", label: "Employees", permission: "employee.manage", group: "Access" },
-  { href: "/products", label: "Product catalog", permission: "plant.manage", group: "Masters" },
+  { href: "/products", label: "Product Catalog", permission: "plant.manage", group: "Masters" },
   { href: "/leads", label: "Leads", permission: "lead.view", group: "Sales & purchase" },
   { href: "/sales", label: "Sales orders", permission: "sales.view", group: "Sales & purchase" },
   { href: "/purchase-orders", label: "Purchase orders", permission: "purchase.manage", group: "Sales & purchase" },

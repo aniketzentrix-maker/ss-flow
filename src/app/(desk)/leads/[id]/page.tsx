@@ -9,13 +9,13 @@ import {
   DetailActionLink,
   FieldGrid,
   KeyValueList,
-  PageHeader,
   SectionCard,
   StatusBadge,
   StatusHistoryList,
   Timeline,
 } from "@/components/detail";
 import { DeskPageLabel } from "@/components/desk-page-label";
+import { LeadDetailHeader } from "@/components/leads/lead-detail-header";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import {
@@ -46,13 +46,11 @@ import {
 import { listSentQuotationsForLead } from "@/modules/leads/quotations/queries";
 import { materialAvailableQtyMap } from "@/modules/leads/stock-check";
 import { customerTypeLabel, isCashCustomer } from "@/modules/customers/customer-type";
-import { leadOrderTypeLabel } from "@/modules/leads/order-type";
 import { lostReasonLabel } from "@/modules/leads/lost-reason";
 import {
   leadCanConvert,
   leadCanVerify,
   leadPriorityLabel,
-  leadSourceLabel,
 } from "@/modules/leads/status";
 import { prisma } from "@/db";
 import { leadDetail } from "@/modules/leads/queries";
@@ -613,32 +611,19 @@ export default async function LeadDetailPage({
 
   return (
     <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
-      <PageHeader
-        title={lead.leadNumber}
+      <DeskPageLabel label={lead.leadNumber} />
+      <LeadDetailHeader
+        leadNumber={lead.leadNumber}
         status={lead.status}
         source={lead.source}
-        meta={`Created ${when(lead.createdAt)} · ${leadSourceLabel(lead.source)} · ${leadOrderTypeLabel(lead.orderType)} · ${leadPriorityLabel(lead.priority)} priority`}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            {session.permissions.has("lead.manage") &&
-            lead.status === "DRAFT" ? (
-              <DetailActionLink href={`/leads/new?draftId=${encodeURIComponent(lead.id)}`}>
-                Resume lead
-              </DetailActionLink>
-            ) : null}
-            {lead.salesOrder ? (
-              <DetailActionLink href={`/sales/${lead.salesOrder.id}`}>
-                Sales Order
-              </DetailActionLink>
-            ) : (
-              <div className="flex flex-col items-start gap-1 sm:items-end">
-                <button type="button" disabled className="btn-ghost cursor-default opacity-60">
-                  Sales Order
-                </button>
-                <span className="text-xs text-muted">No linked sales order yet</span>
-              </div>
-            )}
-          </div>
+        priority={lead.priority}
+        createdAt={lead.createdAt}
+        salesOrder={lead.salesOrder}
+        canResumeDraft={session.permissions.has("lead.manage") && lead.status === "DRAFT"}
+        resumeHref={
+          lead.status === "DRAFT"
+            ? `/leads/new?draftId=${encodeURIComponent(lead.id)}`
+            : undefined
         }
       />
 

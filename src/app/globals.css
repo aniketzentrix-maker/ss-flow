@@ -22,16 +22,21 @@
   --border: #e2e6e3;
   --ink: #1b1e1c;
   --ink-muted: #3e4744;
-  --sb-bg: #ffffff;
-  --sb-hover: #f0f2f1;
-  --sb-active: #e4e9ec;
-  --sb-border: #e2e6e3;
-  --sb-text: #3e4744;
-  --sb-text-strong: #1b1e1c;
-  --sb-label: #3e4744;
-  --sb-section-label: #9aa59f;
+  /* Desk sidebar — deep navy + golden active (reference redesign) */
+  --sb-bg: #10284d;
+  --sb-hover: #183760;
+  --sb-active: #f2b735;
+  --sb-active-text: #10284d;
+  --sb-border: rgba(255, 255, 255, 0.1);
+  --sb-text: #d7e0eb;
+  --sb-text-strong: #ffffff;
+  --sb-label: #9eb0c4;
+  --sb-section-label: #8fa0b5;
+  --sb-divider: #d4a84b;
+  --sb-support-bg: #183760;
+  --sb-nested-active: rgba(242, 183, 53, 0.18);
   --brand: #3b4852;
-  --brand-gold: #c9a227;
+  --brand-gold: #f2b735;
   --accent: #3b4852;
   --on-accent: #ffffff;
   --accent-hover: #2f3941;
@@ -76,7 +81,7 @@
   --primary-text: var(--on-accent);
   --link: var(--accent);
   --surface-muted: #f0f2f1;
-  --navy: var(--sb-bg);
+  --navy: #10284d;
   --graphite: var(--ink);
   --lime: var(--accent);
   --periwinkle: var(--bg);
@@ -95,16 +100,21 @@
   --border: #2c312f;
   --ink: #f4f6f5;
   --ink-muted: #c1c7c4;
-  --sb-bg: #1a1d1c;
-  --sb-hover: #242826;
-  --sb-active: #163028;
-  --sb-border: #2c312f;
-  --sb-text: #c1c7c4;
-  --sb-text-strong: #f4f6f5;
-  --sb-label: #c1c7c4;
-  --sb-section-label: #7a8480;
+  /* Keep branded navy sidebar in dark mode too */
+  --sb-bg: #10284d;
+  --sb-hover: #183760;
+  --sb-active: #f2b735;
+  --sb-active-text: #10284d;
+  --sb-border: rgba(255, 255, 255, 0.1);
+  --sb-text: #d7e0eb;
+  --sb-text-strong: #ffffff;
+  --sb-label: #9eb0c4;
+  --sb-section-label: #8fa0b5;
+  --sb-divider: #d4a84b;
+  --sb-support-bg: #183760;
+  --sb-nested-active: rgba(242, 183, 53, 0.18);
   --brand: #3b4852;
-  --brand-gold: #d4af37;
+  --brand-gold: #f2b735;
   --accent: #5a6b78;
   --on-accent: #ffffff;
   --accent-hover: #3b4852;
@@ -118,7 +128,7 @@
   --primary-text: var(--on-accent);
   --link: var(--accent);
   --surface-muted: #242826;
-  --navy: var(--sb-bg);
+  --navy: #10284d;
   --graphite: var(--ink);
 
   /* Semantic colors - dark mode */
@@ -432,7 +442,7 @@ input[type="file"]:disabled,
 
 .sidebar-scroll {
   scrollbar-width: thin;
-  scrollbar-color: var(--sb-border) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
 
 .sidebar-scroll::-webkit-scrollbar {
@@ -440,7 +450,7 @@ input[type="file"]:disabled,
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb {
-  background: var(--sb-border);
+  background: rgba(255, 255, 255, 0.22);
   border-radius: 999px;
 }
 
