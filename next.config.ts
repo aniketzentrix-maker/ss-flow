@@ -22,24 +22,10 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
   reactCompiler: true,
-  serverExternalPackages: [
-    "@prisma/client",
-    "@node-rs/argon2",
-    "nodemailer",
-    "pdfmake",
-    "pdfkit",
-    "fontkit",
-    "linebreak",
-  ],
-  // Ensure the full pdfmake stack + brand assets ship in the Vercel serverless bundle.
+  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "nodemailer", "pdfkit", "fontkit"],
+  // PDFKit ESM + brand assets for the quotation PDF serverless function.
   outputFileTracingIncludes: {
-    "/api/v1/quotations/[id]/pdf": [
-      "./node_modules/pdfmake/**/*",
-      "./node_modules/pdfkit/**/*",
-      "./node_modules/fontkit/**/*",
-      "./node_modules/linebreak/**/*",
-      "./public/brand/**/*",
-    ],
+    "/api/v1/quotations/[id]/pdf": ["./node_modules/pdfkit/**/*", "./node_modules/fontkit/**/*", "./public/brand/**/*"],
   },
   turbopack: {
     rules: {

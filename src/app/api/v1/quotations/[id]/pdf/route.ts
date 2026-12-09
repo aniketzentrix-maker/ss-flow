@@ -12,7 +12,6 @@ const ARCHIVED_STATUSES = new Set(["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"])
 
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    // Auth first — must not depend on pdfmake loading.
     const session = await requirePermission("lead.view");
     const { id } = await ctx.params;
     const plantIds = await plantIdsForSession(session);
@@ -28,8 +27,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       ? (quote.createdBy?.id ?? session.userId)
       : session.userId;
 
-    // Dynamic import so a pdfmake load failure still returns JSON instead of an empty 500.
-    const { buildQuotationPdfBuffer } = await import("@/modules/leads/quotations/quotation-pdfmake");
+    const { buildQuotationPdfBuffer } = await import("@/modules/leads/quotations/quotation-pdfkit");
     const pdf = await buildQuotationPdfBuffer(quote, {
       archived,
       sentAt: quote.sentAt ?? undefined,
@@ -37,7 +35,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       crmUserId,
     });
 
-    return new NextResponse(Buffer.from(pdf), {
+    return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
