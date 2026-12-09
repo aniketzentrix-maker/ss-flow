@@ -23,6 +23,13 @@ const nextConfig: NextConfig = {
   partialPrefetching: false,
   reactCompiler: true,
   serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "nodemailer", "pdfmake"],
+  // Ensure pdfmake font files + brand assets are available in the Vercel serverless bundle.
+  outputFileTracingIncludes: {
+    "/api/v1/quotations/[id]/pdf": [
+      "./node_modules/pdfmake/fonts/**/*",
+      "./public/brand/**/*",
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

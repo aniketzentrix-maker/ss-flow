@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import pdfmake from "pdfmake";
 import type { Content, ContentTable, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
@@ -28,32 +29,84 @@ const TEXT = "#152033";
 const MUTED = "#4b5c70";
 const MIN_LINE_ROWS = 5;
 
-let fontsRegistered = false;
+const LOGO_VFS_NAME = "ss-metals-logo.png";
 
-function robotoFontPaths() {
-  const root = path.join(process.cwd(), "node_modules", "pdfmake", "fonts", "Roboto");
-  return {
-    Roboto: {
-      normal: path.join(root, "Roboto-Regular.ttf"),
-      bold: path.join(root, "Roboto-Medium.ttf"),
-      italics: path.join(root, "Roboto-Italic.ttf"),
-      bolditalics: path.join(root, "Roboto-MediumItalic.ttf"),
-    },
-  };
+let fontsRegistered = false;
+let activeFontFamily = "Helvetica";
+
+const nodeRequire = createRequire(path.join(process.cwd(), "package.json"));
+
+type PdfMakeVfs = {
+  existsSync: (filename: string) => boolean;
+  writeFileSync: (filename: string, content: Buffer) => void;
+};
+
+type PdfMakeRuntime = typeof pdfmake & {
+  sharedVirtualfs: PdfMakeVfs;
+};
+
+const pdfMake = pdfmake as PdfMakeRuntime;
+
+/** Standard PDF fonts — always available on Vercel (no TTF files needed). */
+const HELVETICA_FONTS = {
+  Helvetica: {
+    normal: "Helvetica",
+    bold: "Helvetica-Bold",
+    italics: "Helvetica-Oblique",
+    bolditalics: "Helvetica-BoldOblique",
+  },
+} as const;
+
+function tryLoadRobotoIntoVfs(): boolean {
+  try {
+    const Roboto = nodeRequire("pdfmake/fonts/Roboto") as {
+      Roboto: Record<"normal" | "bold" | "italics" | "bolditalics", string>;
+    };
+    const mapping = [
+      ["normal", "Roboto-Regular.ttf"],
+      ["bold", "Roboto-Medium.ttf"],
+      ["italics", "Roboto-Italic.ttf"],
+      ["bolditalics", "Roboto-MediumItalic.ttf"],
+    ] as const;
+
+    for (const [style, vfsName] of mapping) {
+      const filePath = Roboto.Roboto[style];
+      if (!filePath || !existsSync(filePath)) return false;
+      pdfMake.sharedVirtualfs.writeFileSync(vfsName, readFileSync(filePath));
+    }
+
+    pdfMake.addFonts({
+      Roboto: {
+        normal: "Roboto-Regular.ttf",
+        bold: "Roboto-Medium.ttf",
+        italics: "Roboto-Italic.ttf",
+        bolditalics: "Roboto-MediumItalic.ttf",
+      },
+    });
+    return true;
+  } catch (error) {
+    console.warn("[quotation-pdfmake] Roboto unavailable, using Helvetica", error);
+    return false;
+  }
 }
 
 function ensureFonts() {
   if (fontsRegistered) return;
-  // Allow local font files under node_modules/pdfmake; block remote URL fetches.
-  pdfmake.setUrlAccessPolicy(() => false);
-  pdfmake.setLocalAccessPolicy((filePath: string) => {
-    const normalized = path.normalize(filePath).toLowerCase();
+
+  // Block remote fetches; allow vfs-relative names + packaged assets on disk.
+  pdfMake.setUrlAccessPolicy((url: string) => url.startsWith("data:"));
+  pdfMake.setLocalAccessPolicy((filePath: string) => {
+    if (!filePath.includes("/") && !filePath.includes("\\")) return true;
+    if (filePath.startsWith("data:")) return true;
+    const normalized = path.normalize(filePath).replaceAll("\\", "/").toLowerCase();
     return (
-      normalized.includes(`${path.sep}pdfmake${path.sep}fonts${path.sep}`) ||
-      normalized.includes(`${path.sep}public${path.sep}brand${path.sep}`)
+      normalized.includes("/pdfmake/fonts/") ||
+      normalized.includes("/public/brand/")
     );
   });
-  pdfmake.addFonts(robotoFontPaths());
+
+  pdfMake.addFonts(HELVETICA_FONTS);
+  activeFontFamily = tryLoadRobotoIntoVfs() ? "Roboto" : "Helvetica";
   fontsRegistered = true;
 }
 
@@ -88,14 +141,22 @@ function amountInclusiveOfGst(
   return (base * (1 + pct / 100)).toFixed(2);
 }
 
-function brandLogoDataUrl() {
-  try {
-    const filePath = path.join(process.cwd(), "public", "brand", SS_METALS_LETTERHEAD.logoFile);
-    const buf = readFileSync(filePath);
-    return `data:image/png;base64,${buf.toString("base64")}`;
-  } catch {
-    return null;
+function ensureBrandLogoInVfs(): boolean {
+  if (pdfMake.sharedVirtualfs.existsSync(LOGO_VFS_NAME)) return true;
+  const candidates = [
+    path.join(process.cwd(), "public", "brand", SS_METALS_LETTERHEAD.logoFile),
+    path.join(process.cwd(), "SS-Flow", "public", "brand", SS_METALS_LETTERHEAD.logoFile),
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (!existsSync(filePath)) continue;
+      pdfMake.sharedVirtualfs.writeFileSync(LOGO_VFS_NAME, readFileSync(filePath));
+      return true;
+    } catch {
+      // try next path
+    }
   }
+  return false;
 }
 
 function partyStack(party: QuotationParty | null | undefined): Content {
@@ -322,7 +383,7 @@ function buildDocDefinition(
   const quoteDate = formatDate(quote.createdAt);
   const validUntil = formatDateTime(quote.validUntil);
   const phones = SS_METALS_LETTERHEAD.phones.join(", ");
-  const logo = brandLogoDataUrl();
+  const hasLogo = ensureBrandLogoInVfs();
 
   const tax = quote.taxBreakup as { gstAmount?: string; taxableAmount?: string } | null;
   const gstAmount = tax?.gstAmount ?? null;
@@ -338,8 +399,8 @@ function buildDocDefinition(
       ? Math.max(0, totalEstimate - advanceAmount)
       : null;
 
-  const letterheadLeft: Content = logo
-    ? { image: logo, width: 52, height: 52 }
+  const letterheadLeft: Content = hasLogo
+    ? { image: LOGO_VFS_NAME, width: 52, height: 52 }
     : {
         table: {
           widths: [52],
@@ -492,7 +553,7 @@ function buildDocDefinition(
     pageOrientation: "portrait",
     pageMargins: [28, 28, 28, 36],
     defaultStyle: {
-      font: "Roboto",
+      font: activeFontFamily,
       fontSize: 9,
       color: TEXT,
     },
@@ -740,8 +801,12 @@ export async function buildQuotationPdfBuffer(
   });
 
   try {
-    const buffer = await pdfmake.createPdf(docDefinition).getBuffer();
-    return Buffer.from(buffer);
+    const buffer = await pdfMake.createPdf(docDefinition).getBuffer();
+    const pdf = Buffer.from(buffer);
+    if (!pdf.length || pdf.subarray(0, 4).toString() !== "%PDF") {
+      throw new Error("pdfmake returned an empty or invalid PDF buffer");
+    }
+    return pdf;
   } catch (error) {
     console.error("[quotation-pdfmake] render failed", error);
     throw new AppError(

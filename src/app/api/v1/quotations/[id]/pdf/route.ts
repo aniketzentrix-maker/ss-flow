@@ -7,7 +7,8 @@ import { buildQuotationPdfBuffer } from "@/modules/leads/quotations/quotation-pd
 import { AppError } from "@/lib/errors";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+/** pdfmake is CPU-light; keep under common Vercel plan limits. */
+export const maxDuration = 30;
 
 const ARCHIVED_STATUSES = new Set(["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"]);
 
