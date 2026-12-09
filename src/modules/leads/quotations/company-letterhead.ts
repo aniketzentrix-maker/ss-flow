@@ -3,7 +3,7 @@ export const SS_METALS_LETTERHEAD = {
   companyName: "SS METALS",
   documentTitle: "Sales Order / Estimate",
   addressLine: "Chitragupt Nagar, Shivpuri Moradabad - 244001 (U.P.)",
-  phones: ["8936971000", "8936946000", "9897094977"],
+  phones: ["9410480440"],
   email: "acc.ssmetals@gmail.com",
   msmeLabel: "MSME",
   msmeSubtitle: "MICRO, SMALL & MEDIUM ENTERPRISES",

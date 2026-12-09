@@ -6,6 +6,7 @@ import {
   buildQuotationDocumentHtml,
   quotationDocumentFilename,
 } from "@/modules/leads/quotations/pdf-html";
+import { renderHtmlToPdf } from "@/modules/leads/quotations/html-to-pdf";
 import { AppError } from "@/lib/errors";
 
 const ARCHIVED_STATUSES = new Set(["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"]);
@@ -21,11 +22,6 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     const { searchParams } = new URL(request.url);
     const download = searchParams.get("download") === "1";
     const filename = quotationDocumentFilename(quote.quotationNumber, quote.version);
-    const headers = {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "content-disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
-    };
 
     const archived = ARCHIVED_STATUSES.has(quote.status.toUpperCase());
     // Always render from live quote + current CRM/Plant Head phones so contact
@@ -41,7 +37,16 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       crmUserId,
     });
 
-    return new NextResponse(html, { status: 200, headers });
+    const pdf = await renderHtmlToPdf(html);
+
+    return new NextResponse(new Uint8Array(pdf), {
+      status: 200,
+      headers: {
+        "content-type": "application/pdf",
+        "cache-control": "no-store",
+        "content-disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
+      },
+    });
   } catch (error) {
     return jsonError(error);
   }

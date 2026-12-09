@@ -855,8 +855,30 @@ export async function updateQuotationDraft(
         throw new AppError(409, "INVALID_STATE", "Only draft quotations can be edited.");
       }
 
+      // Header-only patch (extend past validity) — keep existing line items as-is.
+      if (input.items === undefined) {
+        if (!input.validUntil?.trim()) {
+          throw new AppError(400, "VALIDATION", "Provide a new valid-until date or quotation lines.");
+        }
+        const nextValid = new Date(input.validUntil);
+        if (Number.isNaN(nextValid.getTime()) || nextValid.getTime() <= Date.now()) {
+          throw new AppError(400, "VALIDATION", "Choose a validity time in the future.");
+        }
+        await tx.quotation.update({
+          where: { id: quotationId },
+          data: { validUntil: nextValid },
+        });
+        await addLeadActivity(tx, {
+          leadId: existing.leadId,
+          userId: session.userId,
+          activityType: "quotation",
+          description: `Quotation validity extended to ${nextValid.toISOString()}.`,
+        });
+        return { id: quotationId };
+      }
+
       const lead = await loadLeadForQuote(tx, existing.leadId, [existing.plantId]);
-      const incoming = input.items ?? [];
+      const incoming = input.items;
       const coveredLeadItems = new Set(incoming.map((l) => l.leadItemId).filter(Boolean));
       const missingFromLead = lead.items.filter((item) => !coveredLeadItems.has(item.id));
       const mergedLines =

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { MessageCircle } from "lucide-react";
 import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
@@ -23,8 +24,22 @@ import {
   parseValidityHoursInput,
   validUntilIsoFromHours,
 } from "@/modules/leads/quotations/validity-hours";
+import {
+  buildQuotationWhatsAppMessage,
+  buildWhatsAppClickToChatUrl,
+  resolveWhatsAppPhone,
+} from "@/modules/leads/quotations/whatsapp-share";
+import { normalizePhone } from "@/modules/leads/duplicates";
 import { formatDate } from "@/lib/format";
 import { toast } from "@/components/toast";
+
+/** WhatsApp recipient: digits only, max 10, must start with 6–9 (no +91). */
+function sanitizeIndianMobileInput(raw: string) {
+  const digits = raw.replace(/\D/g, "").slice(0, 10);
+  if (!digits) return "";
+  if (!/^[6-9]/.test(digits)) return "";
+  return digits;
+}
 
 type QuotationSummary = {
   id: string;
@@ -68,6 +83,9 @@ const actionLinkClass =
 const actionPrimaryLinkClass =
   "btn-primary inline-flex h-11 shrink-0 items-center justify-center rounded-[10px] px-4 text-sm font-semibold text-white hover:opacity-90";
 
+const whatsappButtonClass =
+  "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-[#25D366] px-4 text-sm font-semibold text-white transition hover:bg-[#1ebe57] disabled:cursor-not-allowed disabled:opacity-60";
+
 function validityLabel(validUntil: string, status: string) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
   const ms = new Date(validUntil).getTime() - Date.now();
@@ -87,6 +105,9 @@ export function LeadQuotationsPanel({
   canManage,
   skipPricingApproval = false,
   leadEmail = "",
+  leadPhone = "",
+  customerName = "",
+  companyName = "",
 }: {
   leadId: string;
   canManage: boolean;
@@ -94,6 +115,10 @@ export function LeadQuotationsPanel({
   skipPricingApproval?: boolean;
   /** Email captured on lead create — used as default quotation recipient. */
   leadEmail?: string | null;
+  /** Mobile on the lead — default WhatsApp recipient. */
+  leadPhone?: string | null;
+  customerName?: string | null;
+  companyName?: string | null;
   /** @deprecated Approvers are resolved per quotation via viewerCanApprovePricing. */
   canApprove?: boolean;
 }) {
@@ -103,6 +128,11 @@ export function LeadQuotationsPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("EMAIL");
   const [sendToEmail, setSendToEmail] = useState((leadEmail ?? "").trim());
+  const [sendToPhone, setSendToPhone] = useState(() => {
+    const normalized = normalizePhone(leadPhone ?? "");
+    return /^[6-9]\d{0,9}$/.test(normalized) ? normalized.slice(0, 10) : "";
+  });
+  const [whatsappSharing, setWhatsappSharing] = useState(false);
   const [quoteValidityHours, setQuoteValidityHours] = useState(
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
   );
@@ -142,6 +172,11 @@ export function LeadQuotationsPanel({
     setSendToEmail((leadEmail ?? "").trim());
   }, [leadEmail]);
 
+  useEffect(() => {
+    const normalized = normalizePhone(leadPhone ?? "");
+    setSendToPhone(/^[6-9]\d{0,9}$/.test(normalized) ? normalized.slice(0, 10) : "");
+  }, [leadPhone]);
+
   // One active quotation per lead — if legacy duplicates exist, keep the newest / draft.
   const activeRows = useMemo(() => {
     if (rows.length <= 1) return rows;
@@ -179,6 +214,10 @@ export function LeadQuotationsPanel({
     skipPricingApproval ||
     selected?.viewerSkipsPricingApproval ||
     rows.some((row) => row.viewerSkipsPricingApproval);
+  const selectedValidityPast =
+    selected != null &&
+    selected.status === "DRAFT" &&
+    new Date(selected.validUntil).getTime() <= Date.now();
 
   async function createDraft() {
     const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
@@ -196,6 +235,35 @@ export function LeadQuotationsPanel({
     if (data) void load();
   }
 
+  async function extendDraftValidity(quotationId: string) {
+    const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
+    const validUntil = validUntilIsoFromHours(hours);
+    if (!validUntil) {
+      toast.error("Enter a valid duration in hours (default 1).");
+      return;
+    }
+    try {
+      const response = await fetch(`/api/v1/quotations/${quotationId}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({ validUntil }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        toast.error(json?.error?.message ?? "Could not update quotation validity.");
+        return;
+      }
+      toast.success(`Validity set for ${hours} hour(s). You can send again.`);
+      void load();
+      router.refresh();
+    } catch {
+      toast.error("Could not update quotation validity. Check your connection.");
+    }
+  }
+
   const pendingRateItems =
     createPost.errorCode === QUOTATION_RATES_PENDING_CODE
       ? pendingItemsFromDetails(createPost.errorDetails)
@@ -207,6 +275,10 @@ export function LeadQuotationsPanel({
   ) {
     if (action === "send" && sentVia === "EMAIL" && !sendToEmail.trim()) {
       toast.error("Enter a customer email to send this quotation.");
+      return;
+    }
+    if (action === "send" && sentVia === "WHATSAPP") {
+      await shareViaWhatsApp(id);
       return;
     }
     const body =
@@ -232,6 +304,79 @@ export function LeadQuotationsPanel({
     if (data) {
       void load();
       router.refresh();
+    }
+  }
+
+  function downloadQuotationPdf(quotationId: string) {
+    // Same-tab anchor download keeps WhatsApp's popup gesture intact and saves the
+    // current (edited) quotation PDF to the user's Downloads for manual attach.
+    const anchor = document.createElement("a");
+    anchor.href = quotationDocumentUrl(quotationId, true);
+    anchor.download = "";
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+
+  async function shareViaWhatsApp(quotationId: string) {
+    const quote = activeRows.find((row) => row.id === quotationId);
+    if (!quote) return;
+
+    const phone = resolveWhatsAppPhone(sendToPhone);
+    if (!phone.ok) {
+      toast.error(phone.error);
+      return;
+    }
+
+    if (!quote.approvedAt && !skipsPricingApproval) {
+      toast.error("Approve pricing before sharing this quotation.");
+      return;
+    }
+
+    const message = buildQuotationWhatsAppMessage({
+      customerName: (customerName ?? "").trim() || "there",
+      companyName,
+      quotationNumber: `${quote.quotationNumber} v${quote.version}`,
+      quotationDate: quote.createdAt,
+      totalAmount: quote.total,
+      validUntil: quote.validUntil,
+      // Auth-only document URL is not shareable in WhatsApp — never invent a public PDF link.
+      pdfUrl: null,
+    });
+    const waUrl = buildWhatsAppClickToChatUrl(phone.e164Digits, message);
+
+    // Open WhatsApp Web synchronously on the user click so the browser does not block it.
+    const waWindow = window.open(waUrl, "_blank");
+    if (!waWindow) {
+      // Popup blocked — still download PDF, then navigate this tab to WhatsApp.
+      downloadQuotationPdf(quotationId);
+      toast.info("Quotation PDF download started. Attach it in WhatsApp after the page opens.");
+      window.location.assign(waUrl);
+      return;
+    }
+
+    // Download the edited quotation PDF right away for manual attach in chat.
+    downloadQuotationPdf(quotationId);
+    toast.info(
+      "Quotation PDF download started. In WhatsApp: attach → Documents → pick this PDF → Send.",
+    );
+
+    setWhatsappSharing(true);
+    try {
+      const data = await actionPost.post<{ id?: string }>(
+        `/api/v1/quotations/${quotationId}/send`,
+        { sentVia: "WHATSAPP" },
+        {
+          successMessage: `WhatsApp opened for ${phone.display}. Attach the downloaded PDF in chat, then press Send.`,
+        },
+      );
+      if (data) {
+        void load();
+        router.refresh();
+      }
+    } finally {
+      setWhatsappSharing(false);
     }
   }
 
@@ -435,53 +580,151 @@ export function LeadQuotationsPanel({
                         Edit & re-send
                       </Button>
                     ) : null}
-                    {canManage && selected.status === "DRAFT" ? (
-                      <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
-                        <div className="min-w-[120px]">
-                          <Field label="Send via">
-                            <select
-                              className={controlClass}
-                              value={sentVia}
-                              aria-label="Send via"
-                              onChange={(e) =>
-                                setSentVia(e.target.value as typeof sentVia)
-                              }
-                            >
-                              <option value="EMAIL">Email</option>
-                              <option value="WHATSAPP">WhatsApp</option>
-                              <option value="MANUAL">Manual</option>
-                            </select>
-                          </Field>
-                        </div>
-                        {sentVia === "EMAIL" ? (
-                          <div className="min-w-[220px] flex-1 sm:max-w-[280px]">
-                            <Field
-                              label="Customer email"
-                              required
-                              detail={
-                                (leadEmail ?? "").trim()
-                                  ? "From lead"
-                                  : "Not on lead — enter to send"
-                              }
-                            >
+                    {canManage && selected.status === "DRAFT" && selectedValidityPast ? (
+                      <div className="flex w-full flex-col gap-2 rounded-[10px] border border-warning/40 bg-warning/5 px-3 py-2 sm:min-w-[280px]">
+                        <p className="text-[11px] font-medium text-warning">
+                          Validity is past — set a new duration (default 1 hour), then send.
+                        </p>
+                        <div className="flex flex-wrap items-end gap-2">
+                          <div className="min-w-[140px] sm:max-w-[160px]">
+                            <Field label="Set quote validity (hours)">
                               <input
-                                type="email"
+                                type="number"
+                                min={0.1}
+                                step="any"
                                 className={controlClass}
-                                value={sendToEmail}
-                                placeholder="customer@email.com"
-                                onChange={(e) => setSendToEmail(e.target.value)}
+                                value={quoteValidityHours}
+                                onChange={(e) => setQuoteValidityHours(e.target.value)}
+                                placeholder="1"
                               />
                             </Field>
                           </div>
+                          <Button
+                            type="button"
+                            tone="ghost"
+                            onClick={() => void extendDraftValidity(selected.id)}
+                          >
+                            Update validity
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                    {canManage && selected.status === "DRAFT" ? (
+                      <div className="flex w-full flex-col gap-2 sm:w-auto">
+                        <div className="flex w-full flex-wrap items-end gap-2">
+                          <div className="min-w-[120px]">
+                            <Field label="Send via">
+                              <select
+                                className={controlClass}
+                                value={sentVia}
+                                aria-label="Send via"
+                                onChange={(e) =>
+                                  setSentVia(e.target.value as typeof sentVia)
+                                }
+                              >
+                                <option value="EMAIL">Email</option>
+                                <option value="WHATSAPP">WhatsApp</option>
+                                <option value="MANUAL">Manual</option>
+                              </select>
+                            </Field>
+                          </div>
+                          {sentVia === "EMAIL" ? (
+                            <div className="min-w-[220px] flex-1 sm:max-w-[280px]">
+                              <Field
+                                label="Customer email"
+                                required
+                                detail={
+                                  (leadEmail ?? "").trim()
+                                    ? "From lead"
+                                    : "Not on lead — enter to send"
+                                }
+                              >
+                                <input
+                                  type="email"
+                                  className={controlClass}
+                                  value={sendToEmail}
+                                  placeholder="customer@email.com"
+                                  onChange={(e) => setSendToEmail(e.target.value)}
+                                />
+                              </Field>
+                            </div>
+                          ) : null}
+                          {sentVia === "WHATSAPP" ? (
+                            <div className="min-w-[200px] flex-1 sm:max-w-[240px]">
+                              <Field
+                                label="WhatsApp number"
+                                required
+                                detail="10 digits, starts with 6–9 (no +91)"
+                              >
+                                <input
+                                  type="tel"
+                                  inputMode="numeric"
+                                  maxLength={10}
+                                  pattern="[6-9][0-9]{9}"
+                                  className={controlClass}
+                                  value={sendToPhone}
+                                  placeholder="9410480440"
+                                  onChange={(e) =>
+                                    setSendToPhone(sanitizeIndianMobileInput(e.target.value))
+                                  }
+                                />
+                              </Field>
+                            </div>
+                          ) : null}
+                          {sentVia === "EMAIL" ? (
+                            <Button
+                              type="button"
+                              pending={actionPost.pending}
+                              disabled={
+                                selectedValidityPast ||
+                                (!selected.approvedAt && !skipsPricingApproval)
+                              }
+                              onClick={() => void runAction("send", selected.id)}
+                            >
+                              Send email
+                            </Button>
+                          ) : sentVia === "WHATSAPP" ? (
+                            <button
+                              type="button"
+                              className={whatsappButtonClass}
+                              disabled={
+                                selectedValidityPast ||
+                                actionPost.pending ||
+                                whatsappSharing ||
+                                (!selected.approvedAt && !skipsPricingApproval)
+                              }
+                              title={
+                                selectedValidityPast
+                                  ? "Update validity before sharing"
+                                  : undefined
+                              }
+                              onClick={() => void runAction("send", selected.id)}
+                            >
+                              <MessageCircle className="size-4" strokeWidth={2.2} aria-hidden />
+                              {actionPost.pending || whatsappSharing
+                                ? "Opening…"
+                                : "Share on WhatsApp"}
+                            </button>
+                          ) : (
+                            <Button
+                              type="button"
+                              pending={actionPost.pending}
+                              disabled={
+                                selectedValidityPast ||
+                                (!selected.approvedAt && !skipsPricingApproval)
+                              }
+                              onClick={() => void runAction("send", selected.id)}
+                            >
+                              Mark sent
+                            </Button>
+                          )}
+                        </div>
+                        {sentVia === "WHATSAPP" ? (
+                          <p className="max-w-xl text-[11px] leading-snug text-[var(--detail-muted)]">
+                            Opens WhatsApp Web and downloads this quotation as PDF at the same time.
+                            In chat: attach → Documents → select the downloaded PDF → Send.
+                          </p>
                         ) : null}
-                        <Button
-                          type="button"
-                          pending={actionPost.pending}
-                          disabled={!selected.approvedAt && !skipsPricingApproval}
-                          onClick={() => void runAction("send", selected.id)}
-                        >
-                          {sentVia === "EMAIL" ? "Send email" : "Mark sent"}
-                        </Button>
                       </div>
                     ) : null}
                   </div>

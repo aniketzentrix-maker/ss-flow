@@ -510,6 +510,79 @@ type LeadCatalogProduct = {
   }[];
 };
 
+function isPositiveQuantity(raw: string | undefined) {
+  const trimmed = (raw ?? "").trim();
+  return /^\d+(\.\d{1,3})?$/.test(trimmed) && Number(trimmed) > 0;
+}
+
+/** Whether one product line has everything needed to create / append. */
+function isLeadItemLineReady(
+  line: LeadItemValues,
+  products: LeadCatalogProduct[],
+  options?: { requirePrice?: boolean },
+) {
+  if (!line.parentProductId?.trim()) return false;
+  if (!isPositiveQuantity(line.quantity)) return false;
+  if (!line.uom?.trim()) return false;
+
+  const product = products.find((row) => row.id === line.parentProductId);
+  if (!product || isProductComingSoon(product)) return false;
+
+  const specs = line.specifications ?? EMPTY_SPECIFICATIONS;
+  const config = resolveProductFieldConfig(product);
+  if (config) {
+    if (missingRequiredSpecFields(config, specs).length > 0) return false;
+    if (invalidNumericSpecFields(config, specs).length > 0) return false;
+  } else if (product.variants.length > 0 && !line.productVariantId?.trim()) {
+    return false;
+  }
+
+  if (
+    requiresDimensionsForPieceWeight(config?.id ?? null) &&
+    normalizeUom(line.uom) === "PCS"
+  ) {
+    const weight = calculateLeadItemWeightKg({
+      configId: config?.id ?? null,
+      uom: line.uom,
+      quantity: line.quantity.trim(),
+      specs,
+    });
+    if (weight.status !== "calculated") return false;
+  }
+
+  if (options?.requirePrice) {
+    const price = line.unitPrice?.trim() ?? "";
+    if (!price || !(Number(price) > 0)) return false;
+  }
+
+  return true;
+}
+
+type LeadCreateReadyOptions = {
+  requirePrice?: boolean;
+  /** Append-only flow skips customer header fields. */
+  appendMode?: boolean;
+};
+
+function isLeadCreateFormReady(
+  values: FormValues,
+  products: LeadCatalogProduct[],
+  options?: LeadCreateReadyOptions,
+) {
+  if (!options?.appendMode) {
+    if ((values.contactPerson?.trim() ?? "").length < 2) return false;
+    if (!values.customerType) return false;
+    if (!values.source) return false;
+    if (values.result === "FAILURE" && !(values.resultReason?.trim())) return false;
+  }
+
+  const productLines = values.items.filter((line) => line.parentProductId?.trim());
+  if (!productLines.length) return false;
+  return productLines.every((line) =>
+    isLeadItemLineReady(line, products, { requirePrice: options?.requirePrice }),
+  );
+}
+
 type RateEditorState = {
   mode: "create" | "set_price";
   fingerprint: string;
@@ -530,6 +603,7 @@ function LeadItemFields({
   products,
   canManageProducts,
   onCatalogVariantApplied,
+  unitPriceRequired = false,
 }: {
   index: number;
   register: UseFormRegister<FormValues>;
@@ -544,6 +618,8 @@ function LeadItemFields({
     variant: LeadCatalogProduct["variants"][number],
     masters?: { grade?: { id: string; name: string }; finish?: { id: string; name: string } },
   ) => void;
+  /** When Result = Success, unit price is mandatory for quotation / sales order. */
+  unitPriceRequired?: boolean;
 }) {
   const categoryId = useWatch({ control, name: `items.${index}.categoryId` });
   const parentProductId = useWatch({
@@ -943,7 +1019,7 @@ function LeadItemFields({
         ) : null}
       </div>
       <div className="grid gap-4 md:grid-cols-4">
-        <LeadField label="Material / product">
+        <LeadField label="Material / product" required>
           <select
             className={fieldClass}
             {...register(`items.${index}.parentProductId`, {
@@ -1343,13 +1419,13 @@ function LeadItemFields({
           </p>
         ) : null}
 
-        <LeadField label="Quantity">
+        <LeadField label="Quantity" required>
           <input
             className={fieldClass}
             {...register(`items.${index}.quantity`)}
           />
         </LeadField>
-        <LeadField label="Unit">
+        <LeadField label="Unit" required>
           <select
             className={`${fieldClass} ${!parentProductId || !allowedUoms.length ? "bg-muted/50 cursor-not-allowed opacity-75" : ""}`}
             disabled={!parentProductId || !allowedUoms.length || uomsLoading}
@@ -1573,6 +1649,7 @@ function LeadItemFields({
             <>
               <LeadField
                 label="Unit price"
+                required={unitPriceRequired}
                 detail="excl. GST"
                 className={rateEditor ? "md:col-span-4" : "md:col-span-2"}
               >
@@ -2004,6 +2081,15 @@ export function LeadCreateForm({
   const selectedCustomerId = useWatch({ control: form.control, name: "customerId" });
   const contactPersonValue = useWatch({ control: form.control, name: "contactPerson" });
   const selectedCustomer = customers.find((row) => row.id === selectedCustomerId) ?? null;
+  const watchedFormValues = useWatch({ control: form.control }) as FormValues;
+  const canSubmitLead = useMemo(() => {
+    const values = watchedFormValues ?? form.getValues();
+    return isLeadCreateFormReady(values, products, {
+      appendMode: isAppendMode,
+      requirePrice: !isAppendMode && result === "SUCCESS",
+    });
+  }, [watchedFormValues, products, isAppendMode, result, form]);
+  const submitDisabled = submitting || pending || !canSubmitLead;
 
   const buildDraftPayload = useCallback(
     (
@@ -2677,7 +2763,7 @@ export function LeadCreateForm({
               />
             </LeadField>
           ) : null}
-          <LeadField label="Source">
+          <LeadField label="Source" required>
             <select className={fieldClass} {...form.register("source")}>
               {LEAD_SOURCES.filter((source) => source !== "WEBSITE").map(
                 (source) => (
@@ -2760,6 +2846,7 @@ export function LeadCreateForm({
               products={products}
               canManageProducts={canManageProducts}
               onCatalogVariantApplied={handleCatalogVariantApplied}
+              unitPriceRequired={!isAppendMode && result === "SUCCESS"}
             />
           ))}
         </div>
@@ -2859,7 +2946,8 @@ export function LeadCreateForm({
           {isAppendMode ? (
             <button
               type="submit"
-              disabled={submitting || pending}
+              disabled={submitDisabled}
+              title={!canSubmitLead ? "Fill all required fields to continue" : undefined}
               className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting || pending ? "Saving…" : "Add products to lead"}
@@ -2868,7 +2956,8 @@ export function LeadCreateForm({
             <>
               <button
                 type="button"
-                disabled={submitting || pending}
+                disabled={submitDisabled}
+                title={!canSubmitLead ? "Fill all required fields (including unit price) to continue" : undefined}
                 className="inline-flex h-11 items-center justify-center rounded-[10px] border border-info bg-white px-5 text-sm font-semibold text-info transition hover:bg-info/5 disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={() =>
                   void form.handleSubmit((values) => submitLead(values, "quotation"))()
@@ -2878,7 +2967,8 @@ export function LeadCreateForm({
               </button>
               <button
                 type="button"
-                disabled={submitting || pending}
+                disabled={submitDisabled}
+                title={!canSubmitLead ? "Fill all required fields (including unit price) to continue" : undefined}
                 className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 onClick={() =>
                   void form.handleSubmit((values) => submitLead(values, "sales_order"))()
@@ -2890,7 +2980,8 @@ export function LeadCreateForm({
           ) : (
             <button
               type="submit"
-              disabled={submitting || pending}
+              disabled={submitDisabled}
+              title={!canSubmitLead ? "Fill all required fields to create the lead" : undefined}
               className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting || pending ? "Saving…" : "Create lead"}

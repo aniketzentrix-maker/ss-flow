@@ -226,6 +226,7 @@ async function main() {
     create: { id: uuidv7(), plantId: plant.id, code: "DIE-01", name: "1250 slit die", dieType: "slit", isDemo: true },
   });
 
+  const plantAdminPhone = "9410480440";
   const people: ReadonlyArray<readonly [string, string, "admin" | "sales" | "purchase" | "supervisor" | "operator" | "qc", string, string]> = [
     [adminEmail, "Plant Admin", "admin", "EMP-ADMIN", "all"],
     ["sales@ssflow.local", "Sales Desk", "sales", "EMP-SAL", "all"],
@@ -237,17 +238,42 @@ async function main() {
   for (const [email, name, roleCode, employeeCode, skill] of people) {
     const passwordHash = await hashPassword(roleCode === "admin" ? adminPassword : demoPassword);
     const role = await prisma.role.findUniqueOrThrow({ where: { code: roleCode } });
+    const adminPhone = roleCode === "admin" ? plantAdminPhone : null;
     const user = await prisma.user.upsert({
       where: { email },
-      update: { name, ...(roleCode === "admin" ? { passwordHash } : {}) },
-      create: { id: uuidv7(), email, name, passwordHash, isDemo: true },
+      update: {
+        name,
+        ...(roleCode === "admin" ? { passwordHash, phone: plantAdminPhone } : {}),
+      },
+      create: {
+        id: uuidv7(),
+        email,
+        name,
+        phone: adminPhone,
+        passwordHash,
+        isDemo: true,
+      },
     });
     await prisma.userRole.upsert({ where: { userId_roleId: { userId: user.id, roleId: role.id } }, update: {}, create: { userId: user.id, roleId: role.id } });
     await prisma.userPlantAccess.upsert({ where: { userId_plantId: { userId: user.id, plantId: plant.id } }, update: {}, create: { userId: user.id, plantId: plant.id } });
     await prisma.employee.upsert({
       where: { plantId_code: { plantId: plant.id, code: employeeCode } },
-      update: { userId: user.id },
-      create: { id: uuidv7(), plantId: plant.id, userId: user.id, code: employeeCode, name, skill, shiftId: shift.id, departmentId: department.id, isDemo: true },
+      update: {
+        userId: user.id,
+        ...(roleCode === "admin" ? { phone: plantAdminPhone } : {}),
+      },
+      create: {
+        id: uuidv7(),
+        plantId: plant.id,
+        userId: user.id,
+        code: employeeCode,
+        name,
+        phone: adminPhone,
+        skill,
+        shiftId: shift.id,
+        departmentId: department.id,
+        isDemo: true,
+      },
     });
   }
   const demoCustomer = await prisma.customer.findFirst({ where: { plantId: plant.id, code: "CUS-DEMO" } });

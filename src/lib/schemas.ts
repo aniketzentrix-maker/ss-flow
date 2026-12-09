@@ -1038,7 +1038,8 @@ export const quotationUpdateSchema = z.object({
     .regex(/^\d+(\.\d{1,2})?$/, "Enter a valid amount.")
     .optional()
     .or(z.literal("")),
-  items: z.array(quotationLineWriteSchema).min(1),
+  /** Omit when only extending validity / header fields. */
+  items: z.array(quotationLineWriteSchema).min(1).optional(),
 });
 
 export const quotationSendSchema = z.object({

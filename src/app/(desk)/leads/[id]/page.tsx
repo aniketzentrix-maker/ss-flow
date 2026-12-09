@@ -665,6 +665,9 @@ export default async function LeadDetailPage({
             canApprove={canApproveQuotations}
             skipPricingApproval={isAdminSession(session)}
             leadEmail={lead.email}
+            leadPhone={lead.phone}
+            customerName={contactName}
+            companyName={companyName}
           />
         </CreateDialog>
         {showLeadPipelineActions ? (

@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
   reactCompiler: true,
-  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "nodemailer"],
+  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "nodemailer", "puppeteer-core"],
   turbopack: {
     rules: {
       "*.css": {

@@ -39,7 +39,7 @@ const MIN_LINE_ROWS = 5;
 
 export function quotationDocumentFilename(quotationNumber: string, version: number) {
   const safe = quotationNumber.replace(/[^\w-]+/g, "-");
-  return `${safe}-v${version}.html`;
+  return `${safe}-v${version}.pdf`;
 }
 
 function formatDate(value: Date | string) {
@@ -619,7 +619,7 @@ export function renderQuotationHtml(quote: Quote, options?: QuotationRenderOptio
         ? `<p class="footnote">Sent to customer on ${formatDateTime(options.sentAt)}${
             options.sentVia ? ` via ${escapeHtml(options.sentVia.replaceAll("_", " "))}` : ""
           }. This copy is stored on the lead for your records.</p>`
-        : `<p class="footnote">Computer-generated SS METALS quotation. Use Print → Save as PDF to download.</p>`
+        : `<p class="footnote">Computer-generated SS METALS quotation.</p>`
     }
   </div>
 </body>

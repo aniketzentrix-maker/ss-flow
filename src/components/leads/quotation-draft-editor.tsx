@@ -14,6 +14,11 @@ import { quotationLinePresentation } from "@/modules/leads/quotations/line-descr
 import { formatRateLabel, formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
 import { calculateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
+import {
+  DEFAULT_QUOTE_VALIDITY_HOURS,
+  validUntilIsoFromHours,
+} from "@/modules/leads/quotations/validity-hours";
+import { AlertCallout } from "@/components/alert-callout";
 
 type FreightOption = "EXTRA" | "NO_FREIGHT";
 
@@ -174,6 +179,9 @@ export function QuotationDraftEditor({
   const [success, setSuccess] = useState<string | null>(null);
 
   const [validUntil, setValidUntil] = useState("");
+  const [validityWasPast, setValidityWasPast] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [validityHours, setValidityHours] = useState(String(DEFAULT_QUOTE_VALIDITY_HOURS));
   const [deliveryTimeDays, setDeliveryTimeDays] = useState("");
   const [freightOption, setFreightOption] = useState<FreightOption>("NO_FREIGHT");
   const [gstPercent, setGstPercent] = useState("18");
@@ -196,7 +204,16 @@ export function QuotationDraftEditor({
         setError("Only draft quotations can be edited here.");
         return;
       }
-      setValidUntil(toDatetimeLocalValue(data.validUntil));
+      const past = new Date(data.validUntil).getTime() <= Date.now();
+      setValidityWasPast(past);
+      if (past) {
+        const refreshed = validUntilIsoFromHours(DEFAULT_QUOTE_VALIDITY_HOURS);
+        setValidUntil(refreshed ? toDatetimeLocalValue(refreshed) : toDatetimeLocalValue(data.validUntil));
+        setValidityHours(String(DEFAULT_QUOTE_VALIDITY_HOURS));
+        setTermsOpen(true);
+      } else {
+        setValidUntil(toDatetimeLocalValue(data.validUntil));
+      }
       setDeliveryTimeDays(data.deliveryTimeDays != null ? String(data.deliveryTimeDays) : "");
       setFreightOption(freightOptionFromTerms(data.deliveryTerms));
       const nextLines = linesFromDetail(data.items);
@@ -527,9 +544,50 @@ export function QuotationDraftEditor({
         })}
       </div>
 
-      <details className="rounded-xl border border-border/80 bg-muted/10 px-4 py-3">
+      {validityWasPast ? (
+        <AlertCallout size="sm">
+          <p>
+            Validity was past — refreshed to <strong>{DEFAULT_QUOTE_VALIDITY_HOURS} hour</strong> from
+            now. Adjust below if needed, then <strong>Save prices</strong> before sending.
+          </p>
+        </AlertCallout>
+      ) : null}
+
+      <details
+        className="rounded-xl border border-border/80 bg-muted/10 px-4 py-3"
+        open={termsOpen}
+        onToggle={(event) => setTermsOpen(event.currentTarget.open)}
+      >
         <summary className="cursor-pointer text-sm font-medium">Terms & validity</summary>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {canEdit ? (
+            <Field label="Extend by (hours)" detail={`Default ${DEFAULT_QUOTE_VALIDITY_HOURS}`}>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={0.1}
+                  step="any"
+                  className={controlClass}
+                  value={validityHours}
+                  onChange={(e) => setValidityHours(e.target.value)}
+                  placeholder="1"
+                />
+                <Button
+                  type="button"
+                  tone="ghost"
+                  onClick={() => {
+                    const hours = Number(String(validityHours).trim());
+                    const next = validUntilIsoFromHours(
+                      Number.isFinite(hours) && hours > 0 ? hours : DEFAULT_QUOTE_VALIDITY_HOURS,
+                    );
+                    if (next) setValidUntil(toDatetimeLocalValue(next));
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+            </Field>
+          ) : null}
           <Field label="Valid until">
             <input
               type="datetime-local"
