@@ -2388,7 +2388,6 @@ async function syncEmployeeAllPlantAccess(tx: CommandTx, userId: string) {
  */
 async function assertValidReportingAssignment(
   tx: CommandTx,
-  plantId: string,
   managerId: string,
   reportId: string,
 ) {
@@ -2396,7 +2395,7 @@ async function assertValidReportingAssignment(
     throw new AppError(400, "VALIDATION", "An employee cannot report to themselves.");
   }
   const report = await tx.employee.findFirst({
-    where: { id: reportId, plantId, deletedAt: null },
+    where: { id: reportId, deletedAt: null },
     select: { id: true, name: true },
   });
   if (!report) {
@@ -2426,17 +2425,15 @@ async function assertValidReportingAssignment(
 
 async function syncDirectReports(
   tx: CommandTx,
-  plantId: string,
   managerId: string,
   reportIds: string[],
 ) {
   const uniqueIds = [...new Set(reportIds)];
   for (const reportId of uniqueIds) {
-    await assertValidReportingAssignment(tx, plantId, managerId, reportId);
+    await assertValidReportingAssignment(tx, managerId, reportId);
   }
   await tx.employee.updateMany({
     where: {
-      plantId,
       supervisorId: managerId,
       id: { notIn: uniqueIds.length ? uniqueIds : ["00000000-0000-0000-0000-000000000000"] },
       deletedAt: null,
@@ -2445,10 +2442,31 @@ async function syncDirectReports(
   });
   if (uniqueIds.length) {
     await tx.employee.updateMany({
-      where: { plantId, id: { in: uniqueIds }, deletedAt: null },
+      where: { id: { in: uniqueIds }, deletedAt: null },
       data: { supervisorId: managerId },
     });
   }
+}
+
+async function setEmployeeSupervisor(
+  tx: CommandTx,
+  employeeId: string,
+  supervisorId: string | null,
+) {
+  if (supervisorId) {
+    await assertValidReportingAssignment(tx, supervisorId, employeeId);
+    const manager = await tx.employee.findFirst({
+      where: { id: supervisorId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!manager) {
+      throw new AppError(400, "VALIDATION", "Selected reporting senior was not found.");
+    }
+  }
+  await tx.employee.update({
+    where: { id: employeeId },
+    data: { supervisorId },
+  });
 }
 
 function slugDesignationCode(input: string) {
@@ -2521,6 +2539,7 @@ export async function updateEmployee(
     roleIds?: string[];
     permissionCodes?: string[];
     plantIds?: string[];
+    supervisorId?: string | null;
     reportIds?: string[];
   },
   key: string | null,
@@ -2622,8 +2641,12 @@ export async function updateEmployee(
           active: true,
         },
       });
+      if (Object.prototype.hasOwnProperty.call(input, "supervisorId")) {
+        const nextSupervisor = input.supervisorId?.trim() || null;
+        await setEmployeeSupervisor(tx, employee.id, nextSupervisor);
+      }
       if (input.reportIds) {
-        await syncDirectReports(tx, plantId, employee.id, input.reportIds);
+        await syncDirectReports(tx, employee.id, input.reportIds);
       }
       await audit(tx, {
         userId: session.userId,
@@ -2633,6 +2656,9 @@ export async function updateEmployee(
         reason: roleSummary,
         payload: {
           designationId: designationFields.designationId,
+          supervisorId: Object.prototype.hasOwnProperty.call(input, "supervisorId")
+            ? input.supervisorId?.trim() || null
+            : undefined,
           reportCount: input.reportIds?.length ?? undefined,
         },
       });

@@ -13,8 +13,8 @@ export type EscalationTarget = {
 
 /**
  * Resolve the senior/reporting manager for a draft owner employee.
- * Walks supervisorId once (direct manager). If missing/inactive/no login user,
- * falls back to first plant lead.manage user (excluding the owner).
+ * Walks supervisorId once (direct manager). Optionally falls back to a plant
+ * lead.manage user when no supervisor login exists.
  */
 export async function resolveDraftEscalationTarget(
   tx: Tx,
@@ -22,11 +22,15 @@ export async function resolveDraftEscalationTarget(
     plantId: string;
     ownerEmployeeId: string | null;
     ownerUserId: string;
+    /** Quotation price approval must not silently pick another manager (e.g. Harish). */
+    allowPlantFallback?: boolean;
   },
 ): Promise<EscalationTarget | null> {
+  const allowPlantFallback = input.allowPlantFallback !== false;
+
   if (input.ownerEmployeeId) {
     const owner = await tx.employee.findFirst({
-      where: { id: input.ownerEmployeeId, plantId: input.plantId },
+      where: { id: input.ownerEmployeeId, deletedAt: null },
       select: {
         id: true,
         supervisorId: true,
@@ -56,9 +60,23 @@ export async function resolveDraftEscalationTarget(
           source: "supervisor",
         };
       }
-      // Supervisor row exists but has no usable login — fall through to plant managers.
+      // Supervisor assigned but has no usable login — do not invent another approver
+      // for quotation pricing (allowPlantFallback=false).
+      if (!allowPlantFallback) {
+        return {
+          userId: null,
+          employeeId: senior.id,
+          name: senior.user?.name?.trim() || senior.name,
+          email: senior.user?.email?.trim() || senior.email?.trim() || null,
+          source: "supervisor",
+        };
+      }
+    } else if (owner?.supervisorId && !allowPlantFallback) {
+      return null;
     }
   }
+
+  if (!allowPlantFallback) return null;
 
   const managerIds = await usersWithPermission(tx, input.plantId, "lead.manage");
   const fallbackIds = managerIds.filter((id) => id !== input.ownerUserId);

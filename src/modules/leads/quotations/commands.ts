@@ -1012,10 +1012,13 @@ export async function requestQuotationPricingApproval(
 
       const target = await resolveQuotationPricingApprover(tx, quote);
       if (!target?.userId) {
+        const seniorHint = target?.name?.trim();
         throw new AppError(
           409,
           "NO_APPROVER",
-          "No senior/manager with login found to approve pricing. Ask admin to set your reporting manager.",
+          seniorHint
+            ? `${seniorHint} is set as your reporting senior but has no active login. Link their employee record to a user account, or set Reporting to someone with login.`
+            : "No reporting senior with login found. On your employee profile, set Reporting to your senior (e.g. Vishal), then try again.",
         );
       }
       if (target.userId === session.userId) {

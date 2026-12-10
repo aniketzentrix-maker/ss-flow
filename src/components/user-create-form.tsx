@@ -109,7 +109,12 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
           </div>
         </Field>
       )}
-      <UserAccountTypeFields control={form.control} register={form.register} options={options} />
+      <UserAccountTypeFields
+        control={form.control}
+        register={form.register}
+        setValue={form.setValue}
+        options={options}
+      />
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button type="submit" pending={pending}>

@@ -31,6 +31,8 @@ export async function resolveQuotationPricingApprover(
     plantId: quote.plantId,
     ownerEmployeeId: creatorEmployee?.id ?? null,
     ownerUserId: quote.createdById,
+    // Never notify a random plant manager (alphabetical) when reporting is set wrong.
+    allowPlantFallback: false,
   });
 }
 

@@ -722,6 +722,8 @@ export const updateEmployeeSchema = employeeBaseSchema
     roleCode: userRoleCodeSchema.optional(),
     roleIds: z.array(z.string().uuid()).optional(),
     permissionCodes: z.array(z.string()).optional(),
+    /** Who this employee reports to (Employee.id). Empty string clears. */
+    supervisorId: z.string().uuid().optional().or(z.literal("")),
     /** Employees selected to report under this employee (sets their supervisorId). */
     reportIds: z.array(z.string().uuid()).optional(),
     password: z.union([z.literal(""), z.string().min(8, "Password must be at least 8 characters")]).optional(),

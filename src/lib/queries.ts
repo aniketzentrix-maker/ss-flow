@@ -595,6 +595,7 @@ export async function listAllEmployeesForReporting() {
       name: true,
       code: true,
       active: true,
+      supervisorId: true,
       designation: true,
       designationRecord: { select: { name: true } },
     },

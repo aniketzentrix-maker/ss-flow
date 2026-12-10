@@ -105,6 +105,7 @@ export function UserEditForm({
       <UserAccountTypeFields
         control={form.control}
         register={form.register}
+        setValue={form.setValue}
         options={options}
         employeeCodeReadOnly={employeeCodeLocked}
         employeeCodeValue={defaultValues.employeeCode}

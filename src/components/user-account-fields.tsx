@@ -1,7 +1,15 @@
 "use client";
 
-import { useWatch, type Control, type FieldValues, type Path, type UseFormRegister } from "react-hook-form";
+import {
+  useWatch,
+  type Control,
+  type FieldValues,
+  type Path,
+  type UseFormRegister,
+  type UseFormSetValue,
+} from "react-hook-form";
 import { DesignationPicker, type DesignationOption } from "@/components/employee-rbac-fields";
+import { EmployeeSupervisorPicker } from "@/components/employee-supervisor-picker";
 import { Field, controlClass } from "@/components/ui";
 
 export type ManagerOption = {
@@ -37,18 +45,21 @@ type AccountFields = {
 export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   control,
   register,
+  setValue,
   options,
   employeeCodeReadOnly = false,
   employeeCodeValue,
 }: {
   control: Control<T>;
   register: UseFormRegister<T>;
+  setValue?: UseFormSetValue<T>;
   options: UserFormOptions;
   /** When editing an existing employee, Employee ID must stay fixed. */
   employeeCodeReadOnly?: boolean;
   employeeCodeValue?: string;
 }) {
   const roleCode = useWatch({ control, name: "roleCode" as Path<T> });
+  const supervisorId = (useWatch({ control, name: "supervisorId" as Path<T> }) as string | undefined) ?? "";
 
   if (roleCode === "supplier") {
     return (
@@ -110,26 +121,35 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
           </select>
         </Field>
         <DesignationPicker register={register} />
-        <Field label="Reporting to">
-          <select className={controlClass} {...register("supervisorId" as Path<T>)}>
-            <option value="">None</option>
-            {(options.managers ?? []).map((manager) => (
-              <option key={manager.id} value={manager.id}>
-                {manager.name}
-                {manager.designation ? ` · ${manager.designation}` : ""} ({manager.code})
-              </option>
-            ))}
-          </select>
-        </Field>
+        {setValue ? (
+          <EmployeeSupervisorPicker
+            candidates={options.managers ?? []}
+            value={supervisorId}
+            onChange={(id) =>
+              setValue("supervisorId" as Path<T>, id as never, {
+                shouldDirty: true,
+                shouldValidate: true,
+              })
+            }
+          />
+        ) : (
+          <Field label="Reporting to">
+            <select className={controlClass} {...register("supervisorId" as Path<T>)}>
+              <option value="">None</option>
+              {(options.managers ?? []).map((manager) => (
+                <option key={manager.id} value={manager.id}>
+                  {manager.name}
+                  {manager.designation ? ` · ${manager.designation}` : ""} ({manager.code})
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {(options.managers?.length ?? 0) === 0 ? (
           <p className="md:col-span-2 text-xs text-muted">
             No employees created yet. After the first employee exists, they will appear here for reporting.
           </p>
-        ) : (
-          <p className="md:col-span-2 text-xs text-muted">
-            Showing all {options.managers?.length} created employee(s).
-          </p>
-        )}
+        ) : null}
       </div>
     </div>
   );

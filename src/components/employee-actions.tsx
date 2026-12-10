@@ -12,6 +12,7 @@ import {
   EmployeeReportingHierarchy,
   type ReportCandidate,
 } from "@/components/employee-reporting-hierarchy";
+import { EmployeeSupervisorPicker } from "@/components/employee-supervisor-picker";
 import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass, emailInputProps, emailValidation } from "@/components/ui";
 import { usePost } from "@/components/use-post";
@@ -29,6 +30,7 @@ export type EmployeeEditValues = {
   departmentId: string;
   email: string;
   roleIds: string[];
+  supervisorId?: string;
   reportIds?: string[];
 };
 
@@ -89,6 +91,7 @@ export function EditEmployeeForm({
   const [visible, setVisible] = useState(false);
   const [roleIds, setRoleIds] = useState(employee.roleIds);
   const [reportIds, setReportIds] = useState(employee.reportIds ?? []);
+  const [supervisorId, setSupervisorId] = useState(employee.supervisorId ?? "");
   const form = useForm({
     defaultValues: { ...employee, password: "" },
   });
@@ -110,6 +113,7 @@ export function EditEmployeeForm({
             shiftId: values.shiftId || undefined,
             departmentId: values.departmentId || undefined,
             roleIds: hasLogin ? roleIds : undefined,
+            supervisorId,
             reportIds,
             password: values.password || undefined,
           },
@@ -195,6 +199,12 @@ export function EditEmployeeForm({
           This employee has no login account yet. Email and phone are still saved on the employee record.
         </p>
       )}
+      <EmployeeSupervisorPicker
+        candidates={reportCandidates}
+        value={supervisorId}
+        onChange={setSupervisorId}
+        excludeId={employee.id}
+      />
       <EmployeeReportingHierarchy
         managerName={form.watch("name") || employee.name}
         candidates={reportCandidates}

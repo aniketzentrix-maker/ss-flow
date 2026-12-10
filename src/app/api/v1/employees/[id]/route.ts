@@ -19,6 +19,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       password: body.password || undefined,
       roleIds: body.roleIds,
       permissionCodes: body.permissionCodes,
+      supervisorId: Object.prototype.hasOwnProperty.call(body, "supervisorId")
+        ? body.supervisorId || ""
+        : undefined,
       reportIds: body.reportIds,
     };
     // Preserve stored phone when the client omitted the field (partial updates).
