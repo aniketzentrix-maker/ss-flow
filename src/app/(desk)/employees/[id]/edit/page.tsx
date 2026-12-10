@@ -1,24 +1,20 @@
 import { EditEmployeeForm, type EmployeeEditValues } from "@/components/employee-actions";
 import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
+import { getEmployee, listAllEmployeesForReporting } from "@/lib/queries";
 import {
-  getEmployee,
-  listAllEmployeesForReporting,
-  listDepartments,
-  listShifts,
-} from "@/lib/queries";
-import { listAssignableRoles } from "@/modules/rbac/roles";
+  ensureEmployeeJobRoles,
+  isEmployeeJobRoleCode,
+} from "@/lib/rbac/employee-job-roles";
 import { notFound } from "next/navigation";
 
 export default async function EditEmployeePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePage("employee.manage");
   const { id } = await params;
-  const [employee, shifts, departments, roles, allEmployees] = await Promise.all([
+  const [employee, allEmployees, jobRoles] = await Promise.all([
     getEmployee(id, session.plantIds),
-    listShifts(session.plantIds),
-    listDepartments(session.plantIds),
-    listAssignableRoles(session),
     listAllEmployeesForReporting(),
+    ensureEmployeeJobRoles(),
   ]);
   if (!employee) notFound();
   const email = employee.user?.email || employee.email || "";
@@ -32,30 +28,37 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
       designation: row.designationRecord?.name ?? row.designation,
       supervisorId: row.supervisorId,
     }));
+
+  const linkedRoleCodes =
+    employee.user?.userRoles.map((link) => link.role.code) ?? [];
+  const matchedJobRole =
+    jobRoles.find((role) => linkedRoleCodes.includes(role.code)) ??
+    jobRoles.find(
+      (role) =>
+        role.name.toLowerCase() ===
+        (employee.designationRecord?.name ?? employee.designation ?? "").toLowerCase(),
+    ) ??
+    jobRoles.find((role) => isEmployeeJobRoleCode(role.code) && role.code === "manager");
+
   const values: EmployeeEditValues = {
     id: employee.id,
     name: employee.name,
     code: employee.code,
     phone,
-    newDesignation: employee.designationRecord?.name ?? employee.designation ?? "",
-    skill: employee.skill ?? "",
-    shiftId: employee.shiftId ?? "",
-    departmentId: employee.departmentId ?? "",
     email,
+    employmentStatus: employee.employmentStatus ?? "active",
+    jobRoleId: matchedJobRole?.id ?? jobRoles[0]?.id ?? "",
     roleIds: employee.user?.userRoles.map((link) => link.roleId) ?? [],
     supervisorId: employee.supervisorId ?? "",
     reportIds: allEmployees.filter((row) => row.supervisorId === employee.id).map((row) => row.id),
   };
-  const admin = session.roles.has("admin") || session.permissions.has("plant.manage");
+
   return (
     <DeskFormPage title="Edit employee" backHref={`/employees/${id}`} backLabel="Back to employee">
       <EditEmployeeForm
         employee={values}
-        shifts={shifts.map((row) => ({ id: row.id, name: row.name }))}
-        departments={departments.map((d) => ({ id: d.id, name: d.name }))}
-        roles={roles}
+        jobRoles={jobRoles}
         reportCandidates={reportCandidates}
-        canAssignAdmin={admin}
         redirectTo={`/employees/${id}`}
       />
     </DeskFormPage>

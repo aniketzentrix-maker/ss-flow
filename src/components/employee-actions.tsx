@@ -3,11 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { CreateDialog } from "@/components/create-dialog";
-import {
-  DesignationPicker,
-  PermissionChecklist,
-  RoleCheckboxList,
-} from "@/components/employee-rbac-fields";
+import { PermissionChecklist } from "@/components/employee-rbac-fields";
 import {
   EmployeeReportingHierarchy,
   type ReportCandidate,
@@ -17,18 +13,17 @@ import { FormFeedback } from "@/components/form-feedback";
 import { Button, Field, controlClass, emailInputProps, emailValidation } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { useConfirmModal } from "@/components/confirmation-modal";
+import { toast } from "@/components/toast";
 
 export type EmployeeEditValues = {
   id: string;
   name: string;
   code: string;
   phone: string;
-  designationId?: string;
-  newDesignation: string;
-  skill: string;
-  shiftId: string;
-  departmentId: string;
   email: string;
+  employmentStatus?: string;
+  /** Selected job-role id (Manager / Accountant / CRM / Laser Designer). */
+  jobRoleId?: string;
   roleIds: string[];
   supervisorId?: string;
   reportIds?: string[];
@@ -72,47 +67,46 @@ export function EmployeeAccessForm({
 
 export function EditEmployeeForm({
   employee,
-  shifts,
-  departments,
-  roles,
+  jobRoles,
   reportCandidates,
-  canAssignAdmin,
   redirectTo = "/employees",
 }: {
   employee: EmployeeEditValues;
-  shifts: { id: string; name: string }[];
-  departments: { id: string; name: string }[];
-  roles: { id: string; code: string; name: string }[];
+  jobRoles: { id: string; code: string; name: string }[];
   reportCandidates: ReportCandidate[];
-  canAssignAdmin?: boolean;
   redirectTo?: string;
 }) {
   const { post, error, success, pending } = usePost();
   const [visible, setVisible] = useState(false);
-  const [roleIds, setRoleIds] = useState(employee.roleIds);
   const [reportIds, setReportIds] = useState(employee.reportIds ?? []);
   const [supervisorId, setSupervisorId] = useState(employee.supervisorId ?? "");
   const form = useForm({
-    defaultValues: { ...employee, password: "" },
+    defaultValues: {
+      ...employee,
+      jobRoleId: employee.jobRoleId ?? jobRoles[0]?.id ?? "",
+      password: "",
+    },
   });
   const hasLogin = employee.roleIds.length > 0 || Boolean(employee.email);
   return (
     <form
       className="grid gap-3 md:grid-cols-2"
-      onSubmit={form.handleSubmit((values) =>
-        post(
+      onSubmit={form.handleSubmit((values) => {
+        const selected = jobRoles.find((role) => role.id === values.jobRoleId);
+        if (!selected) {
+          toast.error("Select a role for this employee.");
+          return;
+        }
+        void post(
           `/api/v1/employees/${employee.id}`,
           {
             name: values.name.trim(),
             code: employee.code,
-            // Always send phone explicitly so it persists (empty string clears).
             phone: values.phone?.trim() ?? "",
             email: values.email?.trim() || undefined,
-            designation: values.newDesignation?.trim() || undefined,
-            skill: values.skill || undefined,
-            shiftId: values.shiftId || undefined,
-            departmentId: values.departmentId || undefined,
-            roleIds: hasLogin ? roleIds : undefined,
+            designation: selected.name,
+            employmentStatus: values.employmentStatus || undefined,
+            roleIds: hasLogin ? [selected.id] : undefined,
             supervisorId,
             reportIds,
             password: values.password || undefined,
@@ -121,8 +115,8 @@ export function EditEmployeeForm({
             redirectTo,
             successMessage: "Employee updated successfully.",
           },
-        ),
-      )}
+        );
+      })}
     >
       <Field label="Name" required>
         <input className={controlClass} required {...form.register("name", { required: true })} />
@@ -149,34 +143,32 @@ export function EditEmployeeForm({
           {...form.register("phone")}
         />
       </Field>
-      <Field label="Department">
-        <select className={controlClass} {...form.register("departmentId")}>
-          <option value="">None</option>
-          {departments.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
+      <Field label="Role" required>
+        <select className={controlClass} required {...form.register("jobRoleId", { required: true })}>
+          {jobRoles.map((role) => (
+            <option key={role.id} value={role.id}>
+              {role.name}
             </option>
           ))}
         </select>
+        <p className="mt-1 text-xs text-muted">Permissions follow this role when the employee has login.</p>
       </Field>
-      <Field label="Shift">
-        <select className={controlClass} {...form.register("shiftId")}>
-          <option value="">None</option>
-          {shifts.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
+      <Field label="Employment status">
+        <select className={controlClass} {...form.register("employmentStatus")}>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+          <option value="on_leave">On leave</option>
         </select>
-      </Field>
-      <DesignationPicker register={form.register} />
-      <Field label="Machine skill">
-        <input className={controlClass} {...form.register("skill")} />
       </Field>
       {hasLogin ? (
         <>
           <Field label="Login email">
-            <input className={controlClass} {...emailInputProps} placeholder="Blank keeps the current login" {...form.register("email", emailValidation)} />
+            <input
+              className={controlClass}
+              {...emailInputProps}
+              placeholder="Blank keeps the current login"
+              {...form.register("email", emailValidation)}
+            />
           </Field>
           <Field label="New password">
             <div className="flex gap-2">
@@ -187,12 +179,15 @@ export function EditEmployeeForm({
                 placeholder="Blank keeps the current password"
                 {...form.register("password")}
               />
-              <button type="button" className="cursor-pointer btn-ghost shrink-0" onClick={() => setVisible((value) => !value)}>
+              <button
+                type="button"
+                className="cursor-pointer btn-ghost shrink-0"
+                onClick={() => setVisible((value) => !value)}
+              >
                 {visible ? "Hide" : "Show"}
               </button>
             </div>
           </Field>
-          <RoleCheckboxList roles={roles} value={roleIds} onChange={setRoleIds} canAssignAdmin={canAssignAdmin} />
         </>
       ) : (
         <p className="md:col-span-2 text-sm text-muted">

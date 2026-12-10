@@ -23,6 +23,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         ? body.supervisorId || ""
         : undefined,
       reportIds: body.reportIds,
+      employmentType: Object.prototype.hasOwnProperty.call(body, "employmentType")
+        ? body.employmentType || ""
+        : undefined,
+      skillLevel: Object.prototype.hasOwnProperty.call(body, "skillLevel")
+        ? body.skillLevel || ""
+        : undefined,
+      employmentStatus: body.employmentStatus || undefined,
     };
     // Preserve stored phone when the client omitted the field (partial updates).
     if (Object.prototype.hasOwnProperty.call(body, "phone")) {

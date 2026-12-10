@@ -44,6 +44,9 @@ export const ROLE_LABELS: Record<string, string> = {
   supervisor: "Supervisor",
   operator: "Operator",
   qc: "Quality",
+  accountant: "Accountant",
+  "customer-relationship-manager": "Customer Relationship Manager",
+  "laser-designer": "Laser Designer",
 };
 
 export const ROLE_PERMISSIONS: Record<string, string[]> = {
@@ -81,6 +84,33 @@ export const ROLE_NAV_HREFS: Record<string, readonly string[] | "*"> = {
   ],
   employee: ["/shop", "/shop/jobs", "/shop/requests", "/shop/history", "/shop/alerts", "/leads", "/notifications"],
   operator: ["/shop", "/shop/jobs", "/shop/requests", "/shop/history", "/shop/alerts", "/leads", "/notifications"],
+  accountant: [
+    "/dashboard",
+    "/sales",
+    "/purchase-orders",
+    "/inventory",
+    "/leads",
+    "/reports",
+    "/reports/purchase-orders",
+    "/reports/sales-orders",
+    "/reports/inventory",
+    "/notifications",
+  ],
+  "customer-relationship-manager": [
+    "/dashboard",
+    "/leads",
+    "/sales",
+    "/notifications",
+  ],
+  "laser-designer": [
+    "/shop",
+    "/shop/jobs",
+    "/shop/requests",
+    "/shop/history",
+    "/shop/alerts",
+    "/leads",
+    "/notifications",
+  ],
   customer: ["/dashboard", "/sales", "/notifications"],
   supplier: ["/dashboard", "/inventory", "/purchase-orders", "/requisitions", "/notifications"],
 };
@@ -130,7 +160,8 @@ export const deskNav = [
 export function isShopEmployee(roles: Set<string>, permissions: Set<string>, employeeId?: string | null) {
   if (roles.has("admin") || roles.has("manager")) return false;
   if (roles.has("sales") || roles.has("purchase") || roles.has("supervisor") || roles.has("qc")) return false;
-  if (roles.has("employee") || roles.has("operator")) return true;
+  if (roles.has("accountant") || roles.has("customer-relationship-manager")) return false;
+  if (roles.has("employee") || roles.has("operator") || roles.has("laser-designer")) return true;
   return Boolean(employeeId) && permissions.has("job.execute") && !permissions.has("job.assign");
 }
 

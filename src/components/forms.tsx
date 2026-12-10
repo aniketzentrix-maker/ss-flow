@@ -16,10 +16,9 @@ import { usePost } from "@/components/use-post";
 import { toast } from "@/components/toast";
 import { useConfirmModal } from "@/components/confirmation-modal";
 import {
-  DesignationPicker,
-  RoleCheckboxList,
-  type DesignationOption,
-} from "@/components/employee-rbac-fields";
+  EmployeeSupervisorPicker,
+  type SupervisorCandidate,
+} from "@/components/employee-supervisor-picker";
 import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
 
 function PasswordField({
@@ -1383,61 +1382,60 @@ export function MaintenanceForm({
 }
 
 export function EmployeeForm({
-  shifts,
-  departments,
-  designations,
-  roles,
-  canAssignAdmin = false,
+  jobRoles,
+  supervisors = [],
   redirectTo = "/employees",
 }: {
-  shifts: { id: string; name: string }[];
-  departments: { id: string; name: string }[];
-  designations: DesignationOption[];
-  plants?: { id: string; name: string; code: string }[];
-  roles: { id: string; code: string; name: string }[];
-  defaultPlantIds?: string[];
-  canAssignAdmin?: boolean;
+  /** Job roles for the single Role dropdown (permissions come from the selected role). */
+  jobRoles: { id: string; code: string; name: string }[];
+  /** Candidates for Reporting to (Employee APIs / employee IDs). */
+  supervisors?: SupervisorCandidate[];
   redirectTo?: string;
 }) {
   const { post, error, success, pending } = usePost();
-  const defaultRoleIds = roles.filter((r) => r.code === "operator").map((r) => r.id);
-  const [roleIds, setRoleIds] = useState<string[]>(defaultRoleIds);
+  const [supervisorId, setSupervisorId] = useState("");
   const form = useForm({
     defaultValues: {
       name: "",
       code: "",
       phone: "",
-      designationId: "",
-      newDesignation: "",
-      skill: "",
-      shiftId: "",
-      departmentId: "",
       email: "",
       password: "",
       loginEnabled: true,
-      employmentType: "",
-      skillLevel: "",
+      jobRoleId: jobRoles[0]?.id ?? "",
     },
   });
   const loginEnabled = useWatch({ control: form.control, name: "loginEnabled" });
+  const jobRoleId = useWatch({ control: form.control, name: "jobRoleId" });
   return (
     <form
       className="grid gap-3 md:grid-cols-2"
-      onSubmit={form.handleSubmit((values) =>
-        post(
+      onSubmit={form.handleSubmit((values) => {
+        const selected = jobRoles.find((role) => role.id === values.jobRoleId);
+        if (!selected) {
+          toast.error("Select a role for this employee.");
+          return;
+        }
+        void post(
           "/api/v1/employees",
           {
-            ...values,
-            designation: values.newDesignation || undefined,
-            designationId: undefined,
-            roleIds: loginEnabled ? roleIds : undefined,
+            name: values.name,
+            code: values.code || undefined,
+            phone: values.phone || undefined,
+            email: values.email || undefined,
+            supervisorId: supervisorId || undefined,
+            // Store role title on employee for listing/details (no free-text designation field).
+            designation: selected.name,
+            roleIds: loginEnabled ? [selected.id] : undefined,
+            loginEnabled,
+            password: loginEnabled ? values.password : undefined,
           },
           {
             redirectTo,
             successMessage: "Employee created successfully.",
           },
-        ),
-      )}
+        );
+      })}
     >
       <Field label="Name" required>
         <input className={controlClass} required {...form.register("name")} />
@@ -1449,56 +1447,36 @@ export function EmployeeForm({
           {...form.register("code")}
         />
       </Field>
-      <Field label="Department">
-        <select className={controlClass} {...form.register("departmentId")}>
-          <option value="">None</option>
-          {departments.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Shift">
-        <select className={controlClass} {...form.register("shiftId")}>
-          <option value="">None</option>
-          {shifts.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <DesignationPicker register={form.register} />
-      <Field label="Machine skill">
-        <input
-          className={controlClass}
-          placeholder="slitting"
-          {...form.register("skill")}
-        />
-      </Field>
       <Field label="Phone">
         <input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} />
       </Field>
-      <Field label="Employment type">
-        <select className={controlClass} {...form.register("employmentType")}>
-          <option value="">Not set</option>
-          <option value="permanent">Permanent</option>
-          <option value="contract">Contract</option>
-          <option value="trainee">Trainee</option>
+      <Field label="Role" required>
+        <select className={controlClass} required {...form.register("jobRoleId", { required: true })}>
+          <option value="" disabled>
+            Select role
+          </option>
+          {jobRoles.map((role) => (
+            <option key={role.id} value={role.id}>
+              {role.name}
+            </option>
+          ))}
         </select>
+        <p className="mt-1 text-xs text-muted">
+          Permissions are assigned from this role
+          {jobRoleId
+            ? ` (${jobRoles.find((role) => role.id === jobRoleId)?.name ?? "selected"})`
+            : ""}
+          .
+        </p>
       </Field>
-      <Field label="Skill level">
-        <select className={controlClass} {...form.register("skillLevel")}>
-          <option value="">Not set</option>
-          <option value="trainee">Trainee</option>
-          <option value="skilled">Skilled</option>
-          <option value="expert">Expert</option>
-        </select>
-      </Field>
+      <EmployeeSupervisorPicker
+        candidates={supervisors}
+        value={supervisorId}
+        onChange={setSupervisorId}
+      />
       <label className="flex items-center gap-2 text-sm md:col-span-2">
         <input type="checkbox" {...form.register("loginEnabled")} />
-        Enable system login (creates a separate user account with hashed password)
+        Enable system login (creates a linked user account for authentication only)
       </label>
       {loginEnabled ? (
         <>
@@ -1515,7 +1493,6 @@ export function EmployeeForm({
             autoComplete="new-password"
             required
           />
-          <RoleCheckboxList roles={roles} value={roleIds} onChange={setRoleIds} canAssignAdmin={canAssignAdmin} />
         </>
       ) : null}
       <div className="md:col-span-2 space-y-3">

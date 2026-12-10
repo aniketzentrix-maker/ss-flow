@@ -18,7 +18,7 @@ export default async function EmployeesPage() {
       }
       action={
         admin ? (
-          <DeskPrimaryCta href="/users/new" icon={Plus}>
+          <DeskPrimaryCta href="/employees/new" icon={Plus}>
             Create employee
           </DeskPrimaryCta>
         ) : undefined
@@ -38,8 +38,8 @@ export default async function EmployeesPage() {
             cell: (row) => row.email || row.user?.email || "—",
           },
           {
-            id: "designation",
-            header: "Designation",
+            id: "role",
+            header: "Role",
             cell: (row) =>
               row.designationRecord?.name ?? row.designation ?? "—",
           },

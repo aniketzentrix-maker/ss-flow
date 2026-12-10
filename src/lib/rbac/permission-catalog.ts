@@ -106,6 +106,9 @@ export const SYSTEM_ROLE_CODES = [
   "supervisor",
   "operator",
   "qc",
+  "accountant",
+  "customer-relationship-manager",
+  "laser-designer",
 ] as const;
 
 /** Maps system role codes to permission codes (includes legacy + extended keys). */
@@ -201,6 +204,34 @@ export const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
     ...LEAD_WORKFLOW_PERMISSIONS,
   ],
   qc: ["dashboard.view", "inventory.view", "qc.decide", "report.view"],
+  accountant: [
+    "dashboard.view",
+    "sales.view",
+    "purchase.view",
+    "inventory.view",
+    "report.view",
+    "report.export",
+    "customer.view",
+    "lead.view",
+  ],
+  "customer-relationship-manager": [
+    "dashboard.view",
+    "sales.view",
+    "sales.manage",
+    "sales.submit",
+    "report.view",
+    "customer.view",
+    ...LEAD_WORKFLOW_PERMISSIONS,
+  ],
+  "laser-designer": [
+    "dashboard.view",
+    "job.execute",
+    "inventory.view",
+    "production.view",
+    "material.request",
+    "lead.view",
+    "customer.view",
+  ],
 };
 
 export function permissionsByModule() {

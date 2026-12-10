@@ -2268,6 +2268,18 @@ export async function createEmployee(
         }
       }
 
+      let supervisorId: string | null = null;
+      if (input.supervisorId?.trim()) {
+        const manager = await tx.employee.findFirst({
+          where: { id: input.supervisorId.trim(), deletedAt: null },
+          select: { id: true },
+        });
+        if (!manager) {
+          throw new AppError(400, "VALIDATION", "Selected reporting senior was not found.");
+        }
+        supervisorId = manager.id;
+      }
+
       const employmentStatus = input.employmentStatus ?? "active";
       const employee = await tx.employee.create({
         data: {
@@ -2285,7 +2297,7 @@ export async function createEmployee(
           additionalSkills: input.additionalSkills ?? [],
           skillLevel: input.skillLevel || null,
           shiftId: input.shiftId || null,
-          supervisorId: input.supervisorId || null,
+          supervisorId,
           assignedMachineId: input.assignedMachineId || null,
           joiningDate: input.joiningDate ? new Date(input.joiningDate) : null,
           employmentType: input.employmentType || null,
@@ -2541,6 +2553,9 @@ export async function updateEmployee(
     plantIds?: string[];
     supervisorId?: string | null;
     reportIds?: string[];
+    employmentType?: string | null;
+    skillLevel?: string | null;
+    employmentStatus?: string | null;
   },
   key: string | null,
 ) {
@@ -2626,6 +2641,8 @@ export async function updateEmployee(
           },
         });
       }
+      const nextEmploymentStatus =
+        input.employmentStatus?.trim() || employee.employmentStatus || "active";
       await tx.employee.update({
         where: { id: employee.id },
         data: {
@@ -2636,9 +2653,16 @@ export async function updateEmployee(
           designationId: designationFields.designationId,
           designation: designationFields.designation,
           skill: input.skill || null,
+          skillLevel: Object.prototype.hasOwnProperty.call(input, "skillLevel")
+            ? input.skillLevel?.trim() || null
+            : undefined,
+          employmentType: Object.prototype.hasOwnProperty.call(input, "employmentType")
+            ? input.employmentType?.trim() || null
+            : undefined,
+          employmentStatus: nextEmploymentStatus,
           shiftId: input.shiftId || null,
           departmentId: input.departmentId || null,
-          active: true,
+          active: nextEmploymentStatus === "active",
         },
       });
       if (Object.prototype.hasOwnProperty.call(input, "supervisorId")) {

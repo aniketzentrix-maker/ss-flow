@@ -16,7 +16,6 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
   ]);
   if (!employee) notFound();
   const admin = session.roles.has("admin");
-  const roleLabel = employee.user?.userRoles.map((link) => link.role.name).join(", ") || "No login";
   const selectedCodes = employee.user?.userPermissions.length
     ? employee.user.userPermissions.map((row) => row.permission.code)
     : [
@@ -46,7 +45,11 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           <dd className="mt-1 text-sm">{employee.email || employee.user?.email || "—"}</dd>
         </div>
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Designation</dt>
+          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Phone</dt>
+          <dd className="mt-1 text-sm">{employee.phone || employee.user?.phone || "—"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Role</dt>
           <dd className="mt-1 text-sm">{employee.designationRecord?.name ?? employee.designation ?? "—"}</dd>
         </div>
         <div>
@@ -62,40 +65,12 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           </dd>
         </div>
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Role / access</dt>
-          <dd className="mt-1 text-sm">{roleLabel}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Primary skill</dt>
-          <dd className="mt-1 text-sm">{employee.skill ?? "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Shift</dt>
-          <dd className="mt-1 text-sm">{employee.shift?.name ?? "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Department</dt>
-          <dd className="mt-1 text-sm">{employee.department?.name ?? "—"}</dd>
-        </div>
-        <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Status</dt>
           <dd className="mt-1 text-sm capitalize">{employee.employmentStatus.replaceAll("_", " ")}</dd>
         </div>
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Login</dt>
           <dd className="mt-1 text-sm">{employee.loginEnabled ? employee.user?.email ?? "Enabled" : "Disabled"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Machine</dt>
-          <dd className="mt-1 text-sm">
-            {employee.assignedMachine ? (
-              <Link href={`/machines/${employee.assignedMachine.id}`} className="text-[var(--accent)] hover:underline">
-                {employee.assignedMachine.name}
-              </Link>
-            ) : (
-              "—"
-            )}
-          </dd>
         </div>
       </dl>
 
@@ -110,7 +85,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
                 </Link>
                 <span className="text-muted">
                   {" "}
-                  · {row.code} · {row.designationRecord?.name ?? row.designation ?? "No designation"}
+                  · {row.code} · {row.designationRecord?.name ?? row.designation ?? "No role"}
                 </span>
               </li>
             ))}
@@ -134,7 +109,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           />
         ) : (
           <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted">
-            This employee has no login. Create a staff user account first, then return here to choose what they can do.
+            This employee has no login yet. Edit the employee record and enable system login (linked user for
+            authentication only), then return here to choose what they can do.
           </p>
         )}
       </section>
