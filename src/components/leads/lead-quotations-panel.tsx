@@ -302,8 +302,12 @@ export function LeadQuotationsPanel({
             sentVia,
             ...(sentVia === "EMAIL" ? { toEmail: sendToEmail.trim() } : {}),
           }
-        : undefined;
-    const data = await actionPost.post<{ id?: string }>(`/api/v1/quotations/${id}/${action}`, body, {
+        : {};
+    const data = await actionPost.post<{
+      id?: string;
+      notified?: boolean;
+      approver?: { name?: string; source?: string };
+    }>(`/api/v1/quotations/${id}/${action}`, body, {
       successMessage:
         action === "send"
           ? sentVia === "EMAIL"
@@ -316,6 +320,9 @@ export function LeadQuotationsPanel({
               : "Pricing approved. Quotation can be sent.",
     });
     if (action === "revise" && data?.id) setSelectedId(data.id);
+    if (action === "request-approval" && data?.approver?.name) {
+      toast.success(`Notified ${data.approver.name} for price approval.`);
+    }
     if (data) {
       void load();
       router.refresh();

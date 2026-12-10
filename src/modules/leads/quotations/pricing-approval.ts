@@ -17,10 +17,16 @@ export async function resolveQuotationPricingApprover(
   tx: Tx,
   quote: QuotationPricingApproverContext,
 ) {
-  const creatorEmployee = await tx.employee.findFirst({
-    where: { userId: quote.createdById, plantId: quote.plantId },
-    select: { id: true },
-  });
+  // Prefer same-plant employee; if plant link drifted, still resolve via userId.
+  const creatorEmployee =
+    (await tx.employee.findFirst({
+      where: { userId: quote.createdById, plantId: quote.plantId, active: true },
+      select: { id: true },
+    })) ??
+    (await tx.employee.findFirst({
+      where: { userId: quote.createdById, active: true },
+      select: { id: true },
+    }));
   return resolveDraftEscalationTarget(tx, {
     plantId: quote.plantId,
     ownerEmployeeId: creatorEmployee?.id ?? null,

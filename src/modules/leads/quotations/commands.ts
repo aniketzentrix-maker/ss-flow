@@ -1034,7 +1034,7 @@ export async function requestQuotationPricingApproval(
       await notifyUsers(tx, {
         userIds: [target.userId],
         type: "quotation.pending_approval",
-        title: "Quotation price approval requested",
+        title: "Price approval request",
         body: `${quote.quotationNumber} v${quote.version} — ${session.name || "Employee"} requested pricing approval.`,
         href: quotationDeskHref(quote.leadId, quotationId),
         payload: { quotationId, leadId: quote.leadId, requestedById: session.userId },
@@ -1057,6 +1057,7 @@ export async function requestQuotationPricingApproval(
 
       return {
         id: quotationId,
+        notified: true as const,
         approver: { userId: target.userId, name: target.name, source: target.source },
       };
     },

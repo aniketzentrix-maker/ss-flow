@@ -45,14 +45,18 @@ export async function resolveDraftEscalationTarget(
 
     const senior = owner?.supervisor;
     if (senior?.active) {
-      const seniorUserOk = senior.userId && !senior.user?.disabledAt;
-      return {
-        userId: seniorUserOk ? senior.userId : null,
-        employeeId: senior.id,
-        name: senior.user?.name?.trim() || senior.name,
-        email: senior.user?.email?.trim() || senior.email?.trim() || null,
-        source: "supervisor",
-      };
+      const seniorUserId =
+        senior.userId && !senior.user?.disabledAt ? senior.userId : null;
+      if (seniorUserId) {
+        return {
+          userId: seniorUserId,
+          employeeId: senior.id,
+          name: senior.user?.name?.trim() || senior.name,
+          email: senior.user?.email?.trim() || senior.email?.trim() || null,
+          source: "supervisor",
+        };
+      }
+      // Supervisor row exists but has no usable login — fall through to plant managers.
     }
   }
 
