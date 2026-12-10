@@ -28,9 +28,9 @@ import {
 import {
   buildQuotationWhatsAppMessage,
   buildWhatsAppClickToChatUrl,
+  indianMobileDigitsFromRaw,
   resolveWhatsAppPhone,
 } from "@/modules/leads/quotations/whatsapp-share";
-import { normalizePhone } from "@/modules/leads/duplicates";
 import { formatDate } from "@/lib/format";
 import { toast } from "@/components/toast";
 
@@ -40,6 +40,14 @@ function sanitizeIndianMobileInput(raw: string) {
   if (!digits) return "";
   if (!/^[6-9]/.test(digits)) return "";
   return digits;
+}
+
+function prefillWhatsAppNumber(...candidates: Array<string | null | undefined>) {
+  for (const candidate of candidates) {
+    const digits = indianMobileDigitsFromRaw(candidate);
+    if (digits) return digits;
+  }
+  return "";
 }
 
 type QuotationSummary = {
@@ -129,10 +137,7 @@ export function LeadQuotationsPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("EMAIL");
   const [sendToEmail, setSendToEmail] = useState((leadEmail ?? "").trim());
-  const [sendToPhone, setSendToPhone] = useState(() => {
-    const normalized = normalizePhone(leadPhone ?? "");
-    return /^[6-9]\d{0,9}$/.test(normalized) ? normalized.slice(0, 10) : "";
-  });
+  const [sendToPhone, setSendToPhone] = useState(() => prefillWhatsAppNumber(leadPhone));
   const [whatsappSharing, setWhatsappSharing] = useState(false);
   const [quoteValidityHours, setQuoteValidityHours] = useState(
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
@@ -174,8 +179,8 @@ export function LeadQuotationsPanel({
   }, [leadEmail]);
 
   useEffect(() => {
-    const normalized = normalizePhone(leadPhone ?? "");
-    setSendToPhone(/^[6-9]\d{0,9}$/.test(normalized) ? normalized.slice(0, 10) : "");
+    const prefilled = prefillWhatsAppNumber(leadPhone);
+    if (prefilled) setSendToPhone(prefilled);
   }, [leadPhone]);
 
   // One active quotation per lead — if legacy duplicates exist, keep the newest / draft.
@@ -629,9 +634,14 @@ export function LeadQuotationsPanel({
                                 className={controlClass}
                                 value={sentVia}
                                 aria-label="Send via"
-                                onChange={(e) =>
-                                  setSentVia(e.target.value as typeof sentVia)
-                                }
+                                onChange={(e) => {
+                                  const next = e.target.value as typeof sentVia;
+                                  setSentVia(next);
+                                  if (next === "WHATSAPP") {
+                                    const prefilled = prefillWhatsAppNumber(leadPhone);
+                                    if (prefilled) setSendToPhone(prefilled);
+                                  }
+                                }}
                               >
                                 <option value="EMAIL">Email</option>
                                 <option value="WHATSAPP">WhatsApp</option>
@@ -665,7 +675,11 @@ export function LeadQuotationsPanel({
                               <Field
                                 label="WhatsApp number"
                                 required
-                                detail="10 digits, starts with 6–9 (no +91)"
+                                detail={
+                                  prefillWhatsAppNumber(leadPhone)
+                                    ? "From lead"
+                                    : "Not on lead — enter 10-digit mobile (starts with 6–9)"
+                                }
                               >
                                 <input
                                   type="tel"

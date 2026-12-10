@@ -16,6 +16,33 @@ export type WhatsAppPhoneErr = {
 export type WhatsAppPhoneResult = WhatsAppPhoneOk | WhatsAppPhoneErr;
 
 /**
+ * Extract a 10-digit Indian mobile (starts with 6–9) for the quotation WhatsApp input.
+ * Accepts raw lead/customer values like `9410480440`, `+91…`, `91…`, or `0…`.
+ */
+export function indianMobileDigitsFromRaw(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+
+  let digits = trimmed.replace(/\D/g, "");
+  if (!digits) return "";
+
+  if (digits.startsWith("0") && digits.length >= 11) {
+    digits = digits.replace(/^0+/, "");
+  }
+  if (/^91[6-9]\d{9}$/.test(digits)) {
+    return digits.slice(2);
+  }
+  if (/^[6-9]\d{9}$/.test(digits)) {
+    return digits;
+  }
+  if (digits.length > 10) {
+    const ten = digits.slice(-10);
+    if (/^[6-9]\d{9}$/.test(ten)) return ten;
+  }
+  return "";
+}
+
+/**
  * Resolve a customer phone for WhatsApp Click-to-Chat.
  * Indian 10-digit mobiles get country code 91. Ambiguous international
  * numbers without an explicit + are rejected (not silently rewritten).

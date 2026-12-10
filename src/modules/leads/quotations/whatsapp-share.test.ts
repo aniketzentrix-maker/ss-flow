@@ -3,8 +3,18 @@ import test from "node:test";
 import {
   buildQuotationWhatsAppMessage,
   buildWhatsAppClickToChatUrl,
+  indianMobileDigitsFromRaw,
   resolveWhatsAppPhone,
 } from "@/modules/leads/quotations/whatsapp-share";
+
+test("indianMobileDigitsFromRaw prefills WhatsApp input from lead phone formats", () => {
+  assert.equal(indianMobileDigitsFromRaw("7307939550"), "7307939550");
+  assert.equal(indianMobileDigitsFromRaw("+91 7307-939-550"), "7307939550");
+  assert.equal(indianMobileDigitsFromRaw("917307939550"), "7307939550");
+  assert.equal(indianMobileDigitsFromRaw("07307939550"), "7307939550");
+  assert.equal(indianMobileDigitsFromRaw(""), "");
+  assert.equal(indianMobileDigitsFromRaw("5123456789"), "");
+});
 
 test("resolveWhatsAppPhone accepts Indian 10-digit and +91 forms", () => {
   assert.deepEqual(resolveWhatsAppPhone("9410480440"), {

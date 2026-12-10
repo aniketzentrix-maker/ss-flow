@@ -660,7 +660,7 @@ export default async function LeadDetailPage({
             canApprove={canApproveQuotations}
             skipPricingApproval={isAdminSession(session)}
             leadEmail={lead.email}
-            leadPhone={lead.phone}
+            leadPhone={lead.phoneNormalized || lead.phone || lead.customer?.phone || ""}
             customerName={contactName}
             companyName={companyName}
           />
