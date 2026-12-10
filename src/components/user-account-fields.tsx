@@ -49,6 +49,7 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   options,
   employeeCodeReadOnly = false,
   employeeCodeValue,
+  excludeEmployeeId,
 }: {
   control: Control<T>;
   register: UseFormRegister<T>;
@@ -57,6 +58,8 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   /** When editing an existing employee, Employee ID must stay fixed. */
   employeeCodeReadOnly?: boolean;
   employeeCodeValue?: string;
+  /** Hide this employee from Reporting to (self). */
+  excludeEmployeeId?: string;
 }) {
   const roleCode = useWatch({ control, name: "roleCode" as Path<T> });
   const supervisorId = (useWatch({ control, name: "supervisorId" as Path<T> }) as string | undefined) ?? "";
@@ -125,6 +128,7 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
           <EmployeeSupervisorPicker
             candidates={options.managers ?? []}
             value={supervisorId}
+            excludeId={excludeEmployeeId}
             onChange={(id) =>
               setValue("supervisorId" as Path<T>, id as never, {
                 shouldDirty: true,

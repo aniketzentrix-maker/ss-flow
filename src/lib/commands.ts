@@ -2913,6 +2913,7 @@ export async function updateUser(
     newDesignation?: string;
     departmentId?: string;
     shiftId?: string;
+    supervisorId?: string;
     plantIds?: string[];
     customerId?: string;
     supplierId?: string;
@@ -3068,11 +3069,30 @@ export async function updateUser(
               employmentStatus: "active",
             },
           });
+          if (Object.prototype.hasOwnProperty.call(input, "supervisorId")) {
+            await setEmployeeSupervisor(
+              tx,
+              user.employee.id,
+              input.supervisorId?.trim() || null,
+            );
+          }
         } else {
+          let supervisorId: string | null = null;
+          if (input.supervisorId?.trim()) {
+            const manager = await tx.employee.findFirst({
+              where: { id: input.supervisorId.trim(), deletedAt: null },
+              select: { id: true },
+            });
+            if (!manager) {
+              throw new AppError(400, "VALIDATION", "Selected reporting senior was not found.");
+            }
+            supervisorId = manager.id;
+          }
           const code = input.employeeCode?.trim() || (await nextNumber(tx, plantId, "EMP"));
+          const employeeId = uuidv7();
           await tx.employee.create({
             data: {
-              id: uuidv7(),
+              id: employeeId,
               plantId,
               userId,
               code,
@@ -3083,6 +3103,7 @@ export async function updateUser(
               designationId: designationFields.designationId,
               designation: designationFields.designation,
               shiftId: input.shiftId || null,
+              supervisorId,
               loginEnabled: true,
               employmentStatus: "active",
               active: true,

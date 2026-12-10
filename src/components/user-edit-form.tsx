@@ -22,6 +22,7 @@ type FormValues = {
   newDesignation: string;
   departmentId: string;
   shiftId: string;
+  supervisorId: string;
   password: string;
   addressLine: string;
 };
@@ -31,12 +32,15 @@ export function UserEditForm({
   defaultValues,
   options,
   employeeCodeLocked = false,
+  excludeEmployeeId,
 }: {
   userId: string;
   defaultValues: FormValues;
   options: UserFormOptions;
   /** Existing employee ID must never change on edit. */
   employeeCodeLocked?: boolean;
+  /** Hide self from Reporting to picker. */
+  excludeEmployeeId?: string;
 }) {
   const { post, error, success, pending } = usePost();
   const form = useForm<FormValues>({ defaultValues });
@@ -56,6 +60,8 @@ export function UserEditForm({
             designationId: undefined,
             departmentId: values.departmentId || undefined,
             shiftId: values.shiftId || undefined,
+            supervisorId:
+              values.roleCode === "employee" ? values.supervisorId || "" : undefined,
             newDesignation: values.newDesignation?.trim() || undefined,
             // Never send a changed employee code when locked; server also preserves it.
             employeeCode: employeeCodeLocked ? undefined : values.employeeCode || undefined,
@@ -109,6 +115,7 @@ export function UserEditForm({
         options={options}
         employeeCodeReadOnly={employeeCodeLocked}
         employeeCodeValue={defaultValues.employeeCode}
+        excludeEmployeeId={excludeEmployeeId}
       />
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />

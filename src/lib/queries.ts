@@ -648,6 +648,7 @@ export async function getDeskUser(id: string, plantIds: string[]) {
           shiftId: true,
           designationId: true,
           designation: true,
+          supervisorId: true,
         },
       },
       plantAccess: { include: { plant: { select: { code: true, name: true, id: true } } } },
