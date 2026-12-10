@@ -3069,6 +3069,7 @@ export async function updateUser(
               employmentStatus: "active",
             },
           });
+          // Always apply Reporting to when the field was sent (including clear).
           if (Object.prototype.hasOwnProperty.call(input, "supervisorId")) {
             await setEmployeeSupervisor(
               tx,

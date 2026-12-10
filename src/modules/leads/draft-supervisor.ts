@@ -11,6 +11,51 @@ export type EscalationTarget = {
   source: "supervisor" | "plant_fallback";
 };
 
+async function resolveSupervisorLoginUserId(
+  tx: Tx,
+  senior: {
+    id: string;
+    userId: string | null;
+    email: string | null;
+    user: { id: string; disabledAt: Date | null; email: string | null } | null;
+  },
+) {
+  if (senior.userId && senior.user && !senior.user.disabledAt) {
+    return senior.userId;
+  }
+  if (senior.userId && !senior.user) {
+    const user = await tx.user.findFirst({
+      where: { id: senior.userId, disabledAt: null, deletedAt: null },
+      select: { id: true },
+    });
+    if (user) return user.id;
+  }
+  // Heal common data gap: employee has email but userId was never linked.
+  const email = (senior.email || senior.user?.email || "").trim().toLowerCase();
+  if (email) {
+    const byEmail = await tx.user.findFirst({
+      where: { email, disabledAt: null, deletedAt: null },
+      select: { id: true },
+    });
+    if (byEmail) {
+      if (!senior.userId) {
+        const taken = await tx.employee.findFirst({
+          where: { userId: byEmail.id, id: { not: senior.id }, deletedAt: null },
+          select: { id: true },
+        });
+        if (!taken) {
+          await tx.employee.update({
+            where: { id: senior.id },
+            data: { userId: byEmail.id, loginEnabled: true },
+          });
+        }
+      }
+      return byEmail.id;
+    }
+  }
+  return null;
+}
+
 /**
  * Resolve the senior/reporting manager for a draft owner employee.
  * Walks supervisorId once (direct manager). Optionally falls back to a plant
@@ -48,31 +93,31 @@ export async function resolveDraftEscalationTarget(
     });
 
     const senior = owner?.supervisor;
-    if (senior?.active) {
-      const seniorUserId =
-        senior.userId && !senior.user?.disabledAt ? senior.userId : null;
-      if (seniorUserId) {
+    if (senior) {
+      const seniorUserId = await resolveSupervisorLoginUserId(tx, senior);
+      const name = senior.user?.name?.trim() || senior.name;
+      const email = senior.user?.email?.trim() || senior.email?.trim() || null;
+
+      if (senior.active && seniorUserId) {
         return {
           userId: seniorUserId,
           employeeId: senior.id,
-          name: senior.user?.name?.trim() || senior.name,
-          email: senior.user?.email?.trim() || senior.email?.trim() || null,
+          name,
+          email,
           source: "supervisor",
         };
       }
-      // Supervisor assigned but has no usable login — do not invent another approver
-      // for quotation pricing (allowPlantFallback=false).
+
       if (!allowPlantFallback) {
+        // Surface the assigned senior even when login/active is wrong — caller explains.
         return {
-          userId: null,
+          userId: seniorUserId,
           employeeId: senior.id,
-          name: senior.user?.name?.trim() || senior.name,
-          email: senior.user?.email?.trim() || senior.email?.trim() || null,
+          name,
+          email,
           source: "supervisor",
         };
       }
-    } else if (owner?.supervisorId && !allowPlantFallback) {
-      return null;
     }
   }
 

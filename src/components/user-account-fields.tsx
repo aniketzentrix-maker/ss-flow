@@ -124,6 +124,8 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
           </select>
         </Field>
         <DesignationPicker register={register} />
+        {/* Keep RHF tracking even when value is set via checkbox picker. */}
+        <input type="hidden" {...register("supervisorId" as Path<T>)} />
         {setValue ? (
           <EmployeeSupervisorPicker
             candidates={options.managers ?? []}

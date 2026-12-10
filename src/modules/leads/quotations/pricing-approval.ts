@@ -10,30 +10,80 @@ export type QuotationPricingApproverContext = {
   createdById: string;
 };
 
+async function findEmployeeForUser(tx: Tx, userId: string, plantId?: string) {
+  if (plantId) {
+    const samePlant = await tx.employee.findFirst({
+      where: { userId, plantId, deletedAt: null },
+      select: { id: true, name: true, supervisorId: true },
+    });
+    if (samePlant) return samePlant;
+  }
+  return tx.employee.findFirst({
+    where: { userId, deletedAt: null },
+    select: { id: true, name: true, supervisorId: true },
+  });
+}
+
 /**
- * Senior (direct supervisor) of the quotation creator, with plant manager fallback.
+ * Senior (direct supervisor) of the quotation creator / requesting employee.
+ * No alphabetical plant fallback — that was routing Neelam → Harish.
  */
 export async function resolveQuotationPricingApprover(
   tx: Tx,
   quote: QuotationPricingApproverContext,
+  options?: { preferUserId?: string | null },
 ) {
-  // Prefer same-plant employee; if plant link drifted, still resolve via userId.
-  const creatorEmployee =
-    (await tx.employee.findFirst({
-      where: { userId: quote.createdById, plantId: quote.plantId, active: true },
-      select: { id: true },
-    })) ??
-    (await tx.employee.findFirst({
-      where: { userId: quote.createdById, active: true },
-      select: { id: true },
-    }));
+  const preferUserId = options?.preferUserId?.trim() || null;
+  const ownerUserId = preferUserId || quote.createdById;
+  const creatorEmployee = await findEmployeeForUser(tx, ownerUserId, quote.plantId);
+
   return resolveDraftEscalationTarget(tx, {
     plantId: quote.plantId,
     ownerEmployeeId: creatorEmployee?.id ?? null,
-    ownerUserId: quote.createdById,
-    // Never notify a random plant manager (alphabetical) when reporting is set wrong.
+    ownerUserId,
     allowPlantFallback: false,
   });
+}
+
+/**
+ * Explain why price approval could not find a senior (for API error messages).
+ */
+export async function explainMissingQuotationApprover(
+  tx: Tx,
+  quote: QuotationPricingApproverContext,
+  options?: { preferUserId?: string | null },
+) {
+  const preferUserId = options?.preferUserId?.trim() || null;
+  const ownerUserId = preferUserId || quote.createdById;
+  const employee = await findEmployeeForUser(tx, ownerUserId, quote.plantId);
+  if (!employee) {
+    return "Your login is not linked to an employee record. Ask admin to link your user to an employee, then set Reporting to.";
+  }
+  if (!employee.supervisorId) {
+    return `Employee ${employee.name} has no Reporting to senior yet. Edit the user/employee, tick Vishal (or the correct senior) under Reporting to, and Save.`;
+  }
+
+  const senior = await tx.employee.findFirst({
+    where: { id: employee.supervisorId, deletedAt: null },
+    select: {
+      id: true,
+      name: true,
+      active: true,
+      email: true,
+      userId: true,
+      user: { select: { id: true, name: true, disabledAt: true, email: true } },
+    },
+  });
+  if (!senior) {
+    return `Reporting senior on ${employee.name} is missing or deleted. Set Reporting to again and Save.`;
+  }
+  if (!senior.active) {
+    return `${senior.name} is set as Reporting to but is marked inactive. Activate their employee record or choose another senior.`;
+  }
+  if (!senior.userId || senior.user?.disabledAt) {
+    return `${senior.name} is your Reporting to senior but has no active login linked. Open ${senior.name}'s user/employee and ensure their login account is linked, then try again.`;
+  }
+  return "No reporting senior with login found. Set Reporting to on the employee profile and ensure that senior has an active login.";
 }
 
 /**
@@ -44,15 +94,29 @@ export function sessionSkipsQuotationPricingApproval(session: SessionUser) {
   return isAdminSession(session);
 }
 
-/** Admin or the creator's senior/plant fallback may approve offer pricing. */
+/** Admin or the creator/requester's reporting senior may approve offer pricing. */
 export async function sessionCanApproveQuotationPricing(
   tx: Tx,
   session: SessionUser,
   quote: QuotationPricingApproverContext,
 ): Promise<boolean> {
   if (isAdminSession(session)) return true;
-  // Creator cannot self-approve even with quotation.approve.
   if (session.userId === quote.createdById) return false;
-  const target = await resolveQuotationPricingApprover(tx, quote);
-  return Boolean(target?.userId && target.userId === session.userId);
+  const forCreator = await resolveQuotationPricingApprover(tx, quote);
+  if (forCreator?.userId && forCreator.userId === session.userId) return true;
+  // Direct check: creator employee reports to this session's employee/user.
+  const creatorEmp = await findEmployeeForUser(tx, quote.createdById, quote.plantId);
+  if (!creatorEmp?.supervisorId) return false;
+  const senior = await tx.employee.findFirst({
+    where: { id: creatorEmp.supervisorId, deletedAt: null },
+    select: { userId: true, email: true },
+  });
+  if (senior?.userId && senior.userId === session.userId) return true;
+  const email = senior?.email?.trim().toLowerCase();
+  if (!email) return false;
+  const byEmail = await tx.user.findFirst({
+    where: { id: session.userId, email, disabledAt: null, deletedAt: null },
+    select: { id: true },
+  });
+  return Boolean(byEmail);
 }

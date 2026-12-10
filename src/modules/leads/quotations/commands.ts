@@ -22,6 +22,7 @@ import {
 } from "@/modules/leads/quotations/pricing";
 import { quotationDeskHref } from "@/modules/leads/quotations/desk-href";
 import {
+  explainMissingQuotationApprover,
   resolveQuotationPricingApprover,
   sessionCanApproveQuotationPricing,
   sessionSkipsQuotationPricingApproval,
@@ -1010,15 +1011,17 @@ export async function requestQuotationPricingApproval(
         throw new AppError(400, "VALIDATION", "Add quotation lines with offer rates before requesting approval.");
       }
 
-      const target = await resolveQuotationPricingApprover(tx, quote);
+      // Prefer the requester's Reporting to (Neelam → Vishal), not a random plant manager.
+      const target = await resolveQuotationPricingApprover(tx, quote, {
+        preferUserId: session.userId,
+      });
       if (!target?.userId) {
-        const seniorHint = target?.name?.trim();
         throw new AppError(
           409,
           "NO_APPROVER",
-          seniorHint
-            ? `${seniorHint} is set as your reporting senior but has no active login. Link their employee record to a user account, or set Reporting to someone with login.`
-            : "No reporting senior with login found. On your employee profile, set Reporting to your senior (e.g. Vishal), then try again.",
+          await explainMissingQuotationApprover(tx, quote, {
+            preferUserId: session.userId,
+          }),
         );
       }
       if (target.userId === session.userId) {
