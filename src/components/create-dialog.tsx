@@ -16,6 +16,7 @@ export function CreateDialog({
   closeOnSave = true,
   wide = false,
   triggerClassName,
+  defaultOpen = false,
 }: {
   secondary?: boolean;
   closeOnSave?: boolean;
@@ -24,8 +25,14 @@ export function CreateDialog({
   label: React.ReactNode;
   title: string;
   children: React.ReactNode;
+  /** Open immediately (e.g. deep-link from a notification). */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
 
   useEffect(() => {
     if (!open) return;

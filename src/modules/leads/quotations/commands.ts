@@ -20,6 +20,7 @@ import {
   lineDiscountPct,
   quotationNeedsPricingApproval,
 } from "@/modules/leads/quotations/pricing";
+import { quotationDeskHref } from "@/modules/leads/quotations/desk-href";
 import {
   resolveQuotationPricingApprover,
   sessionCanApproveQuotationPricing,
@@ -778,6 +779,7 @@ export async function notifyLeadCreatorOfSeniorPriceChange(
     leadId: string;
     leadNumber: string;
     leadCreatedById: string | null | undefined;
+    quotationId?: string | null;
     summary: string;
   },
 ) {
@@ -795,9 +797,10 @@ export async function notifyLeadCreatorOfSeniorPriceChange(
     type: "quotation.price_updated_by_senior",
     title: "Senior updated pricing on your lead",
     body: `${input.leadNumber} — ${input.session.name || "Senior"} changed ${input.summary}.`,
-    href: `/leads/${input.leadId}`,
+    href: quotationDeskHref(input.leadId, input.quotationId),
     payload: {
       leadId: input.leadId,
+      quotationId: input.quotationId ?? null,
       updatedById: input.session.userId,
     },
   });
@@ -960,6 +963,7 @@ export async function updateQuotationDraft(
           leadId: existing.lead.id,
           leadNumber: existing.lead.leadNumber,
           leadCreatedById: existing.lead.createdById,
+          quotationId,
           summary: `pricing on ${existing.quotationNumber} v${existing.version}`,
         });
       }
@@ -1032,7 +1036,7 @@ export async function requestQuotationPricingApproval(
         type: "quotation.pending_approval",
         title: "Quotation price approval requested",
         body: `${quote.quotationNumber} v${quote.version} — ${session.name || "Employee"} requested pricing approval.`,
-        href: `/leads/${quote.leadId}`,
+        href: quotationDeskHref(quote.leadId, quotationId),
         payload: { quotationId, leadId: quote.leadId, requestedById: session.userId },
       });
 
@@ -1108,7 +1112,7 @@ export async function approveQuotation(session: SessionUser, quotationId: string
           type: "quotation.approved",
           title: "Quotation pricing approved",
           body: `${quote.quotationNumber} v${quote.version} — pricing approved. You can mark the quotation sent.`,
-          href: `/leads/${quote.leadId}`,
+          href: quotationDeskHref(quote.leadId, quotationId),
           payload: { quotationId, leadId: quote.leadId },
         });
       }

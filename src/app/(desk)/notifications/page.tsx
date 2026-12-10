@@ -4,6 +4,13 @@ import { when } from "@/lib/format";
 import { listNotifications } from "@/lib/queries";
 import { MarkNotificationsRead } from "@/components/notification-actions";
 
+/** Older lead links should open the Quotations dialog. */
+function resolveNotificationHref(href: string | null) {
+  if (!href) return undefined;
+  if (/^\/leads\/[^/?#]+$/.test(href)) return `${href}?open=quotations`;
+  return href;
+}
+
 export default async function NotificationsPage() {
   const session = await requirePage();
   const rows = await listNotifications(session.userId);
@@ -19,7 +26,7 @@ export default async function NotificationsPage() {
       <SimpleTable
         columns={["", "When", "Title", "Detail"]}
         rowKeys={rows.map((row) => row.id)}
-        rowHrefs={rows.map((row) => row.href ?? undefined)}
+        rowHrefs={rows.map((row) => resolveNotificationHref(row.href))}
         rows={rows.map((row) => [
           row.readAt ? (
             ""

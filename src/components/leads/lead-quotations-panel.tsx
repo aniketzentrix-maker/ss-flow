@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { AlertCallout } from "@/components/alert-callout";
 import { Button, Field, controlClass } from "@/components/ui";
@@ -143,6 +143,8 @@ export function LeadQuotationsPanel({
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
   );
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const focusQuotationId = searchParams.get("quotation")?.trim() || null;
   const createPost = usePost();
   const actionPost = usePost();
   const loadVersion = useRef(0);
@@ -198,10 +200,17 @@ export function LeadQuotationsPanel({
 
   useEffect(() => {
     if (!activeRows.length) return;
+    if (
+      focusQuotationId &&
+      activeRows.some((row) => row.id === focusQuotationId)
+    ) {
+      if (selectedId !== focusQuotationId) setSelectedId(focusQuotationId);
+      return;
+    }
     if (selectedId && activeRows.some((row) => row.id === selectedId)) return;
     const preferred = activeRows[0];
     if (preferred) setSelectedId(preferred.id);
-  }, [activeRows, selectedId]);
+  }, [activeRows, selectedId, focusQuotationId]);
 
   const timeline = useMemo(() => {
     const byGroup = new Map<string, QuotationSummary[]>();
@@ -303,7 +312,7 @@ export function LeadQuotationsPanel({
           : action === "revise"
             ? "Quotation reopened — edit and mark sent again (same quote)."
             : action === "request-approval"
-              ? "Price approval requested from your senior."
+              ? "Price approval request for your senior"
               : "Pricing approved. Quotation can be sent.",
     });
     if (action === "revise" && data?.id) setSelectedId(data.id);

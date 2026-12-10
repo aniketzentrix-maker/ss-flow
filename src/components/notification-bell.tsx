@@ -14,6 +14,18 @@ export type BellNote = {
   when: string;
 };
 
+/** Lead-only links should open the Quotations dialog (older notifications). */
+function resolveNotificationHref(href: string | null) {
+  if (!href) return null;
+  if (/^\/leads\/[^/?#]+$/.test(href)) return `${href}?open=quotations`;
+  return href;
+}
+
+function isQuotationLeadHref(href: string | null) {
+  if (!href) return false;
+  return href.startsWith("/leads/") && (href.includes("quotation=") || href.includes("open=quotations") || /^\/leads\/[^/?#]+$/.test(href));
+}
+
 export function NotificationBell({
   notes,
   unread,
@@ -76,18 +88,30 @@ export function NotificationBell({
           <div className="max-h-80 overflow-y-auto">
             {notes.length ? (
               notes.map((note) => {
+                const href = resolveNotificationHref(note.href);
+                const openQuote = isQuotationLeadHref(note.href);
                 const body = (
                   <>
                     <span className="flex items-start justify-between gap-2">
-                      <span className="font-semibold">{note.title}</span>
+                      <span className={`font-semibold ${href ? "text-accent" : ""}`}>{note.title}</span>
                       {note.unread ? <span className="mt-1 size-2 shrink-0 rounded-full bg-danger" aria-label="Unread" /> : null}
                     </span>
                     <span className="mt-1 block text-sm text-muted">{note.body}</span>
+                    {openQuote ? (
+                      <span className="mt-1.5 block text-xs font-semibold text-accent">
+                        Open quotation to review & edit →
+                      </span>
+                    ) : null}
                     <span className="mt-1 block text-xs text-muted">{note.when}</span>
                   </>
                 );
-                return note.href ? (
-                  <Link key={note.id} href={note.href} onClick={() => setOpen(false)} className="block border-b border-border px-4 py-3 last:border-b-0 transition hover:bg-accent-soft">
+                return href ? (
+                  <Link
+                    key={note.id}
+                    href={href}
+                    onClick={() => setOpen(false)}
+                    className="block cursor-pointer border-b border-border px-4 py-3 last:border-b-0 transition hover:bg-accent-soft"
+                  >
                     {body}
                   </Link>
                 ) : (
