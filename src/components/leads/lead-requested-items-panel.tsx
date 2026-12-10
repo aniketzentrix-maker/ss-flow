@@ -55,6 +55,7 @@ export type LeadRequestedItemDraft = {
   thicknessDisplay?: ReactNode;
   diameterDisplay?: ReactNode;
   lengthDisplay?: ReactNode;
+  breadthDisplay?: ReactNode;
   dimensionsDisplay?: string;
   specificationsDisplay?: ReactNode;
   requiredDeliveryLabel?: string;
@@ -339,8 +340,8 @@ export function LeadRequestedItemsPanel({
               ["Finish", row.finish],
               ["Diameter", row.diameterDisplay ?? row.diameter],
               ["Length", row.lengthDisplay],
+              ["Breadth", row.breadthDisplay],
               ["Packing", row.packing],
-              ["Specifications", row.specificationsDisplay],
               ["Estimated weight (kg)", row.weight],
               [
                 "Offer rate",
@@ -352,6 +353,7 @@ export function LeadRequestedItemsPanel({
               isPerKgPricingBasis(row.pricingBasis, row.uom)
                 ? ["Amount incl. GST (kg)", row.amountInclGstKg]
                 : ["Amount incl. GST (pcs)", row.amountInclGstPcs],
+              ["Specifications", row.specificationsDisplay],
               ["Required delivery", row.requiredDeliveryLabel],
               ["Promised delivery", row.promisedDeliveryLabel],
             ]}

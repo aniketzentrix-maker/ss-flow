@@ -35,6 +35,7 @@ import { isAdminSession } from "@/lib/rbac/authz";
 import { LeadSentQuotationDownloads } from "@/components/leads/lead-sent-quotation-downloads";
 import { SpecConversionCell } from "@/components/leads/spec-conversion-cell";
 import {
+  catalogNumberDisplayParts,
   diameterDisplayToken,
   inchDimensionDisplayParts,
   INCH_CONVERTIBLE_SPEC_KEYS,
@@ -92,6 +93,7 @@ function specLabel(key: string) {
     finish: "Finish",
     width: "Width",
     length: "Length",
+    breadth: "Breadth",
     diameter: "Diameter",
     size: "Size",
     unitWeight: "Unit weight",
@@ -249,8 +251,20 @@ function specCell(entries: { label: string; value: string }[]) {
   );
 }
 
+function catalogSpecUnit(
+  config: ReturnType<typeof resolveProductFieldConfig>,
+  key: string,
+) {
+  return config?.fields.find((field) => field.key === key)?.unit ?? null;
+}
+
 function specsAlreadyInColumns(
-  row: LeadItemSpecRow & { finish: string; packing: string; diameter: string },
+  row: LeadItemSpecRow & {
+    finish: string;
+    packing: string;
+    diameter: string;
+    lengthCatalogUnit?: string | null;
+  },
 ) {
   const skip = new Set<string>(["Product name"]);
   if (row.grade && row.grade !== "—") skip.add("Grade");
@@ -259,9 +273,15 @@ function specsAlreadyInColumns(
   if (row.finish && row.finish !== "—") skip.add("Finish");
   if (row.packing && row.packing !== "—") skip.add("Packing");
   if (row.diameter && row.diameter !== "—") skip.add("Diameter");
-  const lengthToken = lengthDisplayToken(row.specs);
-  const lengthShown = lengthToken || (row.specs.length == null ? "" : cleanValue(row.specs.length));
-  if (lengthShown && row.dimensions.includes(lengthShown)) skip.add("Length");
+  const lengthToken = lengthDisplayToken(row.specs, {
+    catalogUnit: row.lengthCatalogUnit,
+  });
+  const lengthShown =
+    lengthToken ||
+    (row.specs.length == null ? "" : cleanValue(row.specs.length));
+  // Length has its own card column whenever a value exists.
+  if (lengthShown) skip.add("Length");
+  if (row.specs.breadth != null && row.specs.breadth !== "") skip.add("Breadth");
   return skip;
 }
 
@@ -328,6 +348,11 @@ export default async function LeadDetailPage({
   );
   const rows = lead.items.map((item) => {
     const specs = parseSpecifications(item.specifications);
+    const fieldConfig = resolveProductFieldConfig(
+      item.parentProduct ?? item.product,
+    );
+    const lengthCatalogUnit = catalogSpecUnit(fieldConfig, "length");
+    const breadthCatalogUnit = catalogSpecUnit(fieldConfig, "breadth");
     const categoryId =
       typeof specs.categoryId === "string" ? specs.categoryId : "";
     const dimensions = formatItemDimensions(specs, item);
@@ -358,10 +383,18 @@ export default async function LeadDetailPage({
         : null;
     const lengthParts =
       specs.length != null && specs.length !== ""
-        ? inchDimensionDisplayParts("length", specs)
+        ? inchDimensionDisplayParts("length", specs, {
+            catalogUnit: lengthCatalogUnit,
+          })
         : specs.lengthInputUnit === "inch"
-          ? inchDimensionDisplayParts("length", specs)
+          ? inchDimensionDisplayParts("length", specs, {
+              catalogUnit: lengthCatalogUnit,
+            })
           : null;
+    const breadthParts = catalogNumberDisplayParts(
+      specs.breadth,
+      breadthCatalogUnit,
+    );
     const baseRow: LeadItemSpecRow = {
       specs,
       description: String(
@@ -396,6 +429,7 @@ export default async function LeadDetailPage({
       finish,
       packing,
       diameter: diameterPlain,
+      lengthCatalogUnit,
     });
     const inlineSpecs = allSpecs.filter(
       (entry) => !skipLabels.has(entry.label),
@@ -416,6 +450,7 @@ export default async function LeadDetailPage({
       diameterPlain,
       diameterParts,
       lengthParts,
+      breadthParts,
       thicknessParts,
       packing,
       inlineSpecs: inlineSpecs.length ? specCell(inlineSpecs) : null,
@@ -588,6 +623,9 @@ export default async function LeadDetailPage({
       ) : null,
       lengthDisplay: row.lengthParts ? (
         <SpecConversionCell parts={row.lengthParts} />
+      ) : null,
+      breadthDisplay: row.breadthParts ? (
+        <SpecConversionCell parts={row.breadthParts} />
       ) : null,
       dimensionsDisplay: row.dimensions,
       specificationsDisplay: row.inlineSpecs,

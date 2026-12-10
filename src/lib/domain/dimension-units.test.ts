@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  catalogNumberDisplayParts,
   inchInputToMm,
   inchDimensionDisplayParts,
+  lengthDisplayToken,
   thicknessDisplayParts,
 } from "@/lib/domain/dimension-units";
 
@@ -61,4 +63,22 @@ test("rod length display with inch shows only inches", () => {
   });
   assert.equal(parts?.converted, "20 inch");
   assert.equal(parts?.entered, undefined);
+});
+
+test("farma length uses catalog inch when no input-unit meta", () => {
+  const parts = inchDimensionDisplayParts(
+    "length",
+    { length: "14.5" },
+    { catalogUnit: "inch" },
+  );
+  assert.equal(parts?.converted, "14.5 inch");
+  assert.equal(lengthDisplayToken({ length: "14.5" }, { catalogUnit: "inch" }), "14.5 inch");
+});
+
+test("catalog breadth keeps fixed unit label", () => {
+  assert.equal(
+    catalogNumberDisplayParts("10", "inch")?.converted,
+    "10 inch",
+  );
+  assert.equal(catalogNumberDisplayParts("180", "mm")?.converted, "180 mm");
 });

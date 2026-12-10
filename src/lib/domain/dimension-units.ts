@@ -104,6 +104,7 @@ export function thicknessDisplayParts(
 export function inchDimensionDisplayParts(
   specKey: string,
   specs: SpecBag,
+  options?: { catalogUnit?: string | null },
 ): { entered?: string; converted?: string } | null {
   const meta = dimensionMetaKeys(specKey);
   const unit = specStr(specs, meta.inputUnit);
@@ -111,8 +112,26 @@ export function inchDimensionDisplayParts(
     const inchRaw = specStr(specs, meta.enteredInch);
     return inchRaw ? { converted: `${inchRaw} inch` } : null;
   }
+  // Catalog-native inch fields (e.g. Farma length) store the inch value in the main key.
+  const catalogUnit = (options?.catalogUnit ?? "").trim().toLowerCase();
+  if (catalogUnit === "inch") {
+    const inchRaw = specStr(specs, specKey);
+    return inchRaw ? { converted: `${inchRaw} inch` } : null;
+  }
   const mm = specStr(specs, specKey);
   return mm ? { converted: `${mm} mm` } : null;
+}
+
+/** Plain numeric dimension with a fixed catalog unit (e.g. Farma breadth in inch). */
+export function catalogNumberDisplayParts(
+  value: unknown,
+  catalogUnit?: string | null,
+): { converted: string } | null {
+  if (value == null || value === "") return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  const unit = (catalogUnit ?? "").trim();
+  return { converted: unit ? `${raw} ${unit}` : raw };
 }
 
 /** Width token for dimension summaries. Gauge when that unit was selected, otherwise the mm number. */
@@ -124,13 +143,20 @@ export function widthDisplayToken(specs: SpecBag): string {
 }
 
 /** Length token for dimension summaries. Inches when that unit was selected, otherwise the mm number. */
-export function lengthDisplayToken(specs: SpecBag): string {
+export function lengthDisplayToken(
+  specs: SpecBag,
+  options?: { catalogUnit?: string | null },
+): string {
   const meta = dimensionMetaKeys("length");
   if (specStr(specs, meta.inputUnit) === "inch") {
     const inchRaw = specStr(specs, meta.enteredInch);
     return inchRaw ? `${inchRaw} inch` : "";
   }
-  return specStr(specs, "length");
+  const catalogUnit = (options?.catalogUnit ?? "").trim().toLowerCase();
+  const raw = specStr(specs, "length");
+  if (!raw) return "";
+  if (catalogUnit === "inch") return `${raw} inch`;
+  return raw;
 }
 
 /** Diameter-like token for dimension summaries, in the unit selected on the lead form. */
