@@ -99,6 +99,8 @@ export async function listLeadQuotations(leadId: string, plantIds: string[]) {
       subtotal: true,
       total: true,
       approvalRequired: true,
+      approvalRequestedById: true,
+      pendingApproverUserId: true,
       approvedAt: true,
       sentAt: true,
       sentVia: true,

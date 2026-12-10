@@ -1034,7 +1034,11 @@ export async function requestQuotationPricingApproval(
 
       await tx.quotation.update({
         where: { id: quotationId },
-        data: { approvalRequired: true },
+        data: {
+          approvalRequired: true,
+          approvalRequestedById: session.userId,
+          pendingApproverUserId: target.userId,
+        },
       });
 
       await notifyUsers(tx, {
@@ -1084,7 +1088,13 @@ export async function approveQuotation(session: SessionUser, quotationId: string
       if (quote.approvedAt) {
         throw new AppError(409, "INVALID_STATE", "This quotation is already approved.");
       }
-      const canApprove = await sessionCanApproveQuotationPricing(tx, session, quote);
+      const canApprove = await sessionCanApproveQuotationPricing(tx, session, {
+        id: quote.id,
+        plantId: quote.plantId,
+        createdById: quote.createdById,
+        approvalRequestedById: quote.approvalRequestedById,
+        pendingApproverUserId: quote.pendingApproverUserId,
+      });
       if (!canApprove) {
         throw new AppError(
           403,
@@ -1098,7 +1108,13 @@ export async function approveQuotation(session: SessionUser, quotationId: string
       }
       await tx.quotation.update({
         where: { id: quotationId },
-        data: { approvedById: session.userId, approvedAt: new Date(), approvalRequired: false },
+        data: {
+          approvedById: session.userId,
+          approvedAt: new Date(),
+          approvalRequired: false,
+          approvalRequestedById: null,
+          pendingApproverUserId: null,
+        },
       });
       await addLeadActivity(tx, {
         leadId: quote.leadId,
@@ -1167,6 +1183,8 @@ export async function sendQuotation(
               approvedById: session.userId,
               approvedAt: new Date(),
               approvalRequired: false,
+              approvalRequestedById: null,
+              pendingApproverUserId: null,
             },
           });
         } else {

@@ -6,8 +6,12 @@ import { resolveDraftEscalationTarget } from "@/modules/leads/draft-supervisor";
 type Tx = Prisma.TransactionClient;
 
 export type QuotationPricingApproverContext = {
+  id?: string;
   plantId: string;
   createdById: string;
+  /** Set when an employee has already requested senior price approval. */
+  approvalRequestedById?: string | null;
+  pendingApproverUserId?: string | null;
 };
 
 async function findEmployeeForUser(tx: Tx, userId: string, plantId?: string) {
@@ -22,6 +26,47 @@ async function findEmployeeForUser(tx: Tx, userId: string, plantId?: string) {
     where: { userId, deletedAt: null },
     select: { id: true, name: true, supervisorId: true },
   });
+}
+
+async function sessionIsSeniorOfUser(
+  tx: Tx,
+  session: SessionUser,
+  ownerUserId: string,
+  plantId: string,
+) {
+  if (!ownerUserId || ownerUserId === session.userId) return false;
+
+  const ownerEmp = await findEmployeeForUser(tx, ownerUserId, plantId);
+  if (!ownerEmp?.supervisorId) return false;
+
+  // Fast path: session employee is the reporting senior.
+  if (session.employeeId && ownerEmp.supervisorId === session.employeeId) {
+    return true;
+  }
+
+  const target = await resolveDraftEscalationTarget(tx, {
+    plantId,
+    ownerEmployeeId: ownerEmp.id,
+    ownerUserId,
+    allowPlantFallback: false,
+  });
+  if (target?.userId && target.userId === session.userId) return true;
+
+  const senior = await tx.employee.findFirst({
+    where: { id: ownerEmp.supervisorId, deletedAt: null },
+    select: { id: true, userId: true, email: true },
+  });
+  if (!senior) return false;
+  if (session.employeeId && senior.id === session.employeeId) return true;
+  if (senior.userId && senior.userId === session.userId) return true;
+
+  const email = senior.email?.trim().toLowerCase();
+  if (!email) return false;
+  const byEmail = await tx.user.findFirst({
+    where: { id: session.userId, email, disabledAt: null, deletedAt: null },
+    select: { id: true },
+  });
+  return Boolean(byEmail);
 }
 
 /**
@@ -94,29 +139,70 @@ export function sessionSkipsQuotationPricingApproval(session: SessionUser) {
   return isAdminSession(session);
 }
 
-/** Admin or the creator/requester's reporting senior may approve offer pricing. */
+async function resolvePendingApprovalActors(
+  tx: Tx,
+  quote: QuotationPricingApproverContext,
+): Promise<{ requestedById: string | null; pendingApproverUserId: string | null }> {
+  let requestedById = quote.approvalRequestedById?.trim() || null;
+  let pendingApproverUserId = quote.pendingApproverUserId?.trim() || null;
+  if ((requestedById && pendingApproverUserId) || !quote.id) {
+    return { requestedById, pendingApproverUserId };
+  }
+
+  // Backfill path for requests made before pendingApproverUserId was stored.
+  const event = await tx.auditEvent.findFirst({
+    where: {
+      action: "quotation.request_approval",
+      resource: "quotation",
+      resourceId: quote.id,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { userId: true, payload: true },
+  });
+  if (!event) return { requestedById, pendingApproverUserId };
+
+  requestedById = requestedById || event.userId || null;
+  const payload =
+    event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+      ? (event.payload as Record<string, unknown>)
+      : {};
+  const fromPayload =
+    typeof payload.approverUserId === "string" ? payload.approverUserId.trim() : "";
+  pendingApproverUserId = pendingApproverUserId || fromPayload || null;
+  return { requestedById, pendingApproverUserId };
+}
+
+/** Admin, Manager role, pending notified senior, or reporting senior may approve. */
 export async function sessionCanApproveQuotationPricing(
   tx: Tx,
   session: SessionUser,
   quote: QuotationPricingApproverContext,
 ): Promise<boolean> {
   if (isAdminSession(session)) return true;
-  if (session.userId === quote.createdById) return false;
-  const forCreator = await resolveQuotationPricingApprover(tx, quote);
-  if (forCreator?.userId && forCreator.userId === session.userId) return true;
-  // Direct check: creator employee reports to this session's employee/user.
-  const creatorEmp = await findEmployeeForUser(tx, quote.createdById, quote.plantId);
-  if (!creatorEmp?.supervisorId) return false;
-  const senior = await tx.employee.findFirst({
-    where: { id: creatorEmp.supervisorId, deletedAt: null },
-    select: { userId: true, email: true },
-  });
-  if (senior?.userId && senior.userId === session.userId) return true;
-  const email = senior?.email?.trim().toLowerCase();
-  if (!email) return false;
-  const byEmail = await tx.user.findFirst({
-    where: { id: session.userId, email, disabledAt: null, deletedAt: null },
-    select: { id: true },
-  });
-  return Boolean(byEmail);
+
+  const { requestedById, pendingApproverUserId } = await resolvePendingApprovalActors(tx, quote);
+
+  // Exact senior who was notified on "Request approval".
+  if (pendingApproverUserId && pendingApproverUserId === session.userId) {
+    return true;
+  }
+
+  // Manager approves other employees' quotations (not their own draft as self-approval).
+  const isOwnDraft = session.userId === quote.createdById && !requestedById;
+  const isOwnRequest = Boolean(requestedById && requestedById === session.userId);
+  if (session.roles.has("manager") && !isOwnDraft && !isOwnRequest) {
+    return true;
+  }
+
+  // Reporting senior of the person who requested approval (preferred).
+  if (requestedById && (await sessionIsSeniorOfUser(tx, session, requestedById, quote.plantId))) {
+    return true;
+  }
+
+  // Reporting senior of the quotation creator.
+  if (await sessionIsSeniorOfUser(tx, session, quote.createdById, quote.plantId)) {
+    return true;
+  }
+
+  return false;
 }

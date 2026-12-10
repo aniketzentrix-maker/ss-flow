@@ -1701,6 +1701,8 @@ model Quotation {
   includesMtc           Boolean          @default(false) @map("includes_mtc")
   thirdPartyInspection  Boolean          @default(false) @map("third_party_inspection")
   approvalRequired      Boolean          @default(false) @map("approval_required")
+  approvalRequestedById String?          @map("approval_requested_by_id") @db.Uuid
+  pendingApproverUserId String?          @map("pending_approver_user_id") @db.Uuid
   approvedById          String?          @map("approved_by_id") @db.Uuid
   approvedAt            DateTime?        @map("approved_at") @db.Timestamptz(6)
   createdById           String           @map("created_by_id") @db.Uuid

@@ -21,12 +21,20 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
     const data = [];
     for (const row of rows) {
       const summary = serializeQuotationSummary(row);
-      const cacheKey = `${row.plantId}:${row.createdBy.id}`;
+      const cacheKey = [
+        row.plantId,
+        row.createdBy.id,
+        row.approvalRequestedById ?? "",
+        row.pendingApproverUserId ?? "",
+      ].join(":");
       let viewerCanApprovePricing = canApproveCache.get(cacheKey);
       if (viewerCanApprovePricing === undefined) {
         viewerCanApprovePricing = await sessionCanApproveQuotationPricing(prisma, session, {
+          id: row.id,
           plantId: row.plantId,
           createdById: row.createdBy.id,
+          approvalRequestedById: row.approvalRequestedById,
+          pendingApproverUserId: row.pendingApproverUserId,
         });
         canApproveCache.set(cacheKey, viewerCanApprovePricing);
       }
