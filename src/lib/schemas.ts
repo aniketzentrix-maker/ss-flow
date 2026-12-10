@@ -1152,6 +1152,8 @@ export const leadItemsUpdateSchema = z.object({
         priceOffered: optionalLeadItemRate,
         /** Optional market/list rate; defaults to priceOffered when omitted. */
         marketPrice: optionalLeadItemRate,
+        /** Independent offer basis: PER_KG | PER_PIECE (same as lead create). */
+        pricingBasis: z.enum(["PER_KG", "PER_PIECE"]).nullable().optional(),
         notes: z.string().max(500).nullable().optional(),
         requiredDeliveryDate: z.string().max(32).nullable().optional(),
         promisedDeliveryDate: z.string().max(32).nullable().optional(),

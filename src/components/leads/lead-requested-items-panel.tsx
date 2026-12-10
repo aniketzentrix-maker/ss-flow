@@ -72,6 +72,13 @@ function isPerKgPricingBasis(pricingBasis: string | null | undefined, uom: strin
   return unit === "KG" || unit === "MT";
 }
 
+function effectivePricingBasis(
+  pricingBasis: string | null | undefined,
+  uom: string,
+): "PER_KG" | "PER_PIECE" {
+  return isPerKgPricingBasis(pricingBasis, uom) ? "PER_KG" : "PER_PIECE";
+}
+
 function offerRateUnitSuffix(pricingBasis: string | null | undefined, uom: string) {
   return isPerKgPricingBasis(pricingBasis, uom) ? " / kg" : " / pcs";
 }
@@ -239,6 +246,7 @@ export function LeadRequestedItemsPanel({
               estimatedWeight: estimatedWeight || null,
               priceOffered: offerRate || null,
               marketPrice: offerRate || null,
+              pricingBasis: effectivePricingBasis(draft.pricingBasis, draft.uom),
               requiredDeliveryDate: draft.requiredDeliveryDate || null,
               promisedDeliveryDate: draft.promisedDeliveryDate || null,
             },
@@ -611,21 +619,52 @@ export function LeadRequestedItemsPanel({
                 />
               </Field>
               <Field label="Rate (₹)">
-                <input
-                  className={fieldClass}
-                  type="number"
-                  min="0.01"
-                  step="any"
-                  value={draft.offerRate}
-                  onChange={(event) =>
-                    patchDraft({ offerRate: event.target.value })
-                  }
-                  placeholder="Required for quotation"
-                />
-                <span className="mt-1 block text-xs text-muted">
-                  Saved on this lead item and used when generating the final
-                  quotation.
-                </span>
+                <div className="space-y-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
+                        ₹
+                      </span>
+                      <input
+                        className={`${fieldClass} pl-7`}
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={draft.offerRate}
+                        onChange={(event) =>
+                          patchDraft({ offerRate: event.target.value })
+                        }
+                        placeholder={
+                          effectivePricingBasis(draft.pricingBasis, draft.uom) === "PER_PIECE"
+                            ? "Enter per pcs price"
+                            : "Enter per kg price"
+                        }
+                      />
+                    </div>
+                    <select
+                      className={fieldClass}
+                      aria-label="Price basis"
+                      value={effectivePricingBasis(draft.pricingBasis, draft.uom)}
+                      onChange={(event) =>
+                        patchDraft({
+                          pricingBasis:
+                            event.target.value === "PER_PIECE" ? "PER_PIECE" : "PER_KG",
+                        })
+                      }
+                    >
+                      <option value="PER_KG">kg</option>
+                      <option value="PER_PIECE">pcs</option>
+                    </select>
+                  </div>
+                  <span className="block text-[11px] font-medium text-info">
+                    {effectivePricingBasis(draft.pricingBasis, draft.uom) === "PER_PIECE"
+                      ? "Price in pcs — final amount = qty × rate + GST."
+                      : "Price in kg — final amount = est. weight × rate + GST."}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    Saved on this lead item and used when generating the final quotation.
+                  </span>
+                </div>
               </Field>
               <Field label="Est. weight (kg)">
                 <input

@@ -1485,6 +1485,7 @@ export type LeadItemPatchInput = {
   estimatedWeight?: string | null;
   priceOffered?: string | null;
   marketPrice?: string | null;
+  pricingBasis?: string | null;
   notes?: string | null;
   requiredDeliveryDate?: string | null;
   promisedDeliveryDate?: string | null;
@@ -1880,6 +1881,16 @@ export async function updateLeadItems(
         // Keep target/market/offer in sync when rate is set from the edit-item form
         // so final quotation pending-rate checks pass (same as lead create).
         const targetPrice = priceOffered;
+        const pricingBasis =
+          line.pricingBasis === undefined
+            ? undefined
+            : line.pricingBasis == null || !String(line.pricingBasis).trim()
+              ? null
+              : String(line.pricingBasis).trim().toUpperCase() === "PER_PIECE"
+                ? "PER_PIECE"
+                : String(line.pricingBasis).trim().toUpperCase() === "PER_KG"
+                  ? "PER_KG"
+                  : null;
         if (priceOffered !== undefined) {
           const prevOffer = current.priceOffered?.toString() ?? "";
           const nextOffer = priceOffered?.toString() ?? "";
@@ -1889,6 +1900,11 @@ export async function updateLeadItems(
           const prevMarket = current.marketPrice?.toString() ?? "";
           const nextMarket = marketPrice?.toString() ?? "";
           if (prevMarket !== nextMarket) offerRatesChanged = true;
+        }
+        if (pricingBasis !== undefined) {
+          const prevBasis = current.pricingBasis?.toString() ?? "";
+          const nextBasis = pricingBasis ?? "";
+          if (prevBasis !== nextBasis) offerRatesChanged = true;
         }
 
         await tx.leadItem.update({
@@ -1908,6 +1924,7 @@ export async function updateLeadItems(
             ...(priceOffered !== undefined ? { priceOffered } : {}),
             ...(marketPrice !== undefined ? { marketPrice } : {}),
             ...(targetPrice !== undefined ? { targetPrice } : {}),
+            ...(pricingBasis !== undefined ? { pricingBasis } : {}),
             notes: line.notes === undefined ? current.notes : line.notes?.trim() || null,
             specifications: specs as object,
             estimatedWeight: weightToStore ? new Decimal(weightToStore) : null,
