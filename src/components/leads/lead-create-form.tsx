@@ -1885,14 +1885,7 @@ function LeadItemFields({
             <span className="font-semibold">Notice:</span> Promised delivery ({formatShortInputDate(itemPromisedDeliveryDate)}) is later than required delivery ({formatShortInputDate(itemRequiredDeliveryDate)}) for this product.
           </div>
         ) : null}
-        <LeadField label="Description" className="md:col-span-2">
-          <input
-            className={fieldClass}
-            placeholder="Short description"
-            {...register(`items.${index}.description`)}
-          />
-        </LeadField>
-        <LeadField label="Remarks" className="md:col-span-2">
+        <LeadField label="Remarks" className="md:col-span-4">
           <input
             className={fieldClass}
             placeholder="Remarks"
