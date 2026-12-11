@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { usePost } from "@/components/use-post";
@@ -17,8 +18,18 @@ export type BellNote = {
 /** Lead-only links should open the Quotations dialog (older notifications). */
 function resolveNotificationHref(href: string | null) {
   if (!href) return null;
-  if (/^\/leads\/[^/?#]+$/.test(href)) return `${href}?open=quotations`;
-  return href;
+  try {
+    const url = new URL(href, window.location.origin);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith("/")) return null;
+    if (/^\/leads\/[^/]+\/?$/.test(url.pathname)) {
+      if (!url.searchParams.has("quotation") && url.searchParams.get("open") !== "quotations") {
+        url.searchParams.set("open", "quotations");
+      }
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
 }
 
 function isQuotationLeadHref(href: string | null) {
@@ -49,6 +60,7 @@ export function NotificationBell({
   const [notes, setNotes] = useState(initialNotes);
   const [unread, setUnread] = useState(initialUnread);
   const ref = useRef<HTMLDivElement>(null);
+  const router = useRouter();
   const { post, pending } = usePost();
 
   const refresh = useCallback(async () => {
@@ -179,7 +191,11 @@ export function NotificationBell({
                   <Link
                     key={note.id}
                     href={href}
-                    onClick={() => setOpen(false)}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setOpen(false);
+                      router.push(href);
+                    }}
                     className="block cursor-pointer border-b border-border px-4 py-3 last:border-b-0 transition hover:bg-accent-soft"
                   >
                     {body}

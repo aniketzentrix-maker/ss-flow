@@ -95,6 +95,22 @@ const actionPrimaryLinkClass =
 const whatsappButtonClass =
   "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-[#25D366] px-4 text-sm font-semibold text-white transition hover:bg-[#1ebe57] disabled:cursor-not-allowed disabled:opacity-60";
 
+// A stable target makes every quotation share reuse the same WhatsApp Web tab.
+const WHATSAPP_WINDOW_NAME = "ss-flow-whatsapp";
+let whatsappWindow: Window | null = null;
+
+function openWhatsAppWindow(url: string) {
+  // Keep the WindowProxy while this app tab is alive so repeated sends update
+  // the same WhatsApp tab instead of asking Chrome for another popup.
+  if (whatsappWindow && !whatsappWindow.closed) {
+    whatsappWindow.location.href = url;
+    whatsappWindow.focus();
+    return whatsappWindow;
+  }
+  whatsappWindow = window.open(url, WHATSAPP_WINDOW_NAME);
+  return whatsappWindow;
+}
+
 function validityLabel(validUntil: string, status: string) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
   const ms = new Date(validUntil).getTime() - Date.now();
@@ -362,7 +378,7 @@ export function LeadQuotationsPanel({
     const waUrl = buildWhatsAppClickToChatUrl(phone.e164Digits, message);
 
     // Open WhatsApp Web synchronously on the user click so the browser does not block it.
-    const waWindow = window.open(waUrl, "_blank");
+    const waWindow = openWhatsAppWindow(waUrl);
     const popupBlocked = !waWindow;
 
     setWhatsappSharing(true);
