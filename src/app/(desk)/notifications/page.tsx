@@ -7,8 +7,18 @@ import { MarkNotificationsRead } from "@/components/notification-actions";
 /** Older lead links should open the Quotations dialog. */
 function resolveNotificationHref(href: string | null) {
   if (!href) return undefined;
-  if (/^\/leads\/[^/?#]+$/.test(href)) return `${href}?open=quotations`;
-  return href;
+  try {
+    const url = new URL(href, "http://ss-flow.local");
+    if (url.origin !== "http://ss-flow.local" || !url.pathname.startsWith("/")) return undefined;
+    if (/^\/leads\/[^/]+\/?$/.test(url.pathname)) {
+      if (!url.searchParams.has("quotation") && url.searchParams.get("open") !== "quotations") {
+        url.searchParams.set("open", "quotations");
+      }
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return undefined;
+  }
 }
 
 export default async function NotificationsPage() {
