@@ -29,6 +29,7 @@ import {
   buildQuotationWhatsAppMessage,
   buildWhatsAppClickToChatUrl,
   indianMobileDigitsFromRaw,
+  openWhatsAppQuotationWindow,
   resolveWhatsAppPhone,
 } from "@/modules/leads/quotations/whatsapp-share";
 import { formatDate } from "@/lib/format";
@@ -361,9 +362,9 @@ export function LeadQuotationsPanel({
     });
     const waUrl = buildWhatsAppClickToChatUrl(phone.e164Digits, message);
 
-    // Open WhatsApp Web synchronously on the user click so the browser does not block it.
-    const waWindow = window.open(waUrl, "_blank");
-    const popupBlocked = !waWindow;
+    // Open/reuse a named WhatsApp Web window synchronously on click (avoids popup blockers
+    // and prevents a new tab on every share). Manually opened WhatsApp tabs cannot be claimed.
+    const { popupBlocked } = openWhatsAppQuotationWindow(waUrl);
 
     setWhatsappSharing(true);
     toast.info("Preparing quotation PDF…");

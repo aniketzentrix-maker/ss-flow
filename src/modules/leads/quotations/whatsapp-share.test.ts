@@ -4,7 +4,10 @@ import {
   buildQuotationWhatsAppMessage,
   buildWhatsAppClickToChatUrl,
   indianMobileDigitsFromRaw,
+  openWhatsAppQuotationWindow,
+  resetWhatsAppQuotationWindowForTests,
   resolveWhatsAppPhone,
+  WHATSAPP_QUOTATION_WINDOW_NAME,
 } from "@/modules/leads/quotations/whatsapp-share";
 
 test("indianMobileDigitsFromRaw prefills WhatsApp input from lead phone formats", () => {
@@ -40,6 +43,74 @@ test("buildWhatsAppClickToChatUrl encodes message for WhatsApp Web", () => {
   const url = buildWhatsAppClickToChatUrl("919410480440", "Hello Rahul\nQuote: QT-1");
   assert.ok(url.startsWith("https://web.whatsapp.com/send?phone=919410480440&text="));
   assert.ok(url.includes(encodeURIComponent("Hello Rahul\nQuote: QT-1")));
+});
+
+test("openWhatsAppQuotationWindow reuses a stable named browsing context", () => {
+  resetWhatsAppQuotationWindowForTests();
+
+  const calls: Array<{ url: string; target: string }> = [];
+  const fakeWindow = {
+    closed: false,
+    focus() {},
+  };
+
+  const previousWindow = globalThis.window;
+  // @ts-expect-error test stub
+  globalThis.window = {
+    open(url: string, target?: string) {
+      calls.push({ url, target: target ?? "" });
+      return fakeWindow;
+    },
+  };
+
+  try {
+    const first = openWhatsAppQuotationWindow(
+      "https://web.whatsapp.com/send?phone=919410480440&text=A",
+    );
+    assert.equal(first.popupBlocked, false);
+    assert.equal(first.reused, false);
+    assert.equal(calls[0]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
+
+    const second = openWhatsAppQuotationWindow(
+      "https://web.whatsapp.com/send?phone=919876543210&text=B",
+    );
+    assert.equal(second.popupBlocked, false);
+    assert.equal(second.reused, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
+    assert.equal(calls[1]?.url.includes("919876543210"), true);
+
+    fakeWindow.closed = true;
+    const afterClose = openWhatsAppQuotationWindow(
+      "https://web.whatsapp.com/send?phone=919111111111&text=C",
+    );
+    assert.equal(afterClose.reused, false);
+    assert.equal(calls[2]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
+  } finally {
+    // @ts-expect-error restore
+    globalThis.window = previousWindow;
+    resetWhatsAppQuotationWindowForTests();
+  }
+});
+
+test("openWhatsAppQuotationWindow reports popupBlocked when window.open returns null", () => {
+  resetWhatsAppQuotationWindowForTests();
+  const previousWindow = globalThis.window;
+  // @ts-expect-error test stub
+  globalThis.window = {
+    open() {
+      return null;
+    },
+  };
+  try {
+    const result = openWhatsAppQuotationWindow("https://web.whatsapp.com/send?phone=91&text=x");
+    assert.equal(result.popupBlocked, true);
+    assert.equal(result.window, null);
+  } finally {
+    // @ts-expect-error restore
+    globalThis.window = previousWindow;
+    resetWhatsAppQuotationWindowForTests();
+  }
 });
 
 test("buildQuotationWhatsAppMessage includes live fields and no fake attach claim", () => {
