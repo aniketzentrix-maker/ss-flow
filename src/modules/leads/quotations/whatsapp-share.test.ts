@@ -11,6 +11,70 @@ import {
   WHATSAPP_QUOTATION_WINDOW_NAME,
 } from "@/modules/leads/quotations/whatsapp-share";
 
+type OpenCall = { url: string; target: string };
+
+function installBrowserStubs(options?: {
+  openImpl?: (url: string, target?: string) => object | null;
+  openCalls?: OpenCall[];
+}) {
+  const openCalls = options?.openCalls ?? [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const root = globalThis as any;
+  const previous = {
+    window: root.window,
+    document: root.document,
+    sessionStorage: root.sessionStorage,
+  };
+
+  const defaultOpen = (url: string, target?: string) => {
+    openCalls.push({ url: String(url), target: target ?? "" });
+    return {
+      closed: false,
+      focus() {},
+      location: { href: "" },
+    };
+  };
+
+  root.window = {
+    location: { origin: "http://localhost:3000" },
+    open: options?.openImpl ?? defaultOpen,
+    setTimeout,
+  };
+  root.document = {
+    createElement() {
+      return {
+        style: {},
+        click() {},
+        remove() {},
+        set href(_value: string) {},
+      };
+    },
+    body: {
+      appendChild(node: unknown) {
+        return node;
+      },
+      removeChild(node: unknown) {
+        return node;
+      },
+    },
+  };
+  root.sessionStorage = {
+    setItem() {},
+    getItem() {
+      return null;
+    },
+  };
+
+  return {
+    openCalls,
+    restore() {
+      root.window = previous.window;
+      root.document = previous.document;
+      root.sessionStorage = previous.sessionStorage;
+    },
+  };
+}
+
 test("indianMobileDigitsFromRaw prefills WhatsApp input from lead phone formats", () => {
   assert.equal(indianMobileDigitsFromRaw("7307939550"), "7307939550");
   assert.equal(indianMobileDigitsFromRaw("+91 7307-939-550"), "7307939550");
@@ -54,44 +118,20 @@ test("buildWhatsAppNativeUrl uses whatsapp:// protocol", () => {
 test("openWhatsAppQuotationWindow uses one stable Web name and dedupes rapid launches", () => {
   resetWhatsAppQuotationWindowForTests();
 
-  const openCalls: Array<{ url: string; target: string }> = [];
   const fakeWeb = {
     closed: false,
     focus() {},
     location: { href: "" },
   };
-
-  const previousWindow = globalThis.window;
-  // @ts-expect-error test stub
-  globalThis.window = {
-    location: { origin: "http://localhost:3000" },
-    open(url: string, target?: string) {
-      openCalls.push({ url, target: target ?? "" });
-      if (String(url).startsWith("https://web.whatsapp.com")) {
-        return fakeWeb;
-      }
+  const openCalls: OpenCall[] = [];
+  const stubs = installBrowserStubs({
+    openCalls,
+    openImpl(url, target) {
+      openCalls.push({ url: String(url), target: target ?? "" });
+      if (String(url).startsWith("https://web.whatsapp.com")) return fakeWeb;
       return { closed: false, focus() {}, location: { href: "" } };
     },
-  };
-  // @ts-expect-error test stub
-  globalThis.document = {
-    createElement() {
-      return {
-        style: {},
-        click() {},
-        remove() {},
-        set href(_v: string) {},
-      };
-    },
-    body: { appendChild() {}, removeChild() {} },
-  };
-  // @ts-expect-error sessionStorage stub
-  globalThis.sessionStorage = {
-    setItem() {},
-    getItem() {
-      return null;
-    },
-  };
+  });
 
   try {
     const first = openWhatsAppQuotationWindow({
@@ -112,15 +152,13 @@ test("openWhatsAppQuotationWindow uses one stable Web name and dedupes rapid lau
       quotationLabel: "QT-2",
       message: "B",
     });
-    // Launch lock collapses rapid second click.
     assert.equal(second.mode, "deduped");
     assert.equal(
       openCalls.filter((call) => call.url.startsWith("https://web.whatsapp.com")).length,
       1,
     );
   } finally {
-    // @ts-expect-error restore
-    globalThis.window = previousWindow;
+    stubs.restore();
     resetWhatsAppQuotationWindowForTests();
   }
 });
@@ -128,38 +166,20 @@ test("openWhatsAppQuotationWindow uses one stable Web name and dedupes rapid lau
 test("after COOP-style detach, subsequent share does not open another web.whatsapp.com tab", () => {
   resetWhatsAppQuotationWindowForTests();
 
-  const openCalls: Array<{ url: string; target: string }> = [];
   const fakeWeb = {
     closed: false,
     focus() {},
     location: { href: "" },
   };
-
-  const previousWindow = globalThis.window;
-  // @ts-expect-error test stub
-  globalThis.window = {
-    location: { origin: "http://localhost:3000" },
-    open(url: string, target?: string) {
-      openCalls.push({ url, target: target ?? "" });
+  const openCalls: OpenCall[] = [];
+  const stubs = installBrowserStubs({
+    openCalls,
+    openImpl(url, target) {
+      openCalls.push({ url: String(url), target: target ?? "" });
       if (String(url).startsWith("https://web.whatsapp.com")) return fakeWeb;
       return { closed: false, focus() {}, location: { href: "" } };
     },
-    setTimeout,
-  };
-  // @ts-expect-error test stub
-  globalThis.document = {
-    createElement() {
-      return {
-        style: {},
-        click() {},
-        remove() {},
-        set href(_v: string) {},
-      };
-    },
-    body: { appendChild() {}, removeChild() {} },
-  };
-  // @ts-expect-error sessionStorage stub
-  globalThis.sessionStorage = { setItem() {}, getItem() { return null; } };
+  });
 
   try {
     openWhatsAppQuotationWindow({
@@ -170,10 +190,9 @@ test("after COOP-style detach, subsequent share does not open another web.whatsa
       message: "A",
     });
 
-    // Simulate COOP detachment: proxy looks closed, lock expired.
     fakeWeb.closed = true;
     const stateKey = "__ss_flow_whatsapp_window_manager__";
-    const state = (globalThis as Record<string, { lockUntil: number }>)[stateKey];
+    const state = (globalThis as Record<string, { lockUntil: number } | undefined>)[stateKey];
     if (state) state.lockUntil = 0;
 
     const second = openWhatsAppQuotationWindow({
@@ -191,31 +210,18 @@ test("after COOP-style detach, subsequent share does not open another web.whatsa
       "must not open a second web.whatsapp.com tab after COOP detach",
     );
   } finally {
-    // @ts-expect-error restore
-    globalThis.window = previousWindow;
+    stubs.restore();
     resetWhatsAppQuotationWindowForTests();
   }
 });
 
 test("openWhatsAppQuotationWindow reports popupBlocked when window.open returns null", () => {
   resetWhatsAppQuotationWindowForTests();
-  const previousWindow = globalThis.window;
-  // @ts-expect-error test stub
-  globalThis.window = {
-    location: { origin: "http://localhost:3000" },
-    open() {
+  const stubs = installBrowserStubs({
+    openImpl() {
       return null;
     },
-  };
-  // @ts-expect-error test stub
-  globalThis.document = {
-    createElement() {
-      return { style: {}, click() {}, remove() {}, set href(_v: string) {} };
-    },
-    body: { appendChild() {}, removeChild() {} },
-  };
-  // @ts-expect-error sessionStorage stub
-  globalThis.sessionStorage = { setItem() {}, getItem() { return null; } };
+  });
 
   try {
     const result = openWhatsAppQuotationWindow({
@@ -228,8 +234,7 @@ test("openWhatsAppQuotationWindow reports popupBlocked when window.open returns 
     assert.equal(result.popupBlocked, true);
     assert.equal(result.mode, "blocked");
   } finally {
-    // @ts-expect-error restore
-    globalThis.window = previousWindow;
+    stubs.restore();
     resetWhatsAppQuotationWindowForTests();
   }
 });
