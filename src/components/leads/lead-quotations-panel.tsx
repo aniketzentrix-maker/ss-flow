@@ -28,9 +28,11 @@ import {
 import {
   buildQuotationWhatsAppMessage,
   buildWhatsAppClickToChatUrl,
+  buildWhatsAppNativeUrl,
   indianMobileDigitsFromRaw,
   openWhatsAppQuotationWindow,
   resolveWhatsAppPhone,
+  WHATSAPP_QUOTATION_WINDOW_NAME,
 } from "@/modules/leads/quotations/whatsapp-share";
 import { formatDate } from "@/lib/format";
 import { toast } from "@/components/toast";
@@ -95,22 +97,6 @@ const actionPrimaryLinkClass =
 
 const whatsappButtonClass =
   "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-[#25D366] px-4 text-sm font-semibold text-white transition hover:bg-[#1ebe57] disabled:cursor-not-allowed disabled:opacity-60";
-
-// A stable target makes every quotation share reuse the same WhatsApp Web tab.
-const WHATSAPP_WINDOW_NAME = "ss-flow-whatsapp";
-let whatsappWindow: Window | null = null;
-
-function openWhatsAppWindow(url: string) {
-  // Keep the WindowProxy while this app tab is alive so repeated sends update
-  // the same WhatsApp tab instead of asking Chrome for another popup.
-  if (whatsappWindow && !whatsappWindow.closed) {
-    whatsappWindow.location.href = url;
-    whatsappWindow.focus();
-    return whatsappWindow;
-  }
-  whatsappWindow = window.open(url, WHATSAPP_WINDOW_NAME);
-  return whatsappWindow;
-}
 
 function validityLabel(validUntil: string, status: string) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
@@ -377,10 +363,18 @@ export function LeadQuotationsPanel({
       pdfUrl: null,
     });
     const waUrl = buildWhatsAppClickToChatUrl(phone.e164Digits, message);
+    const nativeUrl = buildWhatsAppNativeUrl(phone.e164Digits, message);
+    const quotationLabel = `${quote.quotationNumber} v${quote.version}`;
 
-    // Open/reuse a named WhatsApp Web window synchronously on click (avoids popup blockers
-    // and prevents a new tab on every share). Manually opened WhatsApp tabs cannot be claimed.
-    const { popupBlocked } = openWhatsAppQuotationWindow(waUrl);
+    // Synchronous launch from the click stack — all WhatsApp opens go through the
+    // centralized manager (never _blank, never a second web.whatsapp.com after COOP).
+    const launch = openWhatsAppQuotationWindow({
+      webUrl: waUrl,
+      nativeUrl,
+      phoneDisplay: phone.display,
+      quotationLabel,
+      message,
+    });
 
     setWhatsappSharing(true);
     toast.info("Preparing quotation PDF…");
@@ -390,9 +384,16 @@ export function LeadQuotationsPanel({
         `PDF saved (${filename}). In WhatsApp: attach → Documents → select this file → Send.`,
       );
 
-      if (popupBlocked) {
-        window.location.assign(waUrl);
+      if (launch.popupBlocked) {
+        // Last resort with the same stable name — never `_blank`.
+        window.open(waUrl, WHATSAPP_QUOTATION_WINDOW_NAME);
         return;
+      }
+
+      if (launch.mode === "native") {
+        toast.info(
+          "Updated WhatsApp share. If Web chat did not change, use the helper tab or your desktop app — extra Web tabs are blocked on purpose.",
+        );
       }
 
       const data = await actionPost.post<{ id?: string }>(
@@ -410,10 +411,6 @@ export function LeadQuotationsPanel({
       const messageText =
         error instanceof Error ? error.message : "Could not download quotation PDF.";
       toast.error(messageText);
-      if (popupBlocked) {
-        // Still open WhatsApp so the text message can be sent even if PDF failed.
-        window.location.assign(waUrl);
-      }
     } finally {
       setWhatsappSharing(false);
     }

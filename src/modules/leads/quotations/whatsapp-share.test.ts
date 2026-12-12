@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildQuotationWhatsAppMessage,
   buildWhatsAppClickToChatUrl,
+  buildWhatsAppNativeUrl,
   indianMobileDigitsFromRaw,
   openWhatsAppQuotationWindow,
   resetWhatsAppQuotationWindowForTests,
@@ -45,47 +46,150 @@ test("buildWhatsAppClickToChatUrl encodes message for WhatsApp Web", () => {
   assert.ok(url.includes(encodeURIComponent("Hello Rahul\nQuote: QT-1")));
 });
 
-test("openWhatsAppQuotationWindow reuses a stable named browsing context", () => {
+test("buildWhatsAppNativeUrl uses whatsapp:// protocol", () => {
+  const url = buildWhatsAppNativeUrl("919410480440", "Hello");
+  assert.equal(url.startsWith("whatsapp://send?phone=919410480440&text="), true);
+});
+
+test("openWhatsAppQuotationWindow uses one stable Web name and dedupes rapid launches", () => {
   resetWhatsAppQuotationWindowForTests();
 
-  const calls: Array<{ url: string; target: string }> = [];
-  const fakeWindow = {
+  const openCalls: Array<{ url: string; target: string }> = [];
+  const fakeWeb = {
     closed: false,
     focus() {},
+    location: { href: "" },
   };
 
   const previousWindow = globalThis.window;
   // @ts-expect-error test stub
   globalThis.window = {
+    location: { origin: "http://localhost:3000" },
     open(url: string, target?: string) {
-      calls.push({ url, target: target ?? "" });
-      return fakeWindow;
+      openCalls.push({ url, target: target ?? "" });
+      if (String(url).startsWith("https://web.whatsapp.com")) {
+        return fakeWeb;
+      }
+      return { closed: false, focus() {}, location: { href: "" } };
+    },
+  };
+  // @ts-expect-error test stub
+  globalThis.document = {
+    createElement() {
+      return {
+        style: {},
+        click() {},
+        remove() {},
+        set href(_v: string) {},
+      };
+    },
+    body: { appendChild() {}, removeChild() {} },
+  };
+  // @ts-expect-error sessionStorage stub
+  globalThis.sessionStorage = {
+    setItem() {},
+    getItem() {
+      return null;
     },
   };
 
   try {
-    const first = openWhatsAppQuotationWindow(
-      "https://web.whatsapp.com/send?phone=919410480440&text=A",
-    );
+    const first = openWhatsAppQuotationWindow({
+      webUrl: "https://web.whatsapp.com/send?phone=919410480440&text=A",
+      nativeUrl: "whatsapp://send?phone=919410480440&text=A",
+      phoneDisplay: "+91 9410480440",
+      quotationLabel: "QT-1",
+      message: "A",
+    });
     assert.equal(first.popupBlocked, false);
-    assert.equal(first.reused, false);
-    assert.equal(calls[0]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
+    assert.equal(first.mode, "web-create");
+    assert.equal(openCalls[0]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
 
-    const second = openWhatsAppQuotationWindow(
-      "https://web.whatsapp.com/send?phone=919876543210&text=B",
+    const second = openWhatsAppQuotationWindow({
+      webUrl: "https://web.whatsapp.com/send?phone=919876543210&text=B",
+      nativeUrl: "whatsapp://send?phone=919876543210&text=B",
+      phoneDisplay: "+91 9876543210",
+      quotationLabel: "QT-2",
+      message: "B",
+    });
+    // Launch lock collapses rapid second click.
+    assert.equal(second.mode, "deduped");
+    assert.equal(
+      openCalls.filter((call) => call.url.startsWith("https://web.whatsapp.com")).length,
+      1,
     );
-    assert.equal(second.popupBlocked, false);
-    assert.equal(second.reused, true);
-    assert.equal(calls.length, 2);
-    assert.equal(calls[1]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
-    assert.equal(calls[1]?.url.includes("919876543210"), true);
+  } finally {
+    // @ts-expect-error restore
+    globalThis.window = previousWindow;
+    resetWhatsAppQuotationWindowForTests();
+  }
+});
 
-    fakeWindow.closed = true;
-    const afterClose = openWhatsAppQuotationWindow(
-      "https://web.whatsapp.com/send?phone=919111111111&text=C",
+test("after COOP-style detach, subsequent share does not open another web.whatsapp.com tab", () => {
+  resetWhatsAppQuotationWindowForTests();
+
+  const openCalls: Array<{ url: string; target: string }> = [];
+  const fakeWeb = {
+    closed: false,
+    focus() {},
+    location: { href: "" },
+  };
+
+  const previousWindow = globalThis.window;
+  // @ts-expect-error test stub
+  globalThis.window = {
+    location: { origin: "http://localhost:3000" },
+    open(url: string, target?: string) {
+      openCalls.push({ url, target: target ?? "" });
+      if (String(url).startsWith("https://web.whatsapp.com")) return fakeWeb;
+      return { closed: false, focus() {}, location: { href: "" } };
+    },
+    setTimeout,
+  };
+  // @ts-expect-error test stub
+  globalThis.document = {
+    createElement() {
+      return {
+        style: {},
+        click() {},
+        remove() {},
+        set href(_v: string) {},
+      };
+    },
+    body: { appendChild() {}, removeChild() {} },
+  };
+  // @ts-expect-error sessionStorage stub
+  globalThis.sessionStorage = { setItem() {}, getItem() { return null; } };
+
+  try {
+    openWhatsAppQuotationWindow({
+      webUrl: "https://web.whatsapp.com/send?phone=919410480440&text=A",
+      nativeUrl: "whatsapp://send?phone=919410480440&text=A",
+      phoneDisplay: "+91 9410480440",
+      quotationLabel: "QT-1",
+      message: "A",
+    });
+
+    // Simulate COOP detachment: proxy looks closed, lock expired.
+    fakeWeb.closed = true;
+    const stateKey = "__ss_flow_whatsapp_window_manager__";
+    const state = (globalThis as Record<string, { lockUntil: number }>)[stateKey];
+    if (state) state.lockUntil = 0;
+
+    const second = openWhatsAppQuotationWindow({
+      webUrl: "https://web.whatsapp.com/send?phone=919876543210&text=B",
+      nativeUrl: "whatsapp://send?phone=919876543210&text=B",
+      phoneDisplay: "+91 9876543210",
+      quotationLabel: "QT-2",
+      message: "B",
+    });
+
+    assert.equal(second.mode, "native");
+    assert.equal(
+      openCalls.filter((call) => call.url.startsWith("https://web.whatsapp.com")).length,
+      1,
+      "must not open a second web.whatsapp.com tab after COOP detach",
     );
-    assert.equal(afterClose.reused, false);
-    assert.equal(calls[2]?.target, WHATSAPP_QUOTATION_WINDOW_NAME);
   } finally {
     // @ts-expect-error restore
     globalThis.window = previousWindow;
@@ -98,14 +202,31 @@ test("openWhatsAppQuotationWindow reports popupBlocked when window.open returns 
   const previousWindow = globalThis.window;
   // @ts-expect-error test stub
   globalThis.window = {
+    location: { origin: "http://localhost:3000" },
     open() {
       return null;
     },
   };
+  // @ts-expect-error test stub
+  globalThis.document = {
+    createElement() {
+      return { style: {}, click() {}, remove() {}, set href(_v: string) {} };
+    },
+    body: { appendChild() {}, removeChild() {} },
+  };
+  // @ts-expect-error sessionStorage stub
+  globalThis.sessionStorage = { setItem() {}, getItem() { return null; } };
+
   try {
-    const result = openWhatsAppQuotationWindow("https://web.whatsapp.com/send?phone=91&text=x");
+    const result = openWhatsAppQuotationWindow({
+      webUrl: "https://web.whatsapp.com/send?phone=91&text=x",
+      nativeUrl: "whatsapp://send?phone=91&text=x",
+      phoneDisplay: "+91",
+      quotationLabel: "QT",
+      message: "x",
+    });
     assert.equal(result.popupBlocked, true);
-    assert.equal(result.window, null);
+    assert.equal(result.mode, "blocked");
   } finally {
     // @ts-expect-error restore
     globalThis.window = previousWindow;

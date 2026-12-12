@@ -167,54 +167,10 @@ export function buildWhatsAppClickToChatUrl(e164Digits: string, message: string)
   return `https://web.whatsapp.com/send?phone=${phone}&text=${text}`;
 }
 
-/**
- * Stable browsing-context name so successive "Share on WhatsApp" clicks reuse one tab
- * instead of opening a new `_blank` tab each time.
- *
- * Limitation: browsers only reuse windows opened under this name by our app — a
- * WhatsApp Web tab the user opened manually cannot be discovered or claimed.
- */
-export const WHATSAPP_QUOTATION_WINDOW_NAME = "whatsapp_quotation_window";
-
-let whatsappQuotationWindow: Window | null = null;
-
-export type OpenWhatsAppQuotationWindowResult = {
-  window: Window | null;
-  popupBlocked: boolean;
-  /** True when we still held a live reference to the named window before this open. */
-  reused: boolean;
-};
-
-/** Test helper — clears the module-level window reference. */
-export function resetWhatsAppQuotationWindowForTests() {
-  whatsappQuotationWindow = null;
-}
-
-/**
- * Open (or reuse) the app-owned WhatsApp Web window with the given Click-to-Chat URL.
- * Call synchronously inside a user click handler to avoid popup blockers.
- */
-export function openWhatsAppQuotationWindow(url: string): OpenWhatsAppQuotationWindowResult {
-  if (typeof window === "undefined") {
-    return { window: null, popupBlocked: true, reused: false };
-  }
-
-  const existing = whatsappQuotationWindow;
-  const reused = Boolean(existing && !existing.closed);
-
-  // Same target name → browser navigates the existing named context (or creates one).
-  const opened = window.open(url, WHATSAPP_QUOTATION_WINDOW_NAME);
-  if (!opened) {
-    if (existing?.closed) whatsappQuotationWindow = null;
-    return { window: null, popupBlocked: true, reused: false };
-  }
-
-  whatsappQuotationWindow = opened;
-  try {
-    opened.focus();
-  } catch {
-    // Cross-origin focus can throw; navigation still succeeded.
-  }
-
-  return { window: opened, popupBlocked: false, reused };
-}
+export {
+  WHATSAPP_WEB_WINDOW_NAME as WHATSAPP_QUOTATION_WINDOW_NAME,
+  buildWhatsAppNativeUrl,
+  openWhatsAppQuotationWindow,
+  resetWhatsAppWindowManagerForTests as resetWhatsAppQuotationWindowForTests,
+  type OpenWhatsAppQuotationWindowResult,
+} from "@/modules/leads/quotations/whatsapp-window-manager";
