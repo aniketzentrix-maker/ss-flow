@@ -816,7 +816,6 @@ function LeadItemFields({
       packing: "Packing",
       cutProfile: "Cut Profile",
       cutProfileOther: "Other Cut Profile",
-      cutProfileRemarks: "Cut Profile Remarks",
       decorativeSubtype: "Decorative Subtype",
       sizeNote: "Size Note",
       breadth: "Breadth",

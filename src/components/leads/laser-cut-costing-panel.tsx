@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { money } from "@/lib/format";
 import {
   calculateLaserCutCosting,
   DEFAULT_LASER_COSTING_DEFAULTS,
@@ -34,48 +33,11 @@ function Field({
   );
 }
 
-function SummaryRow({
-  label,
-  value,
-  emphasize,
-}: {
-  label: string;
-  value: string | null;
-  emphasize?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-border/50 py-1.5 last:border-0">
-      <span className="text-xs text-muted">{label}</span>
-      <span
-        className={`text-sm tabular-nums ${emphasize ? "font-semibold text-foreground" : "text-foreground"}`}
-      >
-        {value ?? "—"}
-      </span>
-    </div>
-  );
-}
-
-function formatMoneyOrDash(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return null;
-  return money(value);
-}
-
-function formatNumOrDash(value: number | null | undefined, digits = 2) {
-  if (value == null || !Number.isFinite(value)) return null;
-  return value.toLocaleString("en-IN", {
-    maximumFractionDigits: digits,
-    minimumFractionDigits: 0,
-  });
-}
-
-function newByProductId() {
-  return `bp_${Math.random().toString(36).slice(2, 10)}`;
-}
-
 /** Keep sheet weight auto-calculated — never ask the user for kg unless needed. */
 function withLiveCalculation(next: LaserCostingPersistedState): LaserCostingPersistedState {
   const normalized: LaserCostingPersistedState = {
     ...next,
+    byProducts: [],
     sheetWeightSource: "calculated",
     densityKgM3: next.densityKgM3?.trim() || String(DEFAULT_LASER_COSTING_DEFAULTS.densityKgM3),
   };
@@ -104,7 +66,6 @@ export function LaserCutCostingPanel({
   finishedPartWeightKg?: number | null;
 }) {
   const [open, setOpen] = useState(true);
-  const [showByProduct, setShowByProduct] = useState(false);
   const seededThickness = useRef(false);
 
   const state = value ?? emptyLaserCostingPersistedState();
@@ -283,158 +244,6 @@ export function LaserCutCostingPanel({
                 onChange={(e) => patch({ scrapPricePerKg: e.target.value })}
               />
             </Field>
-          </div>
-
-          {/* Optional by-product — collapsed by default */}
-          <div className="rounded-lg border border-border/80 bg-muted/10">
-            <button
-              type="button"
-              className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-foreground"
-              onClick={() => setShowByProduct((v) => !v)}
-            >
-              <span>Material to party from scrap (by-product)</span>
-              <span className="text-muted">{showByProduct ? "Hide" : "Optional — show"}</span>
-            </button>
-            {showByProduct ? (
-              <div className="space-y-2 border-t border-border/60 px-3 py-3">
-                {state.byProducts.length === 0 ? (
-                  <p className="text-[11px] text-muted">No by-product rows yet.</p>
-                ) : null}
-                {state.byProducts.map((row, idx) => (
-                  <div key={row.id} className="grid gap-2 sm:grid-cols-4">
-                    <input
-                      className={`${fieldClass} sm:col-span-2`}
-                      placeholder="Dimensions / description (optional)"
-                      value={row.description}
-                      onChange={(e) => {
-                        const byProducts = state.byProducts.slice();
-                        byProducts[idx] = { ...row, description: e.target.value };
-                        patch({ byProducts });
-                      }}
-                    />
-                    <input
-                      className={fieldClass}
-                      type="number"
-                      min="0"
-                      placeholder="Pcs"
-                      value={row.quantity}
-                      onChange={(e) => {
-                        const byProducts = state.byProducts.slice();
-                        byProducts[idx] = { ...row, quantity: e.target.value };
-                        patch({ byProducts });
-                      }}
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        className={fieldClass}
-                        type="number"
-                        min="0"
-                        placeholder="Price ₹"
-                        value={row.rate}
-                        onChange={(e) => {
-                          const byProducts = state.byProducts.slice();
-                          byProducts[idx] = {
-                            ...row,
-                            rate: e.target.value,
-                            rateBasis: "flat",
-                          };
-                          patch({ byProducts });
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="shrink-0 text-xs text-danger hover:underline"
-                        onClick={() =>
-                          patch({
-                            byProducts: state.byProducts.filter((b) => b.id !== row.id),
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  className="text-xs font-medium text-[var(--accent)] hover:underline"
-                  onClick={() =>
-                    patch({
-                      byProducts: [
-                        ...state.byProducts,
-                        {
-                          id: newByProductId(),
-                          description: "",
-                          quantity: "",
-                          uom: "PCS",
-                          weightKg: "",
-                          rate: "",
-                          rateBasis: "flat",
-                        },
-                      ],
-                    })
-                  }
-                >
-                  + Add by-product
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          {/* Results only — no fake zeros */}
-          <div className="rounded-lg border border-border bg-muted/10 px-3 py-2">
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-              Calculated
-            </p>
-            {result.status === "incomplete" ? (
-              <p className="mb-2 text-xs text-amber-800">Missing: {result.missing.join(", ")}</p>
-            ) : null}
-            {result.status === "invalid" ? (
-              <p className="mb-2 text-xs text-danger">{result.errors.join(" · ")}</p>
-            ) : null}
-            <div className="grid gap-x-6 sm:grid-cols-2">
-              <SummaryRow
-                label="Sheet weight"
-                value={
-                  result.breakdown.sheetWeightKg != null
-                    ? `${formatNumOrDash(result.breakdown.sheetWeightKg, 3)} kg`
-                    : null
-                }
-              />
-              <SummaryRow
-                label="Time per sheet"
-                value={
-                  result.breakdown.timePerSheetMin != null
-                    ? `${formatNumOrDash(result.breakdown.timePerSheetMin)} min`
-                    : null
-                }
-              />
-              <SummaryRow
-                label="Material value"
-                value={formatMoneyOrDash(result.breakdown.materialCost)}
-              />
-              <SummaryRow
-                label="Cutting charge"
-                value={formatMoneyOrDash(result.breakdown.cuttingCost)}
-              />
-              <SummaryRow
-                label="Scrap realisation"
-                value={formatMoneyOrDash(result.breakdown.scrapCredit)}
-              />
-              <SummaryRow
-                label="By-product credit"
-                value={formatMoneyOrDash(result.breakdown.byProductCredit)}
-              />
-              <SummaryRow
-                label="Net price / sheet"
-                value={formatMoneyOrDash(result.breakdown.netSheetCost)}
-              />
-              <SummaryRow
-                label="Net price / pc"
-                value={formatMoneyOrDash(result.breakdown.netCostPerPiece)}
-                emphasize
-              />
-            </div>
           </div>
         </div>
       ) : null}

@@ -99,7 +99,6 @@ export type ProductSpecificationKey =
   | "productForm"
   | "cutProfile"
   | "cutProfileOther"
-  | "cutProfileRemarks"
   | "designReference"
   | "bundleReference"
   | "shapeDesign"
@@ -161,7 +160,6 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "thickness", label: "Thickness", unit: "mm" },
     { key: "finish", label: "Finish" },
     { key: "cutProfile", label: "Cut profile" },
-    { key: "cutProfileRemarks", label: "Cut profile remarks" },
     { key: "requiredDimensions", label: "Required dimensions" },
     { key: "designReference", label: "Design reference" },
   ],

@@ -389,11 +389,7 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
   assert.equal(otherField, undefined);
 
   const remarksField = laser.fields.find((field) => field.key === "cutProfileRemarks");
-  assert.ok(remarksField);
-  assert.equal(remarksField.type, "text");
-  assert.equal(remarksField.pricing, false);
-  assert.equal(fieldIsVisible(remarksField, { cutProfile: "Round Hole" }), true);
-  assert.equal(fieldIsVisible(remarksField, { cutProfile: "My custom die" }), true);
+  assert.equal(remarksField, undefined);
 
   assert.deepEqual(pricingFieldKeys(laser, {
     grade: "304",
@@ -403,22 +399,14 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
     dimensions: "100x100",
     designReference: "DRW-1",
   }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
-
-  assert.deepEqual(pricingFieldKeys(laser, {
-    grade: "304",
-    thickness: "1",
-    finish: "2B",
-    cutProfile: "Custom Profile",
-    cutProfileRemarks: "extra holes near rim",
-    dimensions: "100x100",
-    designReference: "DRW-1",
-  }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
 });
 
 test("design file type and size rules accept drawings and reject others", () => {
-  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "application/octet-stream", size: 1024 }), false);
+  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "application/octet-stream", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "part.dwg", type: "application/acad", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "nest.DWG", type: "application/x-autocad", size: 2048 }), true);
   assert.equal(isAllowedDesignFile({ name: "part.pdf", type: "application/pdf", size: 1024 }), false);
-  assert.equal(isAllowedDesignFile({ name: "part.dwg", type: "application/acad", size: 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "part.exe", type: "application/octet-stream", size: 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "huge.jpg", type: "image/jpeg", size: 11 * 1024 * 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "sketch.png", type: "image/png", size: 2048 }), true);

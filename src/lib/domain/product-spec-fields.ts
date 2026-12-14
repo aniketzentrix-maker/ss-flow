@@ -46,20 +46,6 @@ export const LASER_CUT_PROFILE_OPTIONS = [
   "Other",
 ] as const;
 
-/** Profiles that show optional Cut Profile Remarks. */
-export const CUT_PROFILES_NEEDING_REMARKS = [
-  "Custom Drawing / DXF Profile",
-  "Multiple Hole Pattern",
-  "Jug Body Custom Profile",
-  "Jug Handle Profile",
-  "Custom Profile",
-] as const;
-
-export function cutProfileNeedsRemarks(value: string | null | undefined) {
-  const trimmed = (value ?? "").trim();
-  return (CUT_PROFILES_NEEDING_REMARKS as readonly string[]).includes(trimmed);
-}
-
 export function cutProfileIsOther(value: string | null | undefined) {
   return (value ?? "").trim() === "Other";
 }
@@ -142,17 +128,33 @@ export const DROPPED_FORM_SPEC_KEYS = [
 
 export const DESIGN_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const DESIGN_FILE_MAX_COUNT = 5;
-/** File picker accept list — image extensions + MIME types for Windows dialogs. */
-export const DESIGN_FILE_ACCEPT = ".png,.jpg,.jpeg,image/png,image/jpeg";
+/** File picker accept list — images + CAD drawings (DXF/DWG) for laser cut references. */
+export const DESIGN_FILE_ACCEPT =
+  ".png,.jpg,.jpeg,.dxf,.dwg,image/png,image/jpeg,image/vnd.dxf,application/dxf,application/x-dxf,application/acad,application/x-acad,application/autocad_dwg,application/x-autocad,image/x-dwg,application/octet-stream";
+export const DESIGN_FILE_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg"]);
+export const DESIGN_FILE_CAD_EXTENSIONS = new Set(["dxf", "dwg"]);
+export const DESIGN_FILE_EXTENSIONS = new Set([
+  ...DESIGN_FILE_IMAGE_EXTENSIONS,
+  ...DESIGN_FILE_CAD_EXTENSIONS,
+]);
 export const DESIGN_FILE_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/jpg",
   "image/pjpeg",
+  "image/vnd.dxf",
+  "image/x-dwg",
+  "application/dxf",
+  "application/x-dxf",
+  "application/acad",
+  "application/x-acad",
+  "application/autocad_dwg",
+  "application/x-autocad",
+  "application/dwg",
+  "application/x-dwg",
   "application/octet-stream",
 ]);
-export const DESIGN_FILE_EXTENSIONS = new Set(["png", "jpg", "jpeg"]);
-export const DESIGN_FILE_FORMAT_HINT = "PNG, JPG, JPEG";
+export const DESIGN_FILE_FORMAT_HINT = "PNG, JPG, JPEG, DXF, DWG";
 
 const circleFields: ProductSpecField[] = [
   { key: "grade", label: "Grade", type: "select", required: true, pricing: true },
@@ -225,13 +227,6 @@ const laserCutFarmaConfig: ProductSpecConfig = {
       required: true,
       pricing: true,
       placeholder: "Type cut profile name…",
-    },
-    {
-      key: "cutProfileRemarks",
-      label: "Cut Profile Remarks",
-      type: "text",
-      pricing: false,
-      placeholder: "Optional notes for this cut profile",
     },
     { key: "dimensions", label: "Required dimensions", type: "text", required: true, pricing: true },
     { key: "designReference", label: "Design reference / drawing", type: "text", pricing: true },
@@ -542,7 +537,6 @@ const SPEC_LABELS: Record<string, string> = {
   sizeNote: "Size Note",
   cutProfile: "Cut Profile",
   cutProfileOther: "Other Cut Profile",
-  cutProfileRemarks: "Cut Profile Remarks",
   dimensions: "Required dimensions",
   designReference: "Design reference",
   designFiles: "Design files",
@@ -955,10 +949,15 @@ export function isAllowedDesignFile(file: { name: string; type: string; size: nu
   const ext = designFileExtension(file.name);
   if (!DESIGN_FILE_EXTENSIONS.has(ext)) return false;
   if (file.size <= 0 || file.size > DESIGN_FILE_MAX_BYTES) return false;
-  if (file.type && !DESIGN_FILE_MIME_TYPES.has(file.type) && file.type !== "application/octet-stream") {
-    return false;
-  }
-  return true;
+
+  const type = (file.type || "").trim().toLowerCase();
+  // Empty / generic binary is common for CAD picks on Windows.
+  if (!type || type === "application/octet-stream") return true;
+  if (DESIGN_FILE_MIME_TYPES.has(type)) return true;
+  // CAD MIME labels vary by OS — trust the extension when it is dxf/dwg.
+  if (DESIGN_FILE_CAD_EXTENSIONS.has(ext) && type.startsWith("application/")) return true;
+  if (DESIGN_FILE_IMAGE_EXTENSIONS.has(ext) && type.startsWith("image/")) return true;
+  return false;
 }
 
 export function extractDesignFileIds(specs: Record<string, unknown> | undefined) {

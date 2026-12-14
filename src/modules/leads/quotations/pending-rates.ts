@@ -109,9 +109,6 @@ export function buildPendingRateSpecParts(item: LeadItemLineSource): string[] {
   const cutProfileOther = specText(specs.cutProfileOther);
   if (cutProfileOther) parts.push(cutProfileOther);
 
-  const cutProfileRemarks = specText(specs.cutProfileRemarks);
-  if (cutProfileRemarks) parts.push(cutProfileRemarks);
-
   const dimensions = specText(specs.dimensions);
   if (dimensions) parts.push(dimensions);
 
