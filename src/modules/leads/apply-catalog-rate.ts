@@ -642,6 +642,7 @@ const NON_PRICING_SPEC_KEYS = new Set([
   "productVariantId",
   "designFiles",
   "designReference",
+  "_laserCosting",
 ]);
 
 function formSpecsFromLeadItem(specifications: unknown): Record<string, string> {

@@ -44,8 +44,6 @@ import {
   STALE_SPECIFICATION_CODE,
   activePricingMatchKeys,
   buildNormalizedPricingFingerprint,
-  cutProfileIsOther,
-  cutProfileNeedsRemarks,
   specFieldLabel,
 } from "@/lib/domain/product-spec-fields";
 import { normalizeProductGst } from "@/lib/domain/gst";
@@ -66,6 +64,14 @@ import {
   formatPerPieceWeightLabel,
   requiresDimensionsForPieceWeight,
 } from "@/modules/leads/estimate-item-weight";
+import { LaserCutCostingPanel } from "@/components/leads/laser-cut-costing-panel";
+import {
+  extractLaserCostingFromSpecs,
+  LASER_COSTING_SPEC_KEY,
+  mergeLaserCostingIntoSpecs,
+  stripLaserCostingFromSpecs,
+  type LaserCostingPersistedState,
+} from "@/lib/domain/laser-cut-costing";
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
@@ -136,6 +142,8 @@ type LeadItemValues = {
   parentProductId: string;
   productVariantId: string;
   specifications: Record<string, string>;
+  /** Laser Cut Farma costing — persisted under specifications._laserCosting on save. */
+  laserCosting: LaserCostingPersistedState | null;
   size: string;
   quantity: string;
   uom: string;
@@ -204,6 +212,7 @@ function emptyItem(uom: string): LeadItemValues {
     parentProductId: "",
     productVariantId: "",
     specifications: {},
+    laserCosting: null,
     size: "",
     quantity: "1",
     uom,
@@ -224,20 +233,51 @@ function emptyItem(uom: string): LeadItemValues {
   };
 }
 
+function splitSpecsAndLaserCosting(raw: unknown): {
+  specifications: Record<string, string>;
+  laserCosting: LaserCostingPersistedState | null;
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { specifications: {}, laserCosting: null };
+  }
+  const record = raw as Record<string, unknown>;
+  const laserCosting = extractLaserCostingFromSpecs(record);
+  const stripped = stripLaserCostingFromSpecs(record);
+  const specifications: Record<string, string> = {};
+  for (const [key, value] of Object.entries(stripped)) {
+    if (value == null || typeof value === "object") continue;
+    specifications[key] = String(value);
+  }
+  return { specifications, laserCosting };
+}
+
 function normalizeDraftSnapshot(
   snapshot: Partial<FormValues> | null | undefined,
   defaultUom: string,
 ): Partial<FormValues> {
   if (!snapshot || typeof snapshot !== "object") return {};
   const items = Array.isArray(snapshot.items)
-    ? snapshot.items.map((line) => ({
-        ...emptyItem(defaultUom),
-        ...(line && typeof line === "object" ? line : {}),
-        specifications:
-          line && typeof line === "object" && line.specifications && typeof line.specifications === "object"
-            ? (line.specifications as Record<string, string>)
-            : {},
-      }))
+    ? snapshot.items.map((line) => {
+        const split =
+          line && typeof line === "object"
+            ? splitSpecsAndLaserCosting(
+                (line as LeadItemValues).laserCosting
+                  ? {
+                      ...((line as LeadItemValues).specifications ?? {}),
+                      [LASER_COSTING_SPEC_KEY]: (line as LeadItemValues).laserCosting,
+                    }
+                  : (line as { specifications?: unknown }).specifications,
+              )
+            : { specifications: {}, laserCosting: null };
+        return {
+          ...emptyItem(defaultUom),
+          ...(line && typeof line === "object" ? line : {}),
+          specifications: split.specifications,
+          laserCosting:
+            (line && typeof line === "object" && (line as LeadItemValues).laserCosting) ||
+            split.laserCosting,
+        };
+      })
     : undefined;
   return {
     ...snapshot,
@@ -633,6 +673,10 @@ function LeadItemFields({
   const selectedSpecs =
     (useWatch({ control, name: `items.${index}.specifications` }) as Record<string, string> | undefined) ??
     EMPTY_SPECIFICATIONS;
+  const laserCosting = useWatch({
+    control,
+    name: `items.${index}.laserCosting`,
+  }) as LaserCostingPersistedState | null | undefined;
   const uom = useWatch({ control, name: `items.${index}.uom` });
   const quantity = useWatch({ control, name: `items.${index}.quantity` }) ?? "";
   const unitPrice = useWatch({ control, name: `items.${index}.unitPrice` }) ?? "";
@@ -909,16 +953,6 @@ function LeadItemFields({
       }
     }
 
-    // Laser Cut Farma: remarks / Other free-text only for matching profiles
-    if (config?.id === "laser_cut_farma" && key === "cutProfile") {
-      if (!cutProfileNeedsRemarks(value)) {
-        delete nextSpecs.cutProfileRemarks;
-      }
-      if (!cutProfileIsOther(value)) {
-        delete nextSpecs.cutProfileOther;
-      }
-    }
-
     // Wire: If productForm changed and is not cut piece, clear cutLengthMm
     if (config?.id === "wire" && key === "productForm") {
       if (!/cut/i.test(value)) {
@@ -1027,6 +1061,7 @@ function LeadItemFields({
                 setValue(`items.${index}.productVariantId`, "");
                 setValue(`items.${index}.productId`, "");
                 setValue(`items.${index}.specifications`, {});
+                setValue(`items.${index}.laserCosting`, null);
                 setValue(`items.${index}.uom`, "");
                 setValue(`items.${index}.unitPrice`, "");
                 const parent = products.find(
@@ -1142,8 +1177,12 @@ function LeadItemFields({
                   field.key === "finish" ||
                   field.key === "finishOrCondition") &&
                 canManageProducts;
+              // Explicit allowCreate (e.g. Cut Profile) works even with a fixed option list —
+              // custom values stay on the lead (draftOnly), not product masters.
               const allowCreate =
-                field.allowCreate !== false && !fixedOptions && canManageProducts;
+                field.allowCreate === true ||
+                (field.allowCreate !== false && !fixedOptions && canManageProducts);
+              const draftOnly = draftMaster || (Boolean(fixedOptions) && field.allowCreate === true);
               return (
                 <LeadField key={field.key} label={field.label} required={field.required}>
                   <CreatableSpecSelect
@@ -1154,12 +1193,12 @@ function LeadItemFields({
                     onChange={(val) => handleSpecChange(field.key, val)}
                     options={fixedOptions ?? optionsFor(field.key)}
                     canCreate={allowCreate}
-                    draftOnly={draftMaster}
-                    categoryId={fixedOptions ? undefined : categoryId}
-                    productId={fixedOptions ? undefined : parentProductId}
+                    draftOnly={draftOnly}
+                    categoryId={fixedOptions && field.allowCreate !== true ? undefined : categoryId}
+                    productId={fixedOptions && field.allowCreate !== true ? undefined : parentProductId}
                     placeholder={field.placeholder}
                     ariaLabel={
-                      fixedOptions ? `Select ${field.label}` : `Select or add ${field.label}`
+                      allowCreate ? `Select or add ${field.label}` : `Select ${field.label}`
                     }
                   />
                 </LeadField>
@@ -1417,6 +1456,26 @@ function LeadItemFields({
               </span>
             ) : null}
           </p>
+        ) : null}
+
+        {config?.id === "laser_cut_farma" && selectedParent ? (
+          <LaserCutCostingPanel
+            grade={selectedSpecs.grade || null}
+            thicknessMm={
+              selectedSpecs.thicknessConvertedMm?.trim() ||
+              selectedSpecs.thickness?.trim() ||
+              null
+            }
+            value={laserCosting}
+            onChange={(next) =>
+              setValue(`items.${index}.laserCosting`, next, { shouldDirty: true })
+            }
+            finishedPartWeightKg={
+              weightCalculation.status === "calculated" && weightCalculation.unitWeightKg != null
+                ? Number(weightCalculation.unitWeightKg)
+                : null
+            }
+          />
         ) : null}
 
         <LeadField label="Quantity" required>
@@ -2268,7 +2327,10 @@ export function LeadCreateForm({
         productVariantId: ratePendingLine
           ? undefined
           : line.productVariantId || undefined,
-        specifications: line.specifications,
+        specifications: mergeLaserCostingIntoSpecs(
+          line.specifications as Record<string, unknown>,
+          line.laserCosting,
+        ),
         size: line.size || undefined,
         quantity: normalizeQty(line.quantity),
         uom: line.uom?.trim() || defaultUom,

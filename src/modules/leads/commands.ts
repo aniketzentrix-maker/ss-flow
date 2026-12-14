@@ -42,6 +42,11 @@ import {
   resolveExactPricedVariant,
   resolveProductFieldConfig,
 } from "@/lib/domain/product-spec-fields";
+import {
+  extractLaserCostingFromSpecs,
+  LASER_COSTING_SPEC_KEY,
+  type LaserCostingPersistedState,
+} from "@/lib/domain/laser-cut-costing";
 import { isValidGstin, leadIdentityPatch } from "@/modules/leads/duplicates";
 import {
   isCashCustomer,
@@ -234,6 +239,10 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
     ) {
       throw new AppError(400, "VALIDATION", "Each line needs a product, description, or specification.");
     }
+    // Preserve nested laser costing before string-only spec rebuild strips objects.
+    const incomingLaserCosting: LaserCostingPersistedState | null = extractLaserCostingFromSpecs(
+      line.specifications as Record<string, unknown> | undefined,
+    );
     let parentProductId = line.parentProductId;
     if (parentProductId) {
       const parentProduct = parentById.get(parentProductId);
@@ -320,6 +329,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
           formSpecs.diameter ?? variant.diameterMm?.toString() ?? savedVariantSpecs.diameter,
         ...formSpecs,
         variantDisplayName: variant.displayName ?? undefined,
+        ...(incomingLaserCosting ? { [LASER_COSTING_SPEC_KEY]: incomingLaserCosting } : {}),
       };
     } else if (parentProductId) {
       // Price-pending lead items are allowed: store parent + specs without a catalog rate.
@@ -336,6 +346,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       line.specifications = {
         ...formSpecs,
         ratePending: true,
+        ...(incomingLaserCosting ? { [LASER_COSTING_SPEC_KEY]: incomingLaserCosting } : {}),
       };
       if (!line.itemDescription?.trim() && parent?.name) {
         line.itemDescription = parent.name;
@@ -404,7 +415,9 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       uom,
       quantity: line.quantity,
       specs: Object.fromEntries(
-        Object.entries(specs).map(([key, value]) => [key, String(value ?? "")]),
+        Object.entries(specs)
+          .filter(([, value]) => value == null || typeof value !== "object")
+          .map(([key, value]) => [key, String(value ?? "")]),
       ),
     });
     if (

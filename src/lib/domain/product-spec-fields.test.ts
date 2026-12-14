@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cutProfileIsOther,
-  cutProfileNeedsRemarks,
   extractDesignFileIds,
   fieldIsVisible,
   findBestVariantForSpecs,
@@ -11,7 +9,6 @@ import {
   isAllowedDimensionSpecValue,
   isConfigurableSpecPlaceholder,
   isProductComingSoon,
-  LASER_CUT_PROFILE_OPTIONS,
   missingRequiredSpecFields,
   normalizePricingSpecValue,
   pricingFieldKeys,
@@ -384,33 +381,19 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
   assert.ok(laser);
   const cutProfileField = laser.fields.find((field) => field.key === "cutProfile");
   assert.ok(cutProfileField);
-  assert.equal(cutProfileField.allowCreate, false);
-  assert.equal(cutProfileField.placeholder, "Select Cut Profile...");
-  assert.deepEqual(cutProfileField.options, [...LASER_CUT_PROFILE_OPTIONS]);
-  assert.equal(LASER_CUT_PROFILE_OPTIONS.length, 13);
-  assert.ok(LASER_CUT_PROFILE_OPTIONS.includes("Other"));
+  assert.equal(cutProfileField.type, "text");
+  assert.equal(cutProfileField.placeholder, "Type cut profile name…");
+  assert.equal(cutProfileField.required, true);
 
   const otherField = laser.fields.find((field) => field.key === "cutProfileOther");
-  assert.ok(otherField);
-  assert.equal(otherField.required, true);
-  assert.equal(otherField.pricing, false);
-  assert.equal(fieldIsVisible(otherField, { cutProfile: "Round Hole" }), false);
-  assert.equal(fieldIsVisible(otherField, { cutProfile: "Other" }), true);
-  assert.equal(cutProfileIsOther("Other"), true);
+  assert.equal(otherField, undefined);
 
   const remarksField = laser.fields.find((field) => field.key === "cutProfileRemarks");
   assert.ok(remarksField);
+  assert.equal(remarksField.type, "text");
   assert.equal(remarksField.pricing, false);
-  assert.equal(
-    fieldIsVisible(remarksField, { cutProfile: "Round Hole" }),
-    false,
-  );
-  assert.equal(
-    fieldIsVisible(remarksField, { cutProfile: "Custom Profile" }),
-    true,
-  );
-  assert.equal(cutProfileNeedsRemarks("Multiple Hole Pattern"), true);
-  assert.equal(cutProfileNeedsRemarks("Oval Slot"), false);
+  assert.equal(fieldIsVisible(remarksField, { cutProfile: "Round Hole" }), true);
+  assert.equal(fieldIsVisible(remarksField, { cutProfile: "My custom die" }), true);
 
   assert.deepEqual(pricingFieldKeys(laser, {
     grade: "304",

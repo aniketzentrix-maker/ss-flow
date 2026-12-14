@@ -100,6 +100,8 @@ export const ALWAYS_HIDDEN_SPEC_KEYS = [
   "ratePending",
   "productionRemarks",
   "seedMetadata",
+  /** Nested laser-cut costing payload on lead items — not a product pricing field. */
+  "_laserCosting",
   "sku",
   "thicknessInputUnit",
   "thicknessGauge",
@@ -219,24 +221,10 @@ const laserCutFarmaConfig: ProductSpecConfig = {
     {
       key: "cutProfile",
       label: "Cut Profile",
-      type: "select",
-      required: true,
-      pricing: true,
-      allowCreate: false,
-      placeholder: "Select Cut Profile...",
-      options: LASER_CUT_PROFILE_OPTIONS,
-    },
-    {
-      key: "cutProfileOther",
-      label: "Other Cut Profile",
       type: "text",
       required: true,
-      pricing: false,
-      placeholder: "Enter cut profile name…",
-      showWhen: {
-        key: "cutProfile",
-        match: "Other",
-      },
+      pricing: true,
+      placeholder: "Type cut profile name…",
     },
     {
       key: "cutProfileRemarks",
@@ -244,10 +232,6 @@ const laserCutFarmaConfig: ProductSpecConfig = {
       type: "text",
       pricing: false,
       placeholder: "Optional notes for this cut profile",
-      showWhen: {
-        key: "cutProfile",
-        match: [...CUT_PROFILES_NEEDING_REMARKS],
-      },
     },
     { key: "dimensions", label: "Required dimensions", type: "text", required: true, pricing: true },
     { key: "designReference", label: "Design reference / drawing", type: "text", pricing: true },
