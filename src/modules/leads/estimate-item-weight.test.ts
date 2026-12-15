@@ -208,6 +208,45 @@ test("farma PCS uses sheet-blank formula with L×B in inches", () => {
   assert.equal(formatPerPieceWeightLabel(result.unitWeightKg), "367 g / pc");
 });
 
+test("laser cut farma PCS uses Required dimensions (mm) as circle diameter", () => {
+  // 18" = 457.2 mm, T 0.6 → Size²×4×T g = 324×4×0.6 = 777.6 g = 0.7776 kg
+  const fromMm = calculateLeadItemWeightKg({
+    configId: "laser_cut_farma",
+    uom: "PCS",
+    quantity: "57",
+    specs: { thickness: "0.6", dimensions: "457.2", dimensionsInputUnit: "mm" },
+  });
+  assert.equal(fromMm.status, "calculated");
+  if (fromMm.status !== "calculated") return;
+  assert.equal(fromMm.unitWeightKg, "0.778");
+  assert.equal(fromMm.totalWeightKg, "44.323");
+
+  const fromInch = calculateLeadItemWeightKg({
+    configId: "laser_cut_farma",
+    uom: "PCS",
+    quantity: "1",
+    specs: {
+      thickness: "0.6",
+      dimensionsInputUnit: "inch",
+      dimensionsInch: "18",
+      dimensions: "457.2",
+    },
+  });
+  assert.equal(fromInch.status, "calculated");
+  if (fromInch.status !== "calculated") return;
+  assert.equal(fromInch.unitWeightKg, "0.778");
+
+  const fromPair = calculateLeadItemWeightKg({
+    configId: "laser_cut_farma",
+    uom: "PCS",
+    quantity: "1",
+    specs: { thickness: "0.8", dimensions: "1000x2000" },
+  });
+  assert.equal(fromPair.status, "calculated");
+  if (fromPair.status !== "calculated") return;
+  assert.equal(fromPair.unitWeightKg, "12.56");
+});
+
 test("blank uses sheet blank formula", () => {
   const kg = estimateLeadItemWeightKg({
     configId: "blank",
