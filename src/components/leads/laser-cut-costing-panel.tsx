@@ -1,14 +1,53 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { money } from "@/lib/format";
 import {
   calculateLaserCutCosting,
+  calculateSheetWeightKgFromDensityFactor,
   DEFAULT_LASER_COSTING_DEFAULTS,
   emptyLaserCostingPersistedState,
   laserCostingStatusLabel,
   persistedStateToInput,
+  roundWeight,
   type LaserCostingPersistedState,
 } from "@/lib/domain/laser-cut-costing";
+
+/** Brochure inch formula W×L×7.85×T, applied after converting mm sheet size to metres. */
+function sheetTotalWeightKg(state: LaserCostingPersistedState): number | null {
+  const widthMm = Number(state.sheetWidthMm);
+  const lengthMm = Number(state.sheetLengthMm);
+  const thicknessMm = Number(state.sheetThicknessMm);
+  if (
+    ![widthMm, lengthMm, thicknessMm].every((n) => Number.isFinite(n) && n > 0)
+  ) {
+    return null;
+  }
+  return roundWeight(
+    calculateSheetWeightKgFromDensityFactor(widthMm, lengthMm, thicknessMm, 7.85),
+  );
+}
+
+function formatWeightKg(value: number): string {
+  return value.toLocaleString("en-IN", {
+    maximumFractionDigits: 3,
+    minimumFractionDigits: 0,
+  });
+}
+
+function formatNum(value: number, digits = 2): string {
+  return value.toLocaleString("en-IN", {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: 0,
+  });
+}
+
+function parseOrderQuantity(raw: string | null | undefined): number | null {
+  if (raw == null || !String(raw).trim()) return null;
+  const n = Number(String(raw).trim());
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
 
 const fieldClass =
   "h-10 w-full rounded-[10px] border border-border bg-card px-3 text-sm text-foreground outline-none transition placeholder:text-muted/70 focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25";
@@ -33,19 +72,45 @@ function Field({
   );
 }
 
+function SummaryRow({
+  label,
+  value,
+  emphasize,
+}: {
+  label: string;
+  value: string | null;
+  emphasize?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-border/50 py-1.5 last:border-0">
+      <span className="text-xs text-muted">{label}</span>
+      <span
+        className={`text-sm tabular-nums ${emphasize ? "font-semibold text-foreground" : "text-foreground"}`}
+      >
+        {value ?? "—"}
+      </span>
+    </div>
+  );
+}
+
 /** Keep sheet weight auto-calculated — never ask the user for kg unless needed. */
-function withLiveCalculation(next: LaserCostingPersistedState): LaserCostingPersistedState {
+function withLiveCalculation(
+  next: LaserCostingPersistedState,
+  orderQuantity: number | null,
+): LaserCostingPersistedState {
   const normalized: LaserCostingPersistedState = {
     ...next,
     byProducts: [],
     sheetWeightSource: "calculated",
     densityKgM3: next.densityKgM3?.trim() || String(DEFAULT_LASER_COSTING_DEFAULTS.densityKgM3),
   };
-  const result = calculateLaserCutCosting(persistedStateToInput(normalized));
+  const result = calculateLaserCutCosting(
+    persistedStateToInput(normalized, { orderQuantity }),
+  );
+  const totalWeightKg = sheetTotalWeightKg(normalized);
   return {
     ...normalized,
-    sheetWeightKg:
-      result.breakdown.sheetWeightKg != null ? String(result.breakdown.sheetWeightKg) : "",
+    sheetWeightKg: totalWeightKg != null ? String(totalWeightKg) : "",
     status: result.status,
     breakdown: result.status === "calculated" ? result.breakdown : null,
     updatedAt: new Date().toISOString(),
@@ -55,11 +120,14 @@ function withLiveCalculation(next: LaserCostingPersistedState): LaserCostingPers
 export function LaserCutCostingPanel({
   grade,
   thicknessMm,
+  orderQuantity: orderQuantityRaw,
   value,
   onChange,
 }: {
   grade?: string | null;
   thicknessMm?: string | null;
+  /** Lead item quantity — used for cutting time and sheets required. */
+  orderQuantity?: string | number | null;
   value: LaserCostingPersistedState | null | undefined;
   onChange: (next: LaserCostingPersistedState) => void;
   /** Kept for API compat; finished-part weight is not shown in the simplified UI. */
@@ -69,6 +137,9 @@ export function LaserCutCostingPanel({
   const seededThickness = useRef(false);
 
   const state = value ?? emptyLaserCostingPersistedState();
+  const orderQuantity = parseOrderQuantity(
+    orderQuantityRaw == null ? null : String(orderQuantityRaw),
+  );
 
   useEffect(() => {
     const t = (thicknessMm ?? "").trim();
@@ -79,12 +150,15 @@ export function LaserCutCostingPanel({
     }
     seededThickness.current = true;
     onChange(
-      withLiveCalculation({
-        ...state,
-        sheetThicknessMm: t,
-        grade: grade?.trim() || state.grade,
-        sheetWeightSource: "calculated",
-      }),
+      withLiveCalculation(
+        {
+          ...state,
+          sheetThicknessMm: t,
+          grade: grade?.trim() || state.grade,
+          sheetWeightSource: "calculated",
+        },
+        orderQuantity,
+      ),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thicknessMm]);
@@ -92,22 +166,48 @@ export function LaserCutCostingPanel({
   useEffect(() => {
     const g = grade?.trim();
     if (!g || state.grade === g) return;
-    onChange(withLiveCalculation({ ...state, grade: g, sheetWeightSource: "calculated" }));
+    onChange(
+      withLiveCalculation(
+        { ...state, grade: g, sheetWeightSource: "calculated" },
+        orderQuantity,
+      ),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grade]);
 
+  // Recalculate persisted breakdown when lead quantity changes.
+  useEffect(() => {
+    if (!value) return;
+    const next = withLiveCalculation(state, orderQuantity);
+    if (
+      next.status === state.status &&
+      next.breakdown?.totalCosting === state.breakdown?.totalCosting &&
+      next.breakdown?.orderQuantity === state.breakdown?.orderQuantity &&
+      next.breakdown?.cuttingCost === state.breakdown?.cuttingCost
+    ) {
+      return;
+    }
+    onChange(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderQuantity]);
+
   const result = useMemo(
-    () => calculateLaserCutCosting(persistedStateToInput(state)),
-    [state],
+    () => calculateLaserCutCosting(persistedStateToInput(state, { orderQuantity })),
+    [state, orderQuantity],
   );
+
+  const totalWeightKg = useMemo(() => sheetTotalWeightKg(state), [state]);
 
   function patch(partial: Partial<LaserCostingPersistedState>) {
     onChange(
-      withLiveCalculation({
-        ...state,
-        ...partial,
-        sheetWeightSource: "calculated",
-      }),
+      withLiveCalculation(
+        {
+          ...state,
+          ...partial,
+          sheetWeightSource: "calculated",
+        },
+        orderQuantity,
+      ),
     );
   }
 
@@ -120,6 +220,13 @@ export function LaserCutCostingPanel({
           ? "text-amber-800 bg-amber-50 border-amber-200"
           : "text-muted bg-muted/40 border-border";
 
+  const b = result.breakdown;
+  const recoveryPct = Number(state.recoveryPct);
+  const scrapPct =
+    Number.isFinite(recoveryPct) && recoveryPct >= 0 && recoveryPct <= 100
+      ? 100 - recoveryPct
+      : null;
+
   return (
     <section className="md:col-span-4 rounded-[12px] border border-border bg-card/80 shadow-sm">
       <button
@@ -131,7 +238,7 @@ export function LaserCutCostingPanel({
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-foreground">Laser cutting costing</h3>
           <p className="mt-0.5 text-[11px] text-muted">
-            Sheet size, nesting & rates — weight and totals calculate automatically.
+            Sheet size, nesting & rates — total costing uses order quantity.
           </p>
         </div>
         <span
@@ -143,7 +250,6 @@ export function LaserCutCostingPanel({
 
       {open ? (
         <div className="space-y-4 border-t border-border px-4 py-4">
-          {/* Excel-aligned inputs only */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Sheet width (mm)">
               <input
@@ -244,6 +350,89 @@ export function LaserCutCostingPanel({
                 onChange={(e) => patch({ scrapPricePerKg: e.target.value })}
               />
             </Field>
+            <Field
+              label="Total weight / sheet (kg)"
+              hint="W × L × 7.85 × T (inch formula; mm inputs auto-converted)"
+            >
+              <input
+                className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
+                readOnly
+                disabled
+                placeholder="Enter sheet width, length & thickness"
+                value={totalWeightKg != null ? formatWeightKg(totalWeightKg) : ""}
+              />
+            </Field>
+          </div>
+
+          <div className="rounded-lg border border-border bg-muted/10 px-3 py-2">
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Total costing
+            </p>
+            {orderQuantity == null ? (
+              <p className="mb-2 text-xs text-amber-800">
+                Enter a valid order quantity to calculate cutting time and total costing.
+              </p>
+            ) : null}
+            {result.status === "incomplete" ? (
+              <p className="mb-2 text-xs text-amber-800">Missing: {result.missing.join(", ")}</p>
+            ) : null}
+            {result.status === "invalid" ? (
+              <p className="mb-2 text-xs text-danger">{result.errors.join(" · ")}</p>
+            ) : null}
+            <div className="grid gap-x-6 sm:grid-cols-2">
+              <SummaryRow
+                label="Order qty"
+                value={orderQuantity != null ? `${formatNum(orderQuantity, 0)} pcs` : null}
+              />
+              <SummaryRow
+                label="Sheets required"
+                value={
+                  b.sheetsRequired != null ? `${formatNum(b.sheetsRequired, 0)} sheets` : null
+                }
+              />
+              <SummaryRow
+                label="Total material kg"
+                value={
+                  b.totalMaterialKg != null ? `${formatWeightKg(b.totalMaterialKg)} kg` : null
+                }
+              />
+              <SummaryRow
+                label={`Scrap kg${scrapPct != null ? ` (${formatNum(scrapPct, 0)}%)` : ""}`}
+                value={b.scrapKg != null ? `${formatWeightKg(b.scrapKg)} kg` : null}
+              />
+              <SummaryRow
+                label="Material cost"
+                value={b.materialCost != null ? money(b.materialCost) : null}
+              />
+              <SummaryRow
+                label="Cutting time"
+                value={
+                  b.totalCuttingMin != null ? `${formatNum(b.totalCuttingMin)} min` : null
+                }
+              />
+              <SummaryRow
+                label="Cutting charge"
+                value={b.cuttingCost != null ? money(b.cuttingCost) : null}
+              />
+              <SummaryRow
+                label="Scrap credit (−)"
+                value={b.scrapCredit != null ? money(b.scrapCredit) : null}
+              />
+              <SummaryRow
+                label="Total costing"
+                value={b.totalCosting != null ? money(b.totalCosting) : null}
+                emphasize
+              />
+              <SummaryRow
+                label="Cost / pc"
+                value={b.netCostPerPiece != null ? money(b.netCostPerPiece) : null}
+                emphasize
+              />
+            </div>
+            <p className="mt-2 text-[11px] text-muted">
+              Total = material (sheet kg × sheets × ₹/kg) + cutting (qty × sec ÷ 60 × ₹/min) −
+              scrap (total kg × (100 − recovery)% × scrap ₹/kg)
+            </p>
           </div>
         </div>
       ) : null}

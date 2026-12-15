@@ -9,7 +9,7 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 1;
+export const LASER_COSTING_CALC_VERSION = 2;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -58,6 +58,15 @@ export type LaserCutCostingInput = {
   recoveryPct: number | null;
   additionalCostPerSheet: number | null;
   byProducts: LaserByProductInput[];
+  /**
+   * Lead item order quantity (pcs). When set, total costing uses:
+   * sheets = ceil(qty / pcsPerSheet),
+   * material = sheetKg × sheets × ₹/kg,
+   * cutting = (qty × sec/pc / 60) × ₹/min,
+   * scrap = totalKg × (1 − recovery) × scrap ₹/kg,
+   * total = material + cutting − scrap.
+   */
+  orderQuantity: number | null;
 };
 
 export type LaserCutCostingBreakdown = {
@@ -74,6 +83,17 @@ export type LaserCutCostingBreakdown = {
   netCostPerPiece: number | null;
   /** Yield-adjusted sheet costing: NetSheet / (Weight × Utilization). Not finished-part ₹/kg. */
   netCostPerKgYieldAdjusted: number | null;
+  /** Order qty used for total costing (null = per-sheet Excel mode). */
+  orderQuantity: number | null;
+  sheetsRequired: number | null;
+  /** Sheet kg × sheets required for the order. */
+  totalMaterialKg: number | null;
+  /** Scrap kg = totalMaterialKg × (1 − recovery). */
+  scrapKg: number | null;
+  /** Total cutting minutes for the order qty. */
+  totalCuttingMin: number | null;
+  /** Order total: material + cutting − scrap (− by-product). */
+  totalCosting: number | null;
 };
 
 export type LaserCutCostingResult = {
@@ -205,7 +225,10 @@ export function emptyLaserCostingPersistedState(
   };
 }
 
-export function persistedStateToInput(state: LaserCostingPersistedState): LaserCutCostingInput {
+export function persistedStateToInput(
+  state: LaserCostingPersistedState,
+  options?: { orderQuantity?: number | null },
+): LaserCutCostingInput {
   return {
     sheetWidthMm: parseOptionalNumber(state.sheetWidthMm),
     sheetLengthMm: parseOptionalNumber(state.sheetLengthMm),
@@ -230,6 +253,10 @@ export function persistedStateToInput(state: LaserCostingPersistedState): LaserC
       rate: parseOptionalNumber(row.rate),
       rateBasis: row.rateBasis,
     })),
+    orderQuantity:
+      options?.orderQuantity != null && Number.isFinite(options.orderQuantity)
+        ? options.orderQuantity
+        : null,
   };
 }
 
@@ -247,7 +274,23 @@ function emptyBreakdown(source: LaserWeightSource): LaserCutCostingBreakdown {
     netSheetCost: null,
     netCostPerPiece: null,
     netCostPerKgYieldAdjusted: null,
+    orderQuantity: null,
+    sheetsRequired: null,
+    totalMaterialKg: null,
+    scrapKg: null,
+    totalCuttingMin: null,
+    totalCosting: null,
   };
+}
+
+/** Cutting minutes for an order: qty × sec/pc ÷ 60. */
+export function calculateOrderCuttingMin(orderQuantity: number, timePerPieceSec: number): number {
+  return (orderQuantity * timePerPieceSec) / 60;
+}
+
+/** Sheets needed to cover order qty at the given nest density. */
+export function calculateSheetsRequired(orderQuantity: number, piecesPerSheet: number): number {
+  return Math.ceil(orderQuantity / piecesPerSheet);
 }
 
 /**
@@ -312,6 +355,11 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     errors.push("Additional cost per sheet cannot be negative");
   }
 
+  const useOrderQty = input.orderQuantity != null;
+  if (useOrderQty) {
+    requirePositive(input.orderQuantity, "Order quantity");
+  }
+
   const touched =
     [
       input.sheetWidthMm,
@@ -325,6 +373,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
       input.cuttingRatePerMin,
       input.recoveryPct,
       input.utilizationPct,
+      input.orderQuantity,
     ].some((v) => v != null) || input.byProducts.some((row) => row.description.trim() || row.rate != null);
 
   if (!touched && missing.length) {
@@ -372,17 +421,41 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     sheetWeightKg = roundWeight(input.sheetWeightKg!);
   }
 
+  const recoveryFraction = input.recoveryPct! / 100;
+  const additionalCost = roundMoney(input.additionalCostPerSheet ?? 0);
   const timePerSheetMin = roundTime(
     calculateTimePerSheetMin(input.piecesPerSheet!, input.timePerPieceSec!),
   );
-  const materialCost = roundMoney(sheetWeightKg * input.materialPricePerKg!);
-  const cuttingCost = roundMoney(timePerSheetMin * input.cuttingRatePerMin!);
-  const additionalCost = roundMoney(input.additionalCostPerSheet ?? 0);
-  const subtotal = roundMoney(materialCost + cuttingCost + additionalCost);
 
-  const recoveryFraction = input.recoveryPct! / 100;
-  // Excel convention: Recovery = usable fraction; scrap share = 1 − Recovery.
-  const scrapCredit = roundMoney(sheetWeightKg * (1 - recoveryFraction) * input.scrapPricePerKg!);
+  let orderQuantity: number | null = null;
+  let sheetsRequired: number | null = null;
+  let totalMaterialKg: number | null = null;
+  let scrapKg: number | null = null;
+  let totalCuttingMin: number | null = null;
+  let materialCost: number;
+  let cuttingCost: number;
+  let scrapCredit: number;
+
+  if (useOrderQty) {
+    // Order total costing: material (all sheets) + cutting (order time) − scrap.
+    orderQuantity = input.orderQuantity!;
+    sheetsRequired = calculateSheetsRequired(orderQuantity, input.piecesPerSheet!);
+    totalMaterialKg = roundWeight(sheetWeightKg * sheetsRequired);
+    scrapKg = roundWeight(totalMaterialKg * (1 - recoveryFraction));
+    totalCuttingMin = roundTime(
+      calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec!),
+    );
+    materialCost = roundMoney(totalMaterialKg * input.materialPricePerKg!);
+    cuttingCost = roundMoney(totalCuttingMin * input.cuttingRatePerMin!);
+    scrapCredit = roundMoney(scrapKg * input.scrapPricePerKg!);
+  } else {
+    // Legacy per-sheet Excel mode.
+    materialCost = roundMoney(sheetWeightKg * input.materialPricePerKg!);
+    cuttingCost = roundMoney(timePerSheetMin * input.cuttingRatePerMin!);
+    scrapCredit = roundMoney(sheetWeightKg * (1 - recoveryFraction) * input.scrapPricePerKg!);
+  }
+
+  const subtotal = roundMoney(materialCost + cuttingCost + additionalCost);
 
   let byProductCredit = 0;
   for (const row of input.byProducts) {
@@ -400,7 +473,8 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     byProductCredit = roundMoney(byProductCredit + credit);
   }
 
-  const netSheetCost = roundMoney(subtotal - scrapCredit - byProductCredit);
+  const totalCosting = roundMoney(subtotal - scrapCredit - byProductCredit);
+  const netSheetCost = totalCosting;
   if (netSheetCost < 0) {
     return {
       status: "invalid",
@@ -419,16 +493,25 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
         netSheetCost,
         netCostPerPiece: null,
         netCostPerKgYieldAdjusted: null,
+        orderQuantity,
+        sheetsRequired,
+        totalMaterialKg,
+        scrapKg,
+        totalCuttingMin,
+        totalCosting,
       },
       calcVersion: LASER_COSTING_CALC_VERSION,
     };
   }
 
-  const netCostPerPiece = roundMoney(netSheetCost / input.piecesPerSheet!);
+  const netCostPerPiece = roundMoney(
+    useOrderQty ? netSheetCost / orderQuantity! : netSheetCost / input.piecesPerSheet!,
+  );
 
   let netCostPerKgYieldAdjusted: number | null = null;
+  const yieldWeightKg = totalMaterialKg ?? sheetWeightKg;
   if (input.utilizationPct != null && input.utilizationPct > 0) {
-    const recoveredKg = sheetWeightKg * (input.utilizationPct / 100);
+    const recoveredKg = yieldWeightKg * (input.utilizationPct / 100);
     if (recoveredKg > 0) {
       netCostPerKgYieldAdjusted = roundMoney(netSheetCost / recoveredKg);
     }
@@ -451,6 +534,12 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
       netSheetCost,
       netCostPerPiece,
       netCostPerKgYieldAdjusted,
+      orderQuantity,
+      sheetsRequired,
+      totalMaterialKg,
+      scrapKg,
+      totalCuttingMin,
+      totalCosting,
     },
     calcVersion: LASER_COSTING_CALC_VERSION,
   };

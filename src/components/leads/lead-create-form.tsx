@@ -1487,26 +1487,6 @@ function LeadItemFields({
           </p>
         ) : null}
 
-        {config?.id === "laser_cut_farma" && selectedParent ? (
-          <LaserCutCostingPanel
-            grade={selectedSpecs.grade || null}
-            thicknessMm={
-              selectedSpecs.thicknessConvertedMm?.trim() ||
-              selectedSpecs.thickness?.trim() ||
-              null
-            }
-            value={laserCosting}
-            onChange={(next) =>
-              setValue(`items.${index}.laserCosting`, next, { shouldDirty: true })
-            }
-            finishedPartWeightKg={
-              weightCalculation.status === "calculated" && weightCalculation.unitWeightKg != null
-                ? Number(weightCalculation.unitWeightKg)
-                : null
-            }
-          />
-        ) : null}
-
         <LeadField label="Quantity" required>
           <input
             className={fieldClass}
@@ -1555,6 +1535,27 @@ function LeadItemFields({
             <span className="mt-1 block text-xs text-danger">{weightCalculation.message}</span>
           ) : null}
         </LeadField>
+
+        {config?.id === "laser_cut_farma" && selectedParent ? (
+          <LaserCutCostingPanel
+            grade={selectedSpecs.grade || null}
+            thicknessMm={
+              selectedSpecs.thicknessConvertedMm?.trim() ||
+              selectedSpecs.thickness?.trim() ||
+              null
+            }
+            orderQuantity={quantity}
+            value={laserCosting}
+            onChange={(next) =>
+              setValue(`items.${index}.laserCosting`, next, { shouldDirty: true })
+            }
+            finishedPartWeightKg={
+              weightCalculation.status === "calculated" && weightCalculation.unitWeightKg != null
+                ? Number(weightCalculation.unitWeightKg)
+                : null
+            }
+          />
+        ) : null}
 
         {(() => {
           const matchedVariant = variants.find((variant) => variant.id === selectedVariantId);

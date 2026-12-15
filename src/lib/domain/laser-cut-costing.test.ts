@@ -32,6 +32,7 @@ const KEY_RING: LaserCutCostingInput = {
   recoveryPct: 60,
   additionalCostPerSheet: 0,
   byProducts: [],
+  orderQuantity: null,
 };
 
 test("sheet weight: density kg/m³ matches 7.85 factor formula", () => {
@@ -180,6 +181,7 @@ test("missing inputs → incomplete; empty → not_started", () => {
     recoveryPct: null,
     additionalCostPerSheet: 0,
     byProducts: [],
+    orderQuantity: null,
   });
   assert.equal(empty.status, "not_started");
 
@@ -217,6 +219,46 @@ test("utilization omitted → net/kg null; division safe", () => {
   assert.equal(result.status, "calculated");
   assert.equal(result.breakdown.netCostPerKgYieldAdjusted, null);
   assert.ok(result.breakdown.netCostPerPiece != null);
+});
+
+test("order total costing: material + qty cutting − scrap from recovery", () => {
+  // Sheet 1250×2120×0.6 → 12.4815 kg; recovery 74% → scrap 26%
+  // qty 57 / 12 pcs/sheet → 5 sheets; cutting = 57×20/60 = 19 min × ₹20
+  const result = calculateLaserCutCosting({
+    sheetWidthMm: 1250,
+    sheetLengthMm: 2120,
+    sheetThicknessMm: 0.6,
+    densityKgM3: DEFAULT_STEEL_DENSITY_KG_M3,
+    sheetWeightKg: null,
+    sheetWeightSource: "calculated",
+    piecesPerSheet: 12,
+    utilizationPct: null,
+    timePerPieceSec: 20,
+    materialPricePerKg: 200,
+    scrapPricePerKg: 65,
+    cuttingRatePerMin: 20,
+    recoveryPct: 74,
+    additionalCostPerSheet: 0,
+    byProducts: [],
+    orderQuantity: 57,
+  });
+  assert.equal(result.status, "calculated");
+  const b = result.breakdown;
+  assert.equal(b.sheetsRequired, 5);
+  assert.equal(b.orderQuantity, 57);
+  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 12.482) < 0.01);
+  assert.ok(b.totalMaterialKg != null && Math.abs(b.totalMaterialKg - b.sheetWeightKg! * 5) < 0.01);
+  assert.ok(b.scrapKg != null && Math.abs(b.scrapKg - b.totalMaterialKg! * 0.26) < 0.01);
+  assert.equal(b.totalCuttingMin, 19);
+  assert.equal(b.cuttingCost, 380);
+  assert.ok(b.materialCost != null && Math.abs(b.materialCost - b.totalMaterialKg! * 200) < 0.02);
+  assert.ok(b.scrapCredit != null && Math.abs(b.scrapCredit - b.scrapKg! * 65) < 0.02);
+  assert.ok(b.totalCosting != null);
+  assert.equal(
+    b.totalCosting,
+    Math.round((b.materialCost! + b.cuttingCost! - b.scrapCredit!) * 100) / 100,
+  );
+  assert.ok(b.netCostPerPiece != null && Math.abs(b.netCostPerPiece - b.totalCosting! / 57) < 0.01);
 });
 
 test("specs merge / strip / extract for persistence", () => {
