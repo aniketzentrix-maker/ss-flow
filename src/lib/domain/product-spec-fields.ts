@@ -110,6 +110,10 @@ export const ALWAYS_HIDDEN_SPEC_KEYS = [
   "outerDiameterMmInputUnit",
   "outerDiameterMmInch",
   "outerDiameterMmConvertedMm",
+  "dimensionsInputUnit",
+  "dimensionsInch",
+  "dimensionsCm",
+  "dimensionsConvertedMm",
 ] as const;
 
 /** Fields dropped from new lead items; old records may still contain them. */

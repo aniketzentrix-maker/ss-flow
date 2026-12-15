@@ -2,15 +2,51 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   catalogNumberDisplayParts,
+  cmInputToMm,
+  dimensionsDisplayParts,
   inchInputToMm,
   inchDimensionDisplayParts,
   lengthDisplayToken,
+  linearInputToMm,
   thicknessDisplayParts,
 } from "@/lib/domain/dimension-units";
 
 test("inch to mm", () => {
   assert.equal(inchInputToMm("8"), 203.2);
   assert.equal(inchInputToMm('8.5"'), 215.9);
+});
+
+test("cm to mm and linear input", () => {
+  assert.equal(cmInputToMm("45.72"), 457.2);
+  assert.equal(linearInputToMm("18", "inch"), 457.2);
+  assert.equal(linearInputToMm("45.72", "cm"), 457.2);
+  assert.equal(linearInputToMm("457.2", "mm"), 457.2);
+});
+
+test("required dimensions display respects mm / cm / inch", () => {
+  assert.equal(
+    dimensionsDisplayParts({
+      dimensionsInputUnit: "inch",
+      dimensionsInch: "18",
+      dimensions: "457.2",
+    })?.converted,
+    "18 inch",
+  );
+  assert.equal(
+    dimensionsDisplayParts({
+      dimensionsInputUnit: "cm",
+      dimensionsCm: "45.72",
+      dimensions: "457.2",
+    })?.converted,
+    "45.72 cm",
+  );
+  assert.equal(
+    dimensionsDisplayParts({
+      dimensionsInputUnit: "mm",
+      dimensions: "457.2",
+    })?.converted,
+    "457.2 mm",
+  );
 });
 
 test("thickness display with gauge shows only gauge", () => {

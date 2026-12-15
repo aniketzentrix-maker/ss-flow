@@ -25,6 +25,7 @@ import {
   LeadDimensionMmField,
   type LeadDimensionSpecKey,
 } from "@/components/leads/lead-dimension-mm-field";
+import { LeadDimensionsUnitField } from "@/components/leads/lead-dimensions-unit-field";
 import { isInchConvertibleSpecKey } from "@/lib/domain/dimension-units";
 import { AlertCallout } from "@/components/alert-callout";
 import { toast } from "@/components/toast";
@@ -1257,6 +1258,23 @@ function LeadItemFields({
               );
             }
 
+            if (field.key === "dimensions") {
+              return (
+                <LeadField key={field.key} label={field.label} required={field.required}>
+                  <LeadDimensionsUnitField
+                    label={field.label}
+                    specs={selectedSpecs}
+                    required={field.required}
+                    disabled={!selectedParent}
+                    onSpecsChange={(next) => {
+                      setValue(`items.${index}.specifications`, next);
+                      syncVariantAndUom(next);
+                    }}
+                  />
+                </LeadField>
+              );
+            }
+
             return (
               <LeadField key={field.key} label={field.label} required={field.required}>
                 <div className="space-y-3">
@@ -1416,6 +1434,18 @@ function LeadItemFields({
                       categoryId={categoryId}
                       parentProductId={parentProductId}
                       onSharedUnitChange={(mm) => setValue(`items.${index}.gaugeThicknessMm`, mm)}
+                      onSpecsChange={(next) => setValue(`items.${index}.specifications`, next)}
+                    />
+                  </LeadField>
+                );
+              }
+              if (key === "dimensions") {
+                return (
+                  <LeadField key={key} label={specLabel(key)}>
+                    <LeadDimensionsUnitField
+                      label={specLabel(key)}
+                      specs={selectedSpecs}
+                      disabled={!selectedParent}
                       onSpecsChange={(next) => setValue(`items.${index}.specifications`, next)}
                     />
                   </LeadField>

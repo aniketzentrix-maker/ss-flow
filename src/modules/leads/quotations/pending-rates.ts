@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/errors";
+import { dimensionsDisplayText } from "@/lib/domain/dimension-units";
 import {
   buildLeadItemLineTitle,
   type LeadItemLineSource,
@@ -109,8 +110,8 @@ export function buildPendingRateSpecParts(item: LeadItemLineSource): string[] {
   const cutProfileOther = specText(specs.cutProfileOther);
   if (cutProfileOther) parts.push(cutProfileOther);
 
-  const dimensions = specText(specs.dimensions);
-  if (dimensions) parts.push(dimensions);
+  const dimensionsLabel = dimensionsDisplayText(specs);
+  if (dimensionsLabel !== "—") parts.push(dimensionsLabel);
 
   const designReference = specText(specs.designReference);
   if (designReference) parts.push(designReference);

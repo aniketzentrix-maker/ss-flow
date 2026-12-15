@@ -39,6 +39,7 @@ import { SpecConversionCell } from "@/components/leads/spec-conversion-cell";
 import {
   catalogNumberDisplayParts,
   diameterDisplayToken,
+  dimensionsDisplayText,
   inchDimensionDisplayParts,
   INCH_CONVERTIBLE_SPEC_KEYS,
   isInchConvertibleSpecKey,
@@ -225,8 +226,10 @@ function formatItemDimensions(
     parts.push(`Ø ${cleanValue(diameter)}`);
   if (size != null && size !== "" && parts.length === 0)
     parts.push(cleanValue(size));
-  if (specs.dimensions != null && specs.dimensions !== "" && parts.length === 0)
-    return cleanValue(specs.dimensions);
+  if (specs.dimensions != null && specs.dimensions !== "" && parts.length === 0) {
+    const withUnit = dimensionsDisplayText(specs);
+    return withUnit !== "—" ? withUnit : cleanValue(specs.dimensions);
+  }
   return parts.length ? parts.join(" · ") : "—";
 }
 

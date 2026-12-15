@@ -9,6 +9,7 @@ import {
 } from "@/lib/domain/sheet-gauge";
 
 export const INCH_TO_MM = 25.4;
+export const CM_TO_MM = 10;
 
 /** Spec keys that support mm / inch entry on the lead form (catalog value stored in mm). */
 export const INCH_CONVERTIBLE_SPEC_KEYS = new Set([
@@ -19,12 +20,22 @@ export const INCH_CONVERTIBLE_SPEC_KEYS = new Set([
   "length",
 ]);
 
+/** Free-form required dimensions with mm / cm / inch toggle (canonical store = mm). */
+export const LINEAR_UNIT_TOGGLE_SPEC_KEYS = new Set(["dimensions"]);
+
+export type LinearDimensionInputUnit = "mm" | "cm" | "inch";
+
 export function dimensionMetaKeys(specKey: string) {
   return {
     inputUnit: `${specKey}InputUnit`,
     enteredInch: `${specKey}Inch`,
+    enteredCm: `${specKey}Cm`,
     convertedMm: `${specKey}ConvertedMm`,
   };
+}
+
+export function isLinearUnitToggleSpecKey(key: string) {
+  return LINEAR_UNIT_TOGGLE_SPEC_KEYS.has(key);
 }
 
 export function isInchConvertibleSpecKey(key: string) {
@@ -50,6 +61,65 @@ export function inchInputToMm(raw: string): number | null {
   const inches = parseInchValue(raw);
   if (inches == null) return null;
   return inchToMm(inches);
+}
+
+export function parsePositiveNumber(raw: string): number | null {
+  const cleaned = raw.trim().replace(/,/g, "");
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num;
+}
+
+export function cmToMm(cm: number): number {
+  return Math.round(cm * CM_TO_MM * 1000) / 1000;
+}
+
+export function cmInputToMm(raw: string): number | null {
+  const cm = parsePositiveNumber(raw);
+  if (cm == null) return null;
+  return cmToMm(cm);
+}
+
+export function parseLinearDimensionUnit(
+  raw: string | null | undefined,
+): LinearDimensionInputUnit {
+  const unit = (raw ?? "").trim().toLowerCase();
+  if (unit === "cm" || unit === "inch") return unit;
+  return "mm";
+}
+
+/** Convert a single positive length in the given unit to mm. */
+export function linearInputToMm(
+  raw: string,
+  unit: LinearDimensionInputUnit,
+): number | null {
+  if (unit === "inch") return inchInputToMm(raw);
+  if (unit === "cm") return cmInputToMm(raw);
+  const mm = parsePositiveNumber(raw);
+  return mm == null ? null : Math.round(mm * 1000) / 1000;
+}
+
+/** Display Required dimensions in the unit chosen on the lead form. */
+export function dimensionsDisplayParts(
+  specs: SpecBag,
+): { converted?: string } | null {
+  const meta = dimensionMetaKeys("dimensions");
+  const unit = parseLinearDimensionUnit(specStr(specs, meta.inputUnit));
+  if (unit === "inch") {
+    const inchRaw = specStr(specs, meta.enteredInch);
+    return inchRaw ? { converted: `${inchRaw} inch` } : null;
+  }
+  if (unit === "cm") {
+    const cmRaw = specStr(specs, meta.enteredCm);
+    return cmRaw ? { converted: `${cmRaw} cm` } : null;
+  }
+  const mm = specStr(specs, "dimensions");
+  return mm ? { converted: `${mm} mm` } : null;
+}
+
+export function dimensionsDisplayText(specs: SpecBag): string {
+  return dimensionsDisplayParts(specs)?.converted || "—";
 }
 
 type SpecBag = Record<string, unknown>;
