@@ -45,11 +45,11 @@ test("sheet size unit helpers convert mm ↔ inch without drift", () => {
   assert.equal(mmToSheetSizeDisplay(1270, "mm"), 1270);
 });
 
-test("sheet weight: density kg/m³ matches 7.85 factor formula", () => {
-  const fromKgM3 = calculateSheetWeightKg(1270, 2500, 2.5, 7850);
-  const fromFactor = calculateSheetWeightKgFromDensityFactor(1270, 2500, 2.5, 7.85);
+test("sheet weight: density kg/m³ matches 7.885 factor formula", () => {
+  const fromKgM3 = calculateSheetWeightKg(1270, 2500, 2.5, 7885);
+  const fromFactor = calculateSheetWeightKgFromDensityFactor(1270, 2500, 2.5, 7.885);
   assert.ok(Math.abs(fromKgM3 - fromFactor) < 1e-9);
-  assert.ok(Math.abs(fromKgM3 - 62.309375) < 1e-6);
+  assert.ok(Math.abs(fromKgM3 - 62.5871875) < 1e-6);
 });
 
 test("time per sheet = pcs × sec / 60", () => {
@@ -61,8 +61,8 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
   assert.equal(result.status, "calculated");
   const b = result.breakdown;
 
-  // Exact density math (~62.31); Excel Farma often overrides weight to 62.6.
-  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 62.309) < 0.01);
+  // Density 7.885 → 62.587 kg (3 dp).
+  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 62.587) < 0.001);
   assert.equal(b.timePerSheetMin, 745);
   assert.equal(b.cuttingCost, 18625);
 
@@ -177,7 +177,7 @@ test("missing inputs → incomplete; empty → not_started", () => {
     sheetWidthMm: null,
     sheetLengthMm: null,
     sheetThicknessMm: null,
-    densityKgM3: 7850,
+    densityKgM3: 7885,
     sheetWeightKg: null,
     sheetWeightSource: "calculated",
     piecesPerSheet: null,
@@ -242,7 +242,7 @@ test("recovery 0% → net/kg null; positive recovery → net/kg set", () => {
 });
 
 test("order total costing: material + qty cutting − scrap from recovery", () => {
-  // Sheet 1250×2120×0.6 → 12.4815 kg; recovery 74% → scrap 26%
+  // Sheet 1250×2120×0.6 × 7.885 → 12.53715 kg; recovery 74% → scrap 26%
   // qty 57 / 12 pcs/sheet → 5 sheets; cutting = 57×20/60 = 19 min × ₹20
   const result = calculateLaserCutCosting({
     sheetWidthMm: 1250,
@@ -267,7 +267,7 @@ test("order total costing: material + qty cutting − scrap from recovery", () =
   const b = result.breakdown;
   assert.equal(b.sheetsRequired, 5);
   assert.equal(b.orderQuantity, 57);
-  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 12.482) < 0.01);
+  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 12.537) < 0.01);
   assert.ok(b.totalMaterialKg != null && Math.abs(b.totalMaterialKg - b.sheetWeightKg! * 5) < 0.01);
   assert.ok(b.scrapKg != null && Math.abs(b.scrapKg - b.totalMaterialKg! * 0.26) < 0.01);
   assert.equal(b.totalCuttingMin, 19);

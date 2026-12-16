@@ -7,11 +7,11 @@ import {
   calculateSheetWeightKgFromDensityFactor,
   DEFAULT_LASER_COSTING_DEFAULTS,
   emptyLaserCostingPersistedState,
+  LASER_SHEET_DENSITY_FACTOR,
   laserCostingStatusLabel,
   mmToSheetSizeDisplay,
   persistedStateToInput,
   roundWeight,
-  roundWeightCommercial,
   sheetSizeDisplayToMm,
   type LaserCostingPersistedState,
   type LaserSheetSizeUnit,
@@ -38,7 +38,7 @@ function parseSheetSizeInputToMm(raw: string, unit: LaserSheetSizeUnit): string 
   return String(Math.round((mm + Number.EPSILON) * 1000) / 1000);
 }
 
-/** Precise formula weight (3 dp), before commercial rounding. */
+/** Formula sheet weight — density 7.885, rounded to 3 decimal kg. */
 function sheetFormulaWeightKg(state: LaserCostingPersistedState): number | null {
   const widthMm = Number(state.sheetWidthMm);
   const lengthMm = Number(state.sheetLengthMm);
@@ -49,14 +49,19 @@ function sheetFormulaWeightKg(state: LaserCostingPersistedState): number | null 
     return null;
   }
   return roundWeight(
-    calculateSheetWeightKgFromDensityFactor(widthMm, lengthMm, thicknessMm, 7.85),
+    calculateSheetWeightKgFromDensityFactor(
+      widthMm,
+      lengthMm,
+      thicknessMm,
+      LASER_SHEET_DENSITY_FACTOR,
+    ),
   );
 }
 
 function formatWeightKg(value: number): string {
   return value.toLocaleString("en-IN", {
     maximumFractionDigits: 3,
-    minimumFractionDigits: 0,
+    minimumFractionDigits: 3,
   });
 }
 
@@ -120,8 +125,6 @@ function withLiveCalculation(
   options?: { refreshWeightFromFormula?: boolean },
 ): LaserCostingPersistedState {
   const formulaKg = sheetFormulaWeightKg(next);
-  const commercialKg =
-    formulaKg != null ? roundWeightCommercial(formulaKg) : null;
 
   const refresh = options?.refreshWeightFromFormula === true;
   const hasManualWeight =
@@ -131,9 +134,9 @@ function withLiveCalculation(
   let sheetWeightSource = next.sheetWeightSource;
 
   if (refresh || !hasManualWeight) {
-    // Auto / formula-driven: commercial 1-decimal kg (Excel-style chart weight).
-    sheetWeightKg = commercialKg != null ? String(commercialKg) : "";
-    sheetWeightSource = commercialKg != null ? "manual" : "calculated";
+    // Auto / formula-driven: keep weight to 3 decimal kg.
+    sheetWeightKg = formulaKg != null ? String(formulaKg) : "";
+    sheetWeightSource = formulaKg != null ? "manual" : "calculated";
   }
 
   const normalized: LaserCostingPersistedState = {
@@ -180,8 +183,6 @@ export function LaserCutCostingPanel({
   );
 
   const formulaKg = useMemo(() => sheetFormulaWeightKg(state), [state]);
-  const commercialFormulaKg =
-    formulaKg != null ? roundWeightCommercial(formulaKg) : null;
 
   function patch(
     partial: Partial<LaserCostingPersistedState>,
@@ -414,8 +415,8 @@ export function LaserCutCostingPanel({
               label="Weight / sheet (kg)"
               hint={
                 formulaKg != null
-                  ? `Formula ${formatWeightKg(formulaKg)} kg → commercial ${commercialFormulaKg} kg. Edit to match Excel chart weight (e.g. 62.6). Material = weight × ₹/kg`
-                  : "Enter sheet size for formula weight, or type Excel chart weight"
+                  ? `W×L×${LASER_SHEET_DENSITY_FACTOR}×T → ${formatWeightKg(formulaKg)} kg (3 dp). Material = weight × ₹/kg`
+                  : "Enter sheet size for formula weight, or type weight manually"
               }
             >
               <div className="flex gap-2">
@@ -423,8 +424,8 @@ export function LaserCutCostingPanel({
                   className={fieldClass}
                   type="number"
                   min="0.001"
-                  step="0.1"
-                  placeholder="e.g. 62.6"
+                  step="0.001"
+                  placeholder="e.g. 62.587"
                   value={state.sheetWeightKg}
                   onChange={(e) =>
                     patch({
@@ -433,7 +434,7 @@ export function LaserCutCostingPanel({
                     })
                   }
                 />
-                {commercialFormulaKg != null ? (
+                {formulaKg != null ? (
                   <button
                     type="button"
                     className="h-10 shrink-0 rounded-[10px] border border-border bg-muted/20 px-3 text-xs font-medium text-foreground hover:bg-muted/40"
@@ -441,7 +442,7 @@ export function LaserCutCostingPanel({
                     onClick={() =>
                       patch(
                         {
-                          sheetWeightKg: String(commercialFormulaKg),
+                          sheetWeightKg: String(formulaKg),
                           sheetWeightSource: "manual",
                         },
                         { refreshWeightFromFormula: true },

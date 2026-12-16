@@ -7,13 +7,16 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 6;
+export const LASER_COSTING_CALC_VERSION = 7;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
 
-/** Default mild/stainless sheet density (kg/m³). 7850 ≡ 7.85 g/cm³. */
-export const DEFAULT_STEEL_DENSITY_KG_M3 = 7850;
+/** Laser Farma sheet density factor (g/cm³). */
+export const LASER_SHEET_DENSITY_FACTOR = 7.885;
+
+/** Default laser sheet density (kg/m³). 7885 ≡ 7.885 g/cm³. */
+export const DEFAULT_STEEL_DENSITY_KG_M3 = 7885;
 
 export const DEFAULT_LASER_COSTING_DEFAULTS = {
   densityKgM3: DEFAULT_STEEL_DENSITY_KG_M3,
@@ -209,7 +212,7 @@ export function calculateSheetWeightKg(
   return (widthMm * lengthMm * thicknessMm * densityKgM3) / 1_000_000_000;
 }
 
-/** Equivalent using g/cm³ factor (7.85 for steel) — same as densityKgM3 / 1000. */
+/** Equivalent using g/cm³ factor (7.885 for laser Farma) — same as densityKgM3 / 1000. */
 export function calculateSheetWeightKgFromDensityFactor(
   widthMm: number,
   lengthMm: number,
