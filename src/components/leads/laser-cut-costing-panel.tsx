@@ -304,7 +304,28 @@ export function LaserCutCostingPanel({
                 onChange={(e) => patch({ piecesPerSheet: e.target.value })}
               />
             </Field>
-            <Field label="Timing per pc (sec)">
+            <Field
+              label="Cutting charge (₹/pc)"
+              hint="If set, total cutting = order qty × this rate (overrides time × ₹/min)"
+            >
+              <input
+                className={fieldClass}
+                type="number"
+                min="0"
+                step="any"
+                placeholder="e.g. 12.5"
+                value={state.cuttingChargePerPiece ?? ""}
+                onChange={(e) => patch({ cuttingChargePerPiece: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="Timing per pc (sec)"
+              hint={
+                state.cuttingChargePerPiece?.trim()
+                  ? "Optional when ₹/pc cutting charge is set"
+                  : undefined
+              }
+            >
               <input
                 className={fieldClass}
                 type="number"
@@ -316,7 +337,11 @@ export function LaserCutCostingPanel({
             </Field>
             <Field
               label="Per minute charge (₹)"
-              hint={`Default ${DEFAULT_LASER_COSTING_DEFAULTS.cuttingRatePerMin}`}
+              hint={
+                state.cuttingChargePerPiece?.trim()
+                  ? "Optional when ₹/pc cutting charge is set"
+                  : `Default ${DEFAULT_LASER_COSTING_DEFAULTS.cuttingRatePerMin}`
+              }
             >
               <input
                 className={fieldClass}
@@ -430,8 +455,11 @@ export function LaserCutCostingPanel({
               />
             </div>
             <p className="mt-2 text-[11px] text-muted">
-              Total = material (sheet kg × sheets × ₹/kg) + cutting (qty × sec ÷ 60 × ₹/min) −
-              scrap (total kg × (100 − recovery)% × scrap ₹/kg)
+              Total = material (sheet kg × sheets × ₹/kg) + cutting
+              {state.cuttingChargePerPiece?.trim()
+                ? " (qty × ₹/pc)"
+                : " (qty × sec ÷ 60 × ₹/min)"}{" "}
+              − scrap (total kg × (100 − recovery)% × scrap ₹/kg)
             </p>
           </div>
         </div>

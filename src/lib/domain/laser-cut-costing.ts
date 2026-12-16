@@ -9,7 +9,7 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 2;
+export const LASER_COSTING_CALC_VERSION = 3;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -54,6 +54,12 @@ export type LaserCutCostingInput = {
   materialPricePerKg: number | null;
   scrapPricePerKg: number | null;
   cuttingRatePerMin: number | null;
+  /**
+   * Flat cutting charge per finished piece (₹/pc).
+   * When set, cutting = qty × ₹/pc (order mode) or pcsPerSheet × ₹/pc (sheet mode),
+   * and time-based rate inputs are not required.
+   */
+  cuttingChargePerPiece: number | null;
   /** Usable fraction 0–100 for scrap credit (Excel Recovery). */
   recoveryPct: number | null;
   additionalCostPerSheet: number | null;
@@ -62,7 +68,8 @@ export type LaserCutCostingInput = {
    * Lead item order quantity (pcs). When set, total costing uses:
    * sheets = ceil(qty / pcsPerSheet),
    * material = sheetKg × sheets × ₹/kg,
-   * cutting = (qty × sec/pc / 60) × ₹/min,
+   * cutting = qty × ₹/pc  (if cuttingChargePerPiece set)
+   *         or (qty × sec/pc / 60) × ₹/min,
    * scrap = totalKg × (1 − recovery) × scrap ₹/kg,
    * total = material + cutting − scrap.
    */
@@ -121,6 +128,8 @@ export type LaserCostingPersistedState = {
   materialPricePerKg: string;
   scrapPricePerKg: string;
   cuttingRatePerMin: string;
+  /** Flat cutting charge ₹ per piece (optional; overrides time × ₹/min when set). */
+  cuttingChargePerPiece: string;
   recoveryPct: string;
   additionalCostPerSheet: string;
   byProducts: Array<{
@@ -218,6 +227,7 @@ export function emptyLaserCostingPersistedState(
     materialPricePerKg: "",
     scrapPricePerKg: String(d.scrapPricePerKg),
     cuttingRatePerMin: String(d.cuttingRatePerMin),
+    cuttingChargePerPiece: "",
     recoveryPct: String(d.recoveryPct),
     additionalCostPerSheet: "",
     byProducts: [],
@@ -242,6 +252,7 @@ export function persistedStateToInput(
     materialPricePerKg: parseOptionalNumber(state.materialPricePerKg),
     scrapPricePerKg: parseOptionalNumber(state.scrapPricePerKg),
     cuttingRatePerMin: parseOptionalNumber(state.cuttingRatePerMin),
+    cuttingChargePerPiece: parseOptionalNumber(state.cuttingChargePerPiece),
     recoveryPct: parseOptionalNumber(state.recoveryPct),
     additionalCostPerSheet: parseOptionalNumber(state.additionalCostPerSheet) ?? 0,
     byProducts: (state.byProducts ?? []).map((row) => ({
@@ -337,10 +348,17 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
   }
 
   requirePositive(input.piecesPerSheet, "Pieces per sheet");
-  requireNonNegative(input.timePerPieceSec, "Cutting time per piece (sec)");
   requireNonNegative(input.materialPricePerKg, "Material price per kg");
   requireNonNegative(input.scrapPricePerKg, "Scrap price per kg");
-  requireNonNegative(input.cuttingRatePerMin, "Laser cutting rate per minute");
+
+  const usePerPieceCutting =
+    input.cuttingChargePerPiece != null && Number.isFinite(input.cuttingChargePerPiece);
+  if (usePerPieceCutting) {
+    requireNonNegative(input.cuttingChargePerPiece, "Cutting charge per piece");
+  } else {
+    requireNonNegative(input.timePerPieceSec, "Cutting time per piece (sec)");
+    requireNonNegative(input.cuttingRatePerMin, "Laser cutting rate per minute");
+  }
 
   if (input.recoveryPct == null) missing.push("Scrap recovery %");
   else if (input.recoveryPct < 0 || input.recoveryPct > 100) {
@@ -371,6 +389,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
       input.materialPricePerKg,
       input.scrapPricePerKg,
       input.cuttingRatePerMin,
+      input.cuttingChargePerPiece,
       input.recoveryPct,
       input.utilizationPct,
       input.orderQuantity,
@@ -423,9 +442,10 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
 
   const recoveryFraction = input.recoveryPct! / 100;
   const additionalCost = roundMoney(input.additionalCostPerSheet ?? 0);
-  const timePerSheetMin = roundTime(
-    calculateTimePerSheetMin(input.piecesPerSheet!, input.timePerPieceSec!),
-  );
+  const timePerSheetMin =
+    input.timePerPieceSec != null && input.timePerPieceSec >= 0
+      ? roundTime(calculateTimePerSheetMin(input.piecesPerSheet!, input.timePerPieceSec))
+      : null;
 
   let orderQuantity: number | null = null;
   let sheetsRequired: number | null = null;
@@ -437,21 +457,33 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
   let scrapCredit: number;
 
   if (useOrderQty) {
-    // Order total costing: material (all sheets) + cutting (order time) − scrap.
+    // Order total costing: material (all sheets) + cutting − scrap.
     orderQuantity = input.orderQuantity!;
     sheetsRequired = calculateSheetsRequired(orderQuantity, input.piecesPerSheet!);
     totalMaterialKg = roundWeight(sheetWeightKg * sheetsRequired);
     scrapKg = roundWeight(totalMaterialKg * (1 - recoveryFraction));
-    totalCuttingMin = roundTime(
-      calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec!),
-    );
     materialCost = roundMoney(totalMaterialKg * input.materialPricePerKg!);
-    cuttingCost = roundMoney(totalCuttingMin * input.cuttingRatePerMin!);
+    if (usePerPieceCutting) {
+      cuttingCost = roundMoney(orderQuantity * input.cuttingChargePerPiece!);
+      totalCuttingMin =
+        input.timePerPieceSec != null && input.timePerPieceSec >= 0
+          ? roundTime(calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec))
+          : null;
+    } else {
+      totalCuttingMin = roundTime(
+        calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec!),
+      );
+      cuttingCost = roundMoney(totalCuttingMin * input.cuttingRatePerMin!);
+    }
     scrapCredit = roundMoney(scrapKg * input.scrapPricePerKg!);
   } else {
     // Legacy per-sheet Excel mode.
     materialCost = roundMoney(sheetWeightKg * input.materialPricePerKg!);
-    cuttingCost = roundMoney(timePerSheetMin * input.cuttingRatePerMin!);
+    if (usePerPieceCutting) {
+      cuttingCost = roundMoney(input.piecesPerSheet! * input.cuttingChargePerPiece!);
+    } else {
+      cuttingCost = roundMoney(timePerSheetMin! * input.cuttingRatePerMin!);
+    }
     scrapCredit = roundMoney(sheetWeightKg * (1 - recoveryFraction) * input.scrapPricePerKg!);
   }
 
@@ -551,7 +583,12 @@ export function extractLaserCostingFromSpecs(
   if (!specifications || typeof specifications !== "object") return null;
   const raw = specifications[LASER_COSTING_SPEC_KEY];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  return raw as LaserCostingPersistedState;
+  const state = raw as LaserCostingPersistedState;
+  // Migrate older saved payloads that predate cuttingChargePerPiece.
+  if (state.cuttingChargePerPiece == null) {
+    state.cuttingChargePerPiece = "";
+  }
+  return state;
 }
 
 export function stripLaserCostingFromSpecs(

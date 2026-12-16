@@ -29,6 +29,7 @@ const KEY_RING: LaserCutCostingInput = {
   materialPricePerKg: 152,
   scrapPricePerKg: 65,
   cuttingRatePerMin: 25,
+  cuttingChargePerPiece: null,
   recoveryPct: 60,
   additionalCostPerSheet: 0,
   byProducts: [],
@@ -178,6 +179,7 @@ test("missing inputs → incomplete; empty → not_started", () => {
     materialPricePerKg: null,
     scrapPricePerKg: null,
     cuttingRatePerMin: null,
+    cuttingChargePerPiece: null,
     recoveryPct: null,
     additionalCostPerSheet: 0,
     byProducts: [],
@@ -237,6 +239,7 @@ test("order total costing: material + qty cutting − scrap from recovery", () =
     materialPricePerKg: 200,
     scrapPricePerKg: 65,
     cuttingRatePerMin: 20,
+    cuttingChargePerPiece: null,
     recoveryPct: 74,
     additionalCostPerSheet: 0,
     byProducts: [],
@@ -259,6 +262,31 @@ test("order total costing: material + qty cutting − scrap from recovery", () =
     Math.round((b.materialCost! + b.cuttingCost! - b.scrapCredit!) * 100) / 100,
   );
   assert.ok(b.netCostPerPiece != null && Math.abs(b.netCostPerPiece - b.totalCosting! / 57) < 0.01);
+});
+
+test("order total costing uses flat cutting charge per piece when set", () => {
+  const result = calculateLaserCutCosting({
+    sheetWidthMm: 1250,
+    sheetLengthMm: 2120,
+    sheetThicknessMm: 0.6,
+    densityKgM3: DEFAULT_STEEL_DENSITY_KG_M3,
+    sheetWeightKg: null,
+    sheetWeightSource: "calculated",
+    piecesPerSheet: 12,
+    utilizationPct: null,
+    timePerPieceSec: null,
+    materialPricePerKg: 200,
+    scrapPricePerKg: 65,
+    cuttingRatePerMin: null,
+    cuttingChargePerPiece: 10,
+    recoveryPct: 74,
+    additionalCostPerSheet: 0,
+    byProducts: [],
+    orderQuantity: 20,
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.breakdown.cuttingCost, 200); // 20 × ₹10
+  assert.equal(result.breakdown.sheetsRequired, 2);
 });
 
 test("specs merge / strip / extract for persistence", () => {
