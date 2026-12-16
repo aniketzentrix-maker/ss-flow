@@ -57,6 +57,7 @@ import {
   leadPriorityLabel,
 } from "@/modules/leads/status";
 import { prisma } from "@/db";
+import { designFilesForLeadItem } from "@/modules/leads/design-files-for-item";
 import { leadDetail } from "@/modules/leads/queries";
 import { listCategories, listSalesOrderProducts } from "@/lib/queries";
 
@@ -620,6 +621,7 @@ export default async function LeadDetailPage({
       weight: liveWeight,
       weightConfigId: weightConfig?.id ?? null,
       baseSpecs: specs,
+      designFiles: designFilesForLeadItem(item.designFiles, specs),
       thicknessDisplay: row.thicknessParts ? (
         <SpecConversionCell parts={row.thicknessParts} />
       ) : null,

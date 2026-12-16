@@ -7,6 +7,10 @@ import { useRouter } from "next/navigation";
 import { Pencil, X } from "lucide-react";
 import { toast } from "@/components/toast";
 import { Field } from "@/components/ui";
+import {
+  DesignFilesGallery,
+  type DesignGalleryFile,
+} from "@/components/leads/design-files-gallery";
 import { LeadDimensionMmField } from "@/components/leads/lead-dimension-mm-field";
 import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import {
@@ -51,6 +55,8 @@ export type LeadRequestedItemDraft = {
   weightConfigId: string | null;
   /** Full stored specifications JSON for weight merge / persistence. */
   baseSpecs: Record<string, unknown>;
+  /** Uploaded design drawings for this line. */
+  designFiles?: DesignGalleryFile[];
   /** Read-only rich cells used when not editing. */
   thicknessDisplay?: ReactNode;
   diameterDisplay?: ReactNode;
@@ -358,6 +364,12 @@ export function LeadRequestedItemsPanel({
               ["Promised delivery", row.promisedDeliveryLabel],
             ]}
           />
+          {row.designFiles && row.designFiles.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs text-muted">Design drawings</p>
+              <DesignFilesGallery files={row.designFiles} />
+            </div>
+          ) : null}
           {row.requiredDeliveryDate && row.promisedDeliveryDate > row.requiredDeliveryDate ? (
             <p className="text-sm text-danger">Promised delivery is later than required.</p>
           ) : null}

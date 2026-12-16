@@ -407,6 +407,15 @@ export async function leadDetail(id: string, plantIds: string[]) {
           },
           productVariant: { select: { id: true, sku: true } },
           unit: { select: { id: true, symbol: true } },
+          designFiles: {
+            select: {
+              id: true,
+              originalName: true,
+              mimeType: true,
+              sizeBytes: true,
+            },
+            orderBy: { createdAt: "asc" },
+          },
         },
       },
       activities: {

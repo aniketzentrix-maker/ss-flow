@@ -5,7 +5,11 @@ import { formatShortInputDate } from "@/lib/format";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Upload, X, FileText, Loader2 } from "lucide-react";
+import { Plus, Upload, Loader2 } from "lucide-react";
+import {
+  DesignFilesGallery,
+  type DesignGalleryFile,
+} from "@/components/leads/design-files-gallery";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
 import { ContactPersonSearchSelect } from "@/components/leads/contact-person-search-select";
 import { CustomerPastOrders } from "@/components/leads/customer-past-orders";
@@ -397,22 +401,10 @@ function SectionCard({
   );
 }
 
-type UploadedDesignFile = {
-  id: string;
-  originalName: string;
+type UploadedDesignFile = DesignGalleryFile & {
   sizeBytes: number;
   mimeType: string;
-  url: string;
 };
-
-function isPreviewableDesignImage(file: UploadedDesignFile) {
-  const mime = (file.mimeType || "").toLowerCase();
-  if (mime.startsWith("image/") && !mime.includes("vnd.dxf") && !mime.includes("x-dwg")) {
-    return true;
-  }
-  const name = file.originalName.toLowerCase();
-  return /\.(png|jpe?g|webp|gif)$/i.test(name);
-}
 
 function DesignFilesField({
   files,
@@ -425,7 +417,6 @@ function DesignFilesField({
 }) {
   const [uploading, setUploading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
-  const [brokenPreviewIds, setBrokenPreviewIds] = useState<string[]>([]);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = event.target.files;
@@ -476,7 +467,6 @@ function DesignFilesField({
       const data = await response.json();
       if (!response.ok) throw new Error(data.error?.message || "Failed to remove design file");
       onChange(files.filter((f) => f.id !== id));
-      setBrokenPreviewIds((prev) => prev.filter((item) => item !== id));
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Failed to remove design file");
     } finally {
@@ -487,17 +477,17 @@ function DesignFilesField({
   const canAddMore = files.length < DESIGN_FILE_MAX_COUNT;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {files.length === 0 ? (
         <label
-          className={`flex min-h-[160px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-border bg-muted/20 px-4 py-8 text-center transition hover:border-info hover:bg-info/5 ${
-            disabled || uploading ? "opacity-50 pointer-events-none" : ""
+          className={`flex min-h-[88px] w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-border bg-muted/20 px-3 py-4 text-center transition hover:border-info hover:bg-info/5 ${
+            disabled || uploading ? "pointer-events-none opacity-50" : ""
           }`}
         >
           {uploading ? (
-            <Loader2 className="h-6 w-6 animate-spin text-info" />
+            <Loader2 className="h-5 w-5 animate-spin text-info" />
           ) : (
-            <Upload className="h-6 w-6 text-muted" />
+            <Upload className="h-5 w-5 text-muted" />
           )}
           <span className="text-sm font-medium text-foreground">
             {uploading ? "Uploading…" : "Upload drawing"}
@@ -513,66 +503,17 @@ function DesignFilesField({
           />
         </label>
       ) : (
-        <div className="space-y-3">
-          <div className="grid gap-3">
-            {files.map((file) => {
-              const showImage =
-                isPreviewableDesignImage(file) && !brokenPreviewIds.includes(file.id);
-              return (
-                <div
-                  key={file.id}
-                  className="overflow-hidden rounded-[12px] border border-border bg-card"
-                >
-                  {showImage ? (
-                    <a
-                      href={file.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block bg-[#f4f4f5]"
-                      title="Open full image"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={file.url}
-                        alt={file.originalName}
-                        className="mx-auto max-h-[480px] w-full object-contain"
-                        onError={() =>
-                          setBrokenPreviewIds((prev) =>
-                            prev.includes(file.id) ? prev : [...prev, file.id],
-                          )
-                        }
-                      />
-                    </a>
-                  ) : (
-                    <div className="flex min-h-[120px] items-center justify-center gap-2 bg-muted/20 px-4 py-8 text-sm text-muted">
-                      <FileText className="h-5 w-5" />
-                      <span className="truncate">{file.originalName}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between gap-3 px-3 py-2">
-                    <p className="min-w-0 truncate text-xs text-muted" title={file.originalName}>
-                      {file.originalName}
-                      <span className="ml-2 tabular-nums">
-                        {(file.sizeBytes / 1024).toFixed(0)} KB
-                      </span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void removeFile(file.id)}
-                      disabled={removingId === file.id || disabled}
-                      className="shrink-0 text-xs font-medium text-danger hover:underline"
-                    >
-                      {removingId === file.id ? "Removing…" : "Remove"}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div className="space-y-2">
+          <DesignFilesGallery
+            files={files}
+            onRemove={(id) => void removeFile(id)}
+            removingId={removingId}
+            disabled={disabled || uploading}
+          />
           {canAddMore ? (
             <label
               className={`inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-info hover:underline ${
-                disabled || uploading ? "opacity-50 pointer-events-none" : ""
+                disabled || uploading ? "pointer-events-none opacity-50" : ""
               }`}
             >
               {uploading ? (
