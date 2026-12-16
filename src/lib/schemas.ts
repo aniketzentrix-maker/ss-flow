@@ -1159,6 +1159,18 @@ export const leadItemsUpdateSchema = z.object({
         notes: z.string().max(500).nullable().optional(),
         requiredDeliveryDate: z.string().max(32).nullable().optional(),
         promisedDeliveryDate: z.string().max(32).nullable().optional(),
+        /** Laser Cut Farma cut profile text. */
+        cutProfile: z.string().max(200).nullable().optional(),
+        /** Laser required dimensions (stored mm + unit meta). */
+        dimensions: z.string().max(80).nullable().optional(),
+        dimensionsInputUnit: z.string().max(12).nullable().optional(),
+        dimensionsInch: z.string().max(80).nullable().optional(),
+        dimensionsCm: z.string().max(80).nullable().optional(),
+        dimensionsConvertedMm: z.string().max(80).nullable().optional(),
+        /** Design drawing file IDs linked to this item. */
+        designFileIds: z.array(z.string().uuid()).max(10).optional(),
+        /** Persisted laser costing worksheet (_laserCosting). */
+        laserCosting: z.record(z.string(), z.unknown()).nullable().optional(),
       }),
     )
     .min(1),

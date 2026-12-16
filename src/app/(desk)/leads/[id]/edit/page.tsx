@@ -9,6 +9,7 @@ import { listLeadFormCustomers, listLeadFormEmployees } from "@/lib/queries";
 import { estimateEditedLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import { normalizeLeadOrderType } from "@/modules/leads/order-type";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
+import { extractLaserCostingFromSpecs } from "@/lib/domain/laser-cut-costing";
 import { designFilesForLeadItem } from "@/modules/leads/design-files-for-item";
 import { leadDetail } from "@/modules/leads/queries";
 import {
@@ -138,6 +139,7 @@ export default async function EditLeadPage({
       wireDiameterMm: specString(specs, "wireDiameterMm"),
       cutLengthMm: specString(specs, "cutLengthMm"),
       crossSection: specString(specs, "crossSection"),
+      cutProfile: specString(specs, "cutProfile"),
       packing: item.packing ?? "",
       quantity,
       uom: item.uom,
@@ -153,6 +155,7 @@ export default async function EditLeadPage({
       weightConfigId: weightConfig?.id ?? null,
       baseSpecs: specs,
       designFiles: designFilesForLeadItem(item.designFiles, specs),
+      laserCosting: extractLaserCostingFromSpecs(specs),
     };
   });
 

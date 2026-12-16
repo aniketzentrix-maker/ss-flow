@@ -11,7 +11,14 @@ import {
   DesignFilesGallery,
   type DesignGalleryFile,
 } from "@/components/leads/design-files-gallery";
+import {
+  DesignFilesField,
+  type UploadedDesignFile,
+} from "@/components/leads/design-files-field";
+import { LaserCutCostingPanel } from "@/components/leads/laser-cut-costing-panel";
 import { LeadDimensionMmField } from "@/components/leads/lead-dimension-mm-field";
+import { LeadDimensionsUnitField } from "@/components/leads/lead-dimensions-unit-field";
+import type { LaserCostingPersistedState } from "@/lib/domain/laser-cut-costing";
 import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
 import {
   buildWeightSpecsFromEditableFields,
@@ -37,6 +44,7 @@ export type LeadRequestedItemDraft = {
   wireDiameterMm: string;
   cutLengthMm: string;
   crossSection: string;
+  cutProfile: string;
   packing: string;
   quantity: string;
   uom: string;
@@ -57,6 +65,8 @@ export type LeadRequestedItemDraft = {
   baseSpecs: Record<string, unknown>;
   /** Uploaded design drawings for this line. */
   designFiles?: DesignGalleryFile[];
+  /** Laser Cut Farma costing worksheet. */
+  laserCosting?: LaserCostingPersistedState | null;
   /** Read-only rich cells used when not editing. */
   thicknessDisplay?: ReactNode;
   diameterDisplay?: ReactNode;
@@ -121,7 +131,16 @@ function draftWeightFields(draft: LeadRequestedItemDraft) {
     wireDiameterMm: draft.wireDiameterMm,
     cutLengthMm: draft.cutLengthMm,
     crossSection: draft.crossSection,
+    cutProfile: draft.cutProfile,
+    dimensions:
+      typeof draft.baseSpecs.dimensions === "string"
+        ? draft.baseSpecs.dimensions
+        : "",
   };
+}
+
+function isLaserCutFarma(configId: string | null | undefined) {
+  return configId === "laser_cut_farma";
 }
 
 function showField(
@@ -250,12 +269,37 @@ export function LeadRequestedItemsPanel({
               wireDiameterMm: draft.wireDiameterMm.trim() || null,
               cutLengthMm: draft.cutLengthMm.trim() || null,
               crossSection: draft.crossSection.trim() || null,
+              cutProfile: draft.cutProfile.trim() || null,
+              dimensions:
+                typeof draft.baseSpecs.dimensions === "string"
+                  ? draft.baseSpecs.dimensions
+                  : null,
+              dimensionsInputUnit:
+                typeof draft.baseSpecs.dimensionsInputUnit === "string"
+                  ? draft.baseSpecs.dimensionsInputUnit
+                  : null,
+              dimensionsInch:
+                typeof draft.baseSpecs.dimensionsInch === "string"
+                  ? draft.baseSpecs.dimensionsInch
+                  : null,
+              dimensionsCm:
+                typeof draft.baseSpecs.dimensionsCm === "string"
+                  ? draft.baseSpecs.dimensionsCm
+                  : null,
+              dimensionsConvertedMm:
+                typeof draft.baseSpecs.dimensionsConvertedMm === "string"
+                  ? draft.baseSpecs.dimensionsConvertedMm
+                  : null,
               estimatedWeight: estimatedWeight || null,
               priceOffered: offerRate || null,
               marketPrice: offerRate || null,
               pricingBasis: effectivePricingBasis(draft.pricingBasis, draft.uom),
               requiredDeliveryDate: draft.requiredDeliveryDate || null,
               promisedDeliveryDate: draft.promisedDeliveryDate || null,
+              designFileIds: (draft.designFiles ?? []).map((file) => file.id),
+              laserCosting: isLaserCutFarma(draft.weightConfigId)
+                ? draft.laserCosting ?? null
+                : undefined,
             },
           ],
         }),
@@ -344,6 +388,7 @@ export function LeadRequestedItemsPanel({
               ["Grade", row.grade],
               ["Thickness", row.thicknessDisplay ?? row.thickness],
               ["Finish", row.finish],
+              ["Cut profile", row.cutProfile],
               ["Diameter", row.diameterDisplay ?? row.diameter],
               ["Length", row.lengthDisplay],
               ["Breadth", row.breadthDisplay],
@@ -388,7 +433,9 @@ export function LeadRequestedItemsPanel({
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-requested-item-title"
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-xl sm:p-6"
+            className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-xl sm:p-6 ${
+              isLaserCutFarma(draft.weightConfigId) ? "max-w-4xl" : "max-w-2xl"
+            }`}
           >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
@@ -460,6 +507,18 @@ export function LeadRequestedItemsPanel({
                   }
                 />
               </Field>
+              {isLaserCutFarma(draft.weightConfigId) ? (
+                <Field label="Cut profile" className="sm:col-span-2">
+                  <input
+                    className={fieldClass}
+                    value={draft.cutProfile}
+                    onChange={(event) =>
+                      patchDraft({ cutProfile: event.target.value })
+                    }
+                    placeholder="e.g. circle, rectangle"
+                  />
+                </Field>
+              ) : null}
               <Field label="Packing">
                 <input
                   className={fieldClass}
@@ -504,8 +563,27 @@ export function LeadRequestedItemsPanel({
                   }
                 />
               </Field>
-              {draft.weightConfigId === "farma" ||
-              draft.weightConfigId === "laser_cut_farma" ? (
+              {isLaserCutFarma(draft.weightConfigId) ? (
+                <Field label="Required dimensions" className="sm:col-span-2">
+                  <LeadDimensionsUnitField
+                    label="Required dimensions"
+                    specs={Object.fromEntries(
+                      Object.entries(draft.baseSpecs).map(([key, value]) => [
+                        key,
+                        value == null ? "" : String(value),
+                      ]),
+                    )}
+                    onSpecsChange={(next) => {
+                      patchDraft({
+                        baseSpecs: {
+                          ...draft.baseSpecs,
+                          ...next,
+                        },
+                      });
+                    }}
+                  />
+                </Field>
+              ) : draft.weightConfigId === "farma" ? (
                 <Field label="Length (inch)">
                   <input
                     className={fieldClass}
@@ -583,12 +661,10 @@ export function LeadRequestedItemsPanel({
                   />
                 </Field>
               ) : null}
-              {showBreadth ? (
+              {showBreadth && !isLaserCutFarma(draft.weightConfigId) ? (
                 <Field
                   label={
-                    draft.weightConfigId === "farma" || draft.weightConfigId === "laser_cut_farma"
-                      ? "Breadth (inch)"
-                      : "Breadth"
+                    draft.weightConfigId === "farma" ? "Breadth (inch)" : "Breadth"
                   }
                 >
                   <input
@@ -597,6 +673,15 @@ export function LeadRequestedItemsPanel({
                     onChange={(event) =>
                       patchDraft({ breadth: event.target.value })
                     }
+                  />
+                </Field>
+              ) : null}
+              {isLaserCutFarma(draft.weightConfigId) ? (
+                <Field label="Design drawing / image" className="sm:col-span-2">
+                  <DesignFilesField
+                    files={(draft.designFiles ?? []) as UploadedDesignFile[]}
+                    removeMode="local"
+                    onChange={(files) => patchDraft({ designFiles: files })}
                   />
                 </Field>
               ) : null}
@@ -701,6 +786,23 @@ export function LeadRequestedItemsPanel({
                   <span className="mt-1 block text-xs text-danger">{weightCalculation.message}</span>
                 ) : null}
               </Field>
+              {isLaserCutFarma(draft.weightConfigId) ? (
+                <div className="sm:col-span-2">
+                  <LaserCutCostingPanel
+                    grade={draft.grade || null}
+                    thicknessMm={draft.thickness || null}
+                    orderQuantity={draft.quantity}
+                    value={draft.laserCosting ?? null}
+                    onChange={(next) => patchDraft({ laserCosting: next })}
+                    finishedPartWeightKg={
+                      weightCalculation?.status === "calculated" &&
+                      weightCalculation.unitWeightKg != null
+                        ? Number(weightCalculation.unitWeightKg)
+                        : null
+                    }
+                  />
+                </div>
+              ) : null}
               <Field label="Required delivery">
                 <input
                   className={fieldClass}

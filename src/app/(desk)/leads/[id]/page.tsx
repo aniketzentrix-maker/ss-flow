@@ -57,6 +57,7 @@ import {
   leadPriorityLabel,
 } from "@/modules/leads/status";
 import { prisma } from "@/db";
+import { extractLaserCostingFromSpecs } from "@/lib/domain/laser-cut-costing";
 import { designFilesForLeadItem } from "@/modules/leads/design-files-for-item";
 import { repairLeadDesignFileLinks } from "@/modules/leads/repair-lead-design-files";
 import { leadDetail } from "@/modules/leads/queries";
@@ -595,6 +596,10 @@ export default async function LeadDetailPage({
         specs.crossSection != null && specs.crossSection !== ""
           ? String(specs.crossSection)
           : "",
+      cutProfile:
+        specs.cutProfile != null && specs.cutProfile !== ""
+          ? String(specs.cutProfile)
+          : "",
     };
     const liveWeight =
       estimateEditedLeadItemWeightKg({
@@ -639,6 +644,7 @@ export default async function LeadDetailPage({
       weightConfigId: weightConfig?.id ?? null,
       baseSpecs: specs,
       designFiles: designFilesForLeadItem(item.designFiles, specs),
+      laserCosting: extractLaserCostingFromSpecs(specs),
       thicknessDisplay: row.thicknessParts ? (
         <SpecConversionCell parts={row.thicknessParts} />
       ) : null,

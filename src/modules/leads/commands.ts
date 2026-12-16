@@ -1508,6 +1508,14 @@ export type LeadItemPatchInput = {
   notes?: string | null;
   requiredDeliveryDate?: string | null;
   promisedDeliveryDate?: string | null;
+  cutProfile?: string | null;
+  dimensions?: string | null;
+  dimensionsInputUnit?: string | null;
+  dimensionsInch?: string | null;
+  dimensionsCm?: string | null;
+  dimensionsConvertedMm?: string | null;
+  designFileIds?: string[];
+  laserCosting?: Record<string, unknown> | LaserCostingPersistedState | null;
 };
 
 function parseOptionalRate(value: string | null | undefined) {
@@ -1838,6 +1846,29 @@ export async function updateLeadItems(
         setOrClearSpec(specs, "wireDiameterMm", line.wireDiameterMm);
         setOrClearSpec(specs, "cutLengthMm", line.cutLengthMm);
         setOrClearSpec(specs, "crossSection", line.crossSection);
+        setOrClearSpec(specs, "cutProfile", line.cutProfile);
+        setOrClearSpec(specs, "dimensions", line.dimensions);
+        setOrClearSpec(specs, "dimensionsInputUnit", line.dimensionsInputUnit);
+        setOrClearSpec(specs, "dimensionsInch", line.dimensionsInch);
+        setOrClearSpec(specs, "dimensionsCm", line.dimensionsCm);
+        setOrClearSpec(specs, "dimensionsConvertedMm", line.dimensionsConvertedMm);
+
+        if (line.laserCosting !== undefined) {
+          if (line.laserCosting == null) {
+            delete specs[LASER_COSTING_SPEC_KEY];
+          } else {
+            const parsed = extractLaserCostingFromSpecs({
+              [LASER_COSTING_SPEC_KEY]: line.laserCosting,
+            });
+            if (parsed) specs[LASER_COSTING_SPEC_KEY] = parsed;
+            else delete specs[LASER_COSTING_SPEC_KEY];
+          }
+        }
+
+        if (line.designFileIds !== undefined) {
+          specs.designFileIds = line.designFileIds;
+          delete specs.designFiles;
+        }
 
         const requiredDeliveryDate = parseOptionalDate(line.requiredDeliveryDate);
         const promisedDeliveryDate = parseOptionalDate(line.promisedDeliveryDate);
@@ -1956,6 +1987,28 @@ export async function updateLeadItems(
             ...(promisedDeliveryDate !== undefined ? { promisedDeliveryDate } : {}),
           },
         });
+
+        if (line.designFileIds !== undefined) {
+          const nextIds = line.designFileIds;
+          await tx.leadDesignFile.updateMany({
+            where: {
+              leadItemId: line.id,
+              plantId: lead.plantId,
+              ...(nextIds.length > 0 ? { id: { notIn: nextIds } } : {}),
+            },
+            data: { leadItemId: null },
+          });
+          if (nextIds.length > 0) {
+            await tx.leadDesignFile.updateMany({
+              where: {
+                id: { in: nextIds },
+                plantId: lead.plantId,
+                OR: [{ leadItemId: null }, { leadItemId: line.id }],
+              },
+              data: { leadItemId: line.id },
+            });
+          }
+        }
       }
 
       const refreshed = await tx.leadItem.findMany({
