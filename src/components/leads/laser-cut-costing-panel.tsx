@@ -299,7 +299,10 @@ export function LaserCutCostingPanel({
                 onChange={(e) => patch({ sheetThicknessMm: e.target.value })}
               />
             </Field>
-            <Field label="Recovery %" hint={`Default ${DEFAULT_LASER_COSTING_DEFAULTS.recoveryPct}`}>
+            <Field
+              label="Recovery % (utz)"
+              hint={`Default ${DEFAULT_LASER_COSTING_DEFAULTS.recoveryPct} — scrap credit + Net ₹/kg`}
+            >
               <input
                 className={fieldClass}
                 type="number"
@@ -308,23 +311,6 @@ export function LaserCutCostingPanel({
                 step="any"
                 value={state.recoveryPct}
                 onChange={(e) => patch({ recoveryPct: e.target.value })}
-              />
-            </Field>
-            <Field
-              label="Utilization %"
-              hint="Optional — used only for Net ₹/kg (Excel utz)"
-            >
-              <input
-                className={fieldClass}
-                type="number"
-                min="0"
-                max="100"
-                step="any"
-                placeholder="e.g. 49"
-                value={state.utilizationPct}
-                onChange={(e) =>
-                  patch({ utilizationPct: e.target.value, utilizationSource: "manual" })
-                }
               />
             </Field>
             <Field label="No. of pcs per sheet">
@@ -459,7 +445,7 @@ export function LaserCutCostingPanel({
                 emphasize
               />
               <SummaryRow
-                label="Per kg (utz)"
+                label="Per kg (recovery)"
                 value={
                   b.netCostPerKgYieldAdjusted != null
                     ? `${money(b.netCostPerKgYieldAdjusted)} / kg`
@@ -469,7 +455,8 @@ export function LaserCutCostingPanel({
             </div>
             <p className="mt-2 text-[11px] text-muted">
               Material = sheet kg × ₹/kg · Cutting = (pcs × sec ÷ 60) × ₹/min · Scrap = sheet kg ×
-              (100 − recovery)% × scrap ₹/kg · Net/pc = net sheet ÷ pcs per sheet
+              (100 − recovery)% × scrap ₹/kg · Net/pc = net sheet ÷ pcs · Net/kg = net sheet ÷
+              (sheet kg × recovery%)
             </p>
           </div>
         </div>

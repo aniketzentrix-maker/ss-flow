@@ -1,15 +1,13 @@
 /**
  * Laser Cut Farma — lead-level costing engine (pure, deterministic).
  *
- * Recovery % (Excel): usable-material fraction used for scrap credit:
+ * Recovery % (Excel utz / recovery — same field):
  *   ScrapCredit = SheetWeight × (1 − Recovery) × ScrapPricePerKg
- * Utilization %: independent nest-yield metric for Net ₹/kg only:
- *   NetPerKg = NetSheet / (SheetWeight × Utilization)
- * Do not treat utilization as finished-part weight.
+ *   NetPerKg    = NetSheet / (SheetWeight × Recovery)
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 4;
+export const LASER_COSTING_CALC_VERSION = 5;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -103,7 +101,7 @@ export type LaserCutCostingBreakdown = {
   byProductCredit: number | null;
   netSheetCost: number | null;
   netCostPerPiece: number | null;
-  /** Yield-adjusted sheet costing: NetSheet / (Weight × Utilization). Not finished-part ₹/kg. */
+  /** Yield-adjusted sheet costing: NetSheet / (Weight × Recovery). Not finished-part ₹/kg. */
   netCostPerKgYieldAdjusted: number | null;
   /** Order qty used for total costing (null = per-sheet Excel mode). */
   orderQuantity: number | null;
@@ -376,10 +374,6 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     errors.push("Scrap recovery % must be between 0 and 100");
   }
 
-  if (input.utilizationPct != null && (input.utilizationPct < 0 || input.utilizationPct > 100)) {
-    errors.push("Utilization % must be between 0 and 100");
-  }
-
   if (input.additionalCostPerSheet != null && input.additionalCostPerSheet < 0) {
     errors.push("Additional cost per sheet cannot be negative");
   }
@@ -543,10 +537,11 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     useOrderQty ? netSheetCost / orderQuantity! : netSheetCost / input.piecesPerSheet!,
   );
 
+  // Recovery % drives both scrap credit and Net ₹/kg (utz = recovery).
   let netCostPerKgYieldAdjusted: number | null = null;
   const yieldWeightKg = totalMaterialKg ?? sheetWeightKg;
-  if (input.utilizationPct != null && input.utilizationPct > 0) {
-    const recoveredKg = yieldWeightKg * (input.utilizationPct / 100);
+  if (input.recoveryPct != null && input.recoveryPct > 0) {
+    const recoveredKg = yieldWeightKg * (input.recoveryPct / 100);
     if (recoveredKg > 0) {
       netCostPerKgYieldAdjusted = roundMoney(netSheetCost / recoveredKg);
     }

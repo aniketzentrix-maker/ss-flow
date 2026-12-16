@@ -82,9 +82,9 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
   assert.ok(b.netCostPerPiece != null);
   assert.ok(Math.abs(b.netCostPerPiece - b.netSheetCost! / 1490) < 0.01);
 
-  // Yield-adjusted ₹/kg uses utilization 49%, not recovery.
+  // Yield-adjusted ₹/kg uses recovery % (utz = recovery).
   assert.ok(b.netCostPerKgYieldAdjusted != null);
-  const expectedPerKg = b.netSheetCost! / (b.sheetWeightKg! * 0.49);
+  const expectedPerKg = b.netSheetCost! / (b.sheetWeightKg! * 0.6);
   assert.ok(Math.abs(b.netCostPerKgYieldAdjusted - expectedPerKg) < 0.02);
 });
 
@@ -109,19 +109,19 @@ test("Key Ring with Excel-rounded weight 62.6 reproduces scrap 1627 and net/pc ~
   assert.ok(Math.abs(result.breakdown.netCostPerPiece! - 17.79) < 0.05);
 });
 
-test("recovery and utilization stay independent", () => {
+test("recovery % drives scrap credit and net ₹/kg together", () => {
   const base = calculateLaserCutCosting(KEY_RING);
   const highRecovery = calculateLaserCutCosting({ ...KEY_RING, recoveryPct: 80 });
-  const highUtil = calculateLaserCutCosting({ ...KEY_RING, utilizationPct: 80 });
 
   // Higher recovery → less scrap credit → higher net/pc
   assert.ok(highRecovery.breakdown.scrapCredit! < base.breakdown.scrapCredit!);
   assert.ok(highRecovery.breakdown.netCostPerPiece! > base.breakdown.netCostPerPiece!);
 
-  // Higher utilization only changes net/kg, not scrap or net/pc
-  assert.equal(highUtil.breakdown.scrapCredit, base.breakdown.scrapCredit);
-  assert.equal(highUtil.breakdown.netCostPerPiece, base.breakdown.netCostPerPiece);
-  assert.ok(highUtil.breakdown.netCostPerKgYieldAdjusted! < base.breakdown.netCostPerKgYieldAdjusted!);
+  // Same recovery also lowers Net ₹/kg (more recovered kg in denominator)
+  assert.ok(
+    highRecovery.breakdown.netCostPerKgYieldAdjusted! <
+      base.breakdown.netCostPerKgYieldAdjusted!,
+  );
 });
 
 test("by-product credit reduces net sheet cost", () => {
@@ -225,11 +225,22 @@ test("invalid recovery / zero pieces / negative net", () => {
   assert.ok(neg.errors.some((e) => /negative/i.test(e)));
 });
 
-test("utilization omitted → net/kg null; division safe", () => {
-  const result = calculateLaserCutCosting({ ...KEY_RING, utilizationPct: null });
+test("recovery 0% → net/kg null; positive recovery → net/kg set", () => {
+  const zeroRecovery = calculateLaserCutCosting({ ...KEY_RING, recoveryPct: 0 });
+  // recovery 0 is valid for scrap (100% scrap) but Net ₹/kg needs recovery > 0
+  // recovery 0 may make net negative from high scrap — use tiny scrap price
+  const result = calculateLaserCutCosting({
+    ...KEY_RING,
+    recoveryPct: 0,
+    scrapPricePerKg: 0,
+  });
   assert.equal(result.status, "calculated");
   assert.equal(result.breakdown.netCostPerKgYieldAdjusted, null);
   assert.ok(result.breakdown.netCostPerPiece != null);
+
+  const withRecovery = calculateLaserCutCosting(KEY_RING);
+  assert.ok(withRecovery.breakdown.netCostPerKgYieldAdjusted != null);
+  void zeroRecovery;
 });
 
 test("order total costing: material + qty cutting − scrap from recovery", () => {
