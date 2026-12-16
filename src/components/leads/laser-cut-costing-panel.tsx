@@ -11,6 +11,7 @@ import {
   mmToSheetSizeDisplay,
   persistedStateToInput,
   roundWeight,
+  roundWeightCommercial,
   sheetSizeDisplayToMm,
   type LaserCostingPersistedState,
   type LaserSheetSizeUnit,
@@ -37,8 +38,8 @@ function parseSheetSizeInputToMm(raw: string, unit: LaserSheetSizeUnit): string 
   return String(Math.round((mm + Number.EPSILON) * 1000) / 1000);
 }
 
-/** Brochure formula W×L×7.85×T with mm inputs. */
-function sheetTotalWeightKg(state: LaserCostingPersistedState): number | null {
+/** Precise formula weight (3 dp), before commercial rounding. */
+function sheetFormulaWeightKg(state: LaserCostingPersistedState): number | null {
   const widthMm = Number(state.sheetWidthMm);
   const lengthMm = Number(state.sheetLengthMm);
   const thicknessMm = Number(state.sheetThicknessMm);
@@ -111,24 +112,43 @@ function SummaryRow({
 }
 
 /**
- * Independent laser Farma costing — Excel sheet mode only.
- * Does not use lead order qty or requirement dimensions.
+ * Independent laser Farma costing — Excel sheet mode.
+ * Weight drives material value (same as Excel Farma orange weight cell).
  */
-function withLiveCalculation(next: LaserCostingPersistedState): LaserCostingPersistedState {
+function withLiveCalculation(
+  next: LaserCostingPersistedState,
+  options?: { refreshWeightFromFormula?: boolean },
+): LaserCostingPersistedState {
+  const formulaKg = sheetFormulaWeightKg(next);
+  const commercialKg =
+    formulaKg != null ? roundWeightCommercial(formulaKg) : null;
+
+  const refresh = options?.refreshWeightFromFormula === true;
+  const hasManualWeight =
+    next.sheetWeightSource === "manual" && next.sheetWeightKg.trim() !== "";
+
+  let sheetWeightKg = next.sheetWeightKg;
+  let sheetWeightSource = next.sheetWeightSource;
+
+  if (refresh || !hasManualWeight) {
+    // Auto / formula-driven: commercial 1-decimal kg (Excel-style chart weight).
+    sheetWeightKg = commercialKg != null ? String(commercialKg) : "";
+    sheetWeightSource = commercialKg != null ? "manual" : "calculated";
+  }
+
   const normalized: LaserCostingPersistedState = {
     ...next,
     byProducts: [],
     cuttingChargePerPiece: "",
-    sheetWeightSource: "calculated",
+    sheetWeightKg,
+    sheetWeightSource,
     densityKgM3: next.densityKgM3?.trim() || String(DEFAULT_LASER_COSTING_DEFAULTS.densityKgM3),
     sheetSizeUnit: next.sheetSizeUnit === "inch" ? "inch" : "mm",
   };
-  // Always calculate in per-sheet Excel mode (orderQuantity = null).
+
   const result = calculateLaserCutCosting(persistedStateToInput(normalized));
-  const totalWeightKg = sheetTotalWeightKg(normalized);
   return {
     ...normalized,
-    sheetWeightKg: totalWeightKg != null ? String(totalWeightKg) : "",
     status: result.status,
     breakdown: result.status === "calculated" ? result.breakdown : null,
     updatedAt: new Date().toISOString(),
@@ -159,17 +179,29 @@ export function LaserCutCostingPanel({
     [state],
   );
 
-  const totalWeightKg = useMemo(() => sheetTotalWeightKg(state), [state]);
+  const formulaKg = useMemo(() => sheetFormulaWeightKg(state), [state]);
+  const commercialFormulaKg =
+    formulaKg != null ? roundWeightCommercial(formulaKg) : null;
 
-  function patch(partial: Partial<LaserCostingPersistedState>) {
+  function patch(
+    partial: Partial<LaserCostingPersistedState>,
+    options?: { refreshWeightFromFormula?: boolean },
+  ) {
     onChange(
-      withLiveCalculation({
-        ...state,
-        ...partial,
-        grade: grade?.trim() || state.grade,
-        sheetWeightSource: "calculated",
-      }),
+      withLiveCalculation(
+        {
+          ...state,
+          ...partial,
+          grade: grade?.trim() || state.grade,
+        },
+        options,
+      ),
     );
+  }
+
+  /** Dimension changes refresh formula weight; other fields keep manual weight. */
+  function patchDimensions(partial: Partial<LaserCostingPersistedState>) {
+    patch(partial, { refreshWeightFromFormula: true });
   }
 
   const statusTone =
@@ -193,7 +225,7 @@ export function LaserCutCostingPanel({
 
   function setSheetSizeUnit(nextUnit: LaserSheetSizeUnit) {
     if (nextUnit === sizeUnit) return;
-    patch({ sheetSizeUnit: nextUnit });
+    patchDimensions({ sheetSizeUnit: nextUnit });
   }
 
   return (
@@ -207,7 +239,7 @@ export function LaserCutCostingPanel({
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-foreground">Laser cutting costing</h3>
           <p className="mt-0.5 text-[11px] text-muted">
-            Independent Farma sheet costing — Net ₹/pc (not tied to order qty).
+            Independent Farma sheet costing — Net ₹/pc (Excel weight drives material).
           </p>
         </div>
         <span
@@ -264,7 +296,9 @@ export function LaserCutCostingPanel({
                 placeholder={sizeUnit === "inch" ? "e.g. 50" : "e.g. 1270"}
                 value={formatSheetSizeDisplay(state.sheetWidthMm, sizeUnit)}
                 onChange={(e) =>
-                  patch({ sheetWidthMm: parseSheetSizeInputToMm(e.target.value, sizeUnit) })
+                  patchDimensions({
+                    sheetWidthMm: parseSheetSizeInputToMm(e.target.value, sizeUnit),
+                  })
                 }
               />
             </Field>
@@ -284,7 +318,9 @@ export function LaserCutCostingPanel({
                 placeholder={sizeUnit === "inch" ? "e.g. 98.43" : "e.g. 2500"}
                 value={formatSheetSizeDisplay(state.sheetLengthMm, sizeUnit)}
                 onChange={(e) =>
-                  patch({ sheetLengthMm: parseSheetSizeInputToMm(e.target.value, sizeUnit) })
+                  patchDimensions({
+                    sheetLengthMm: parseSheetSizeInputToMm(e.target.value, sizeUnit),
+                  })
                 }
               />
             </Field>
@@ -296,7 +332,9 @@ export function LaserCutCostingPanel({
                 step="any"
                 placeholder="e.g. 2.5"
                 value={state.sheetThicknessMm}
-                onChange={(e) => patch({ sheetThicknessMm: e.target.value })}
+                onChange={(e) =>
+                  patchDimensions({ sheetThicknessMm: e.target.value })
+                }
               />
             </Field>
             <Field
@@ -374,15 +412,46 @@ export function LaserCutCostingPanel({
             </Field>
             <Field
               label="Weight / sheet (kg)"
-              hint="W × L × 7.85 × T (auto from sheet size)"
+              hint={
+                formulaKg != null
+                  ? `Formula ${formatWeightKg(formulaKg)} kg → commercial ${commercialFormulaKg} kg. Edit to match Excel chart weight (e.g. 62.6). Material = weight × ₹/kg`
+                  : "Enter sheet size for formula weight, or type Excel chart weight"
+              }
             >
-              <input
-                className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
-                readOnly
-                disabled
-                placeholder="Enter sheet width, length & thickness"
-                value={totalWeightKg != null ? formatWeightKg(totalWeightKg) : ""}
-              />
+              <div className="flex gap-2">
+                <input
+                  className={fieldClass}
+                  type="number"
+                  min="0.001"
+                  step="0.1"
+                  placeholder="e.g. 62.6"
+                  value={state.sheetWeightKg}
+                  onChange={(e) =>
+                    patch({
+                      sheetWeightKg: e.target.value,
+                      sheetWeightSource: "manual",
+                    })
+                  }
+                />
+                {commercialFormulaKg != null ? (
+                  <button
+                    type="button"
+                    className="h-10 shrink-0 rounded-[10px] border border-border bg-muted/20 px-3 text-xs font-medium text-foreground hover:bg-muted/40"
+                    title="Reset weight from sheet size formula"
+                    onClick={() =>
+                      patch(
+                        {
+                          sheetWeightKg: String(commercialFormulaKg),
+                          sheetWeightSource: "manual",
+                        },
+                        { refreshWeightFromFormula: true },
+                      )
+                    }
+                  >
+                    Auto
+                  </button>
+                ) : null}
+              </div>
             </Field>
             <Field label="Time per sheet (min)" hint="pcs/sheet × sec/pc ÷ 60">
               <input
@@ -454,9 +523,8 @@ export function LaserCutCostingPanel({
               />
             </div>
             <p className="mt-2 text-[11px] text-muted">
-              Material = sheet kg × ₹/kg · Cutting = (pcs × sec ÷ 60) × ₹/min · Scrap = sheet kg ×
-              (100 − recovery)% × scrap ₹/kg · Net/pc = net sheet ÷ pcs · Net/kg = net sheet ÷
-              (sheet kg × recovery%)
+              Material = weight × ₹/kg · Cutting = (pcs × sec ÷ 60) × ₹/min · Scrap = weight ×
+              (100 − recovery)% × scrap ₹/kg · Net/pc = net sheet ÷ pcs
             </p>
           </div>
         </div>

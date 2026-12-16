@@ -61,23 +61,23 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
   assert.equal(result.status, "calculated");
   const b = result.breakdown;
 
-  // Exact density math (~62.31); Excel screenshot rounded to 62.6.
+  // Exact density math (~62.31); Excel Farma often overrides weight to 62.6.
   assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 62.309) < 0.01);
   assert.equal(b.timePerSheetMin, 745);
   assert.equal(b.cuttingCost, 18625);
 
-  // Scrap = weight × (1 − 0.60) × 65
+  // Scrap / material use Excel whole-rupee ROUND
   assert.ok(b.scrapCredit != null);
-  assert.ok(Math.abs(b.scrapCredit - b.sheetWeightKg! * 0.4 * 65) < 0.02);
+  assert.equal(b.scrapCredit, Math.round(b.sheetWeightKg! * 0.4 * 65));
 
   assert.ok(b.materialCost != null);
-  assert.ok(Math.abs(b.materialCost - b.sheetWeightKg! * 152) < 0.02);
+  assert.equal(b.materialCost, Math.round(b.sheetWeightKg! * 152));
 
   assert.ok(b.subtotal != null);
-  assert.equal(b.subtotal, Math.round((b.materialCost! + b.cuttingCost!) * 100) / 100);
+  assert.equal(b.subtotal, b.materialCost! + b.cuttingCost!);
 
   assert.ok(b.netSheetCost != null);
-  assert.equal(b.netSheetCost, Math.round((b.subtotal! - b.scrapCredit!) * 100) / 100);
+  assert.equal(b.netSheetCost, b.subtotal! - b.scrapCredit!);
 
   assert.ok(b.netCostPerPiece != null);
   assert.ok(Math.abs(b.netCostPerPiece - b.netSheetCost! / 1490) < 0.01);
@@ -88,7 +88,7 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
   assert.ok(Math.abs(b.netCostPerKgYieldAdjusted - expectedPerKg) < 0.02);
 });
 
-test("Key Ring with Excel-rounded weight 62.6 reproduces scrap 1627 and net/pc ~17.79", () => {
+test("Key Ring with Excel weight 62.6 → material/scrap whole ₹, net/pc ~17.79", () => {
   const result = calculateLaserCutCosting({
     ...KEY_RING,
     sheetWeightKg: 62.6,
@@ -96,16 +96,14 @@ test("Key Ring with Excel-rounded weight 62.6 reproduces scrap 1627 and net/pc ~
   });
   assert.equal(result.status, "calculated");
   assert.equal(result.breakdown.sheetWeightKg, 62.6);
-  assert.equal(result.breakdown.materialCost, 9515.2); // or 9515.2 rounded
-  // 62.6 * 152 = 9515.2 → roundMoney 9515.2
+  // 62.6 × 152 = 9515.2 → Excel ROUND → 9515 (sheet sometimes shows 9513; math is 9515)
+  assert.equal(result.breakdown.materialCost, 9515);
   assert.equal(result.breakdown.cuttingCost, 18625);
-  assert.equal(result.breakdown.scrapCredit, 1627.6);
-  // Net = 9515.2 + 18625 - 1627.6 = 26512.6
-  assert.equal(result.breakdown.netSheetCost, 26512.6);
-  assert.ok(
-    Math.abs(result.breakdown.netCostPerPiece! - 26512.6 / 1490) < 0.01,
-  );
-  // Excel showed material 9513 / scrap 1627 / net 26511 with weight 62.6 — tiny rounding drift.
+  // 62.6 × 0.4 × 65 = 1627.6 → ROUND → 1628
+  assert.equal(result.breakdown.scrapCredit, 1628);
+  // Net = 9515 + 18625 - 1628 = 26512
+  assert.equal(result.breakdown.netSheetCost, 26512);
+  assert.ok(Math.abs(result.breakdown.netCostPerPiece! - 26512 / 1490) < 0.01);
   assert.ok(Math.abs(result.breakdown.netCostPerPiece! - 17.79) < 0.05);
 });
 
@@ -285,7 +283,7 @@ test("order total costing: material + qty cutting − scrap from recovery", () =
 });
 
 test("Excel Farma mode: independent per-sheet → net/pc (no order qty)", () => {
-  // Key Ring style: 1270×2500×2.5, 1490 pcs, 30s, ₹25/min, ₹152/kg, scrap ₹65, recovery 60%
+  // Key Ring style: Excel chart weight 62.6 kg drives material value
   const result = calculateLaserCutCosting({
     ...KEY_RING,
     sheetWeightKg: 62.6,
@@ -298,9 +296,9 @@ test("Excel Farma mode: independent per-sheet → net/pc (no order qty)", () => 
   assert.equal(b.sheetsRequired, null);
   assert.equal(b.timePerSheetMin, 745);
   assert.equal(b.cuttingCost, 18625);
-  assert.equal(b.materialCost, 9515.2);
-  assert.equal(b.scrapCredit, 1627.6);
-  assert.equal(b.netSheetCost, 26512.6);
+  assert.equal(b.materialCost, 9515);
+  assert.equal(b.scrapCredit, 1628);
+  assert.equal(b.netSheetCost, 26512);
   assert.ok(Math.abs(b.netCostPerPiece! - 17.79) < 0.05);
 });
 

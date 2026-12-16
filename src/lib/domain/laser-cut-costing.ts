@@ -7,7 +7,7 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 5;
+export const LASER_COSTING_CALC_VERSION = 6;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -167,6 +167,19 @@ export function roundMoney(value: number): number {
 
 export function roundWeight(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+/** Excel Farma commercial sheet weight — 1 decimal kg (e.g. 62.309 → 62.3). */
+export function roundWeightCommercial(value: number): number {
+  return Math.round((value + Number.EPSILON) * 10) / 10;
+}
+
+/**
+ * Excel Farma whole-rupee money (orange cells).
+ * Half-up toward +∞ for positive values, matching Excel ROUND(n, 0).
+ */
+export function roundMoneyExcel(value: number): number {
+  return Math.round(value + Number.EPSILON);
 }
 
 export function roundTime(value: number): number {
@@ -474,9 +487,10 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     scrapCredit = roundMoney(scrapKg * input.scrapPricePerKg!);
   } else {
     // Excel Farma mode — per sheet → per pc (independent of order qty).
-    materialCost = roundMoney(sheetWeightKg * input.materialPricePerKg!);
-    cuttingCost = roundMoney(timePerSheetMin * input.cuttingRatePerMin!);
-    scrapCredit = roundMoney(
+    // Whole-rupee material/scrap matches Farma orange cells (e.g. 62.6×152 → 9515).
+    materialCost = roundMoneyExcel(sheetWeightKg * input.materialPricePerKg!);
+    cuttingCost = roundMoneyExcel(timePerSheetMin * input.cuttingRatePerMin!);
+    scrapCredit = roundMoneyExcel(
       sheetWeightKg * (1 - recoveryFraction) * input.scrapPricePerKg!,
     );
     scrapKg = roundWeight(sheetWeightKg * (1 - recoveryFraction));
@@ -484,7 +498,9 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     totalCuttingMin = timePerSheetMin;
   }
 
-  const subtotal = roundMoney(materialCost + cuttingCost + additionalCost);
+  const subtotal = useOrderQty
+    ? roundMoney(materialCost + cuttingCost + additionalCost)
+    : roundMoneyExcel(materialCost + cuttingCost + additionalCost);
 
   let byProductCredit = 0;
   for (const row of input.byProducts) {
@@ -502,7 +518,9 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     byProductCredit = roundMoney(byProductCredit + credit);
   }
 
-  const totalCosting = roundMoney(subtotal - scrapCredit - byProductCredit);
+  const totalCosting = useOrderQty
+    ? roundMoney(subtotal - scrapCredit - byProductCredit)
+    : roundMoneyExcel(subtotal - scrapCredit - byProductCredit);
   const netSheetCost = totalCosting;
   if (netSheetCost < 0) {
     return {
