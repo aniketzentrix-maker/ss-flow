@@ -58,6 +58,7 @@ import {
 } from "@/modules/leads/status";
 import { prisma } from "@/db";
 import { designFilesForLeadItem } from "@/modules/leads/design-files-for-item";
+import { repairLeadDesignFileLinks } from "@/modules/leads/repair-lead-design-files";
 import { leadDetail } from "@/modules/leads/queries";
 import { listCategories, listSalesOrderProducts } from "@/lib/queries";
 
@@ -299,8 +300,24 @@ export default async function LeadDetailPage({
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
   const { id } = await params;
-  const lead = await leadDetail(id, plantIds);
+  let lead = await leadDetail(id, plantIds);
   if (!lead) notFound();
+  // Older creates stripped designFileIds before linking — reattach orphans once.
+  if (
+    await repairLeadDesignFileLinks({
+      id: lead.id,
+      plantId: lead.plantId,
+      createdById: lead.createdById,
+      createdAt: lead.createdAt,
+      items: lead.items.map((item) => ({
+        id: item.id,
+        specifications: item.specifications,
+        designFiles: item.designFiles,
+      })),
+    })
+  ) {
+    lead = (await leadDetail(id, plantIds)) ?? lead;
+  }
 
   /** Success create already raised quote ± SO — detail is read-only for conversion CTAs. */
   const dealClosed = Boolean(lead.salesOrder) || lead.status === "CONVERTED";

@@ -239,8 +239,11 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
     ) {
       throw new AppError(400, "VALIDATION", "Each line needs a product, description, or specification.");
     }
-    // Preserve nested laser costing before string-only spec rebuild strips objects.
+    // Preserve nested objects before string-only spec rebuild strips arrays/objects.
     const incomingLaserCosting: LaserCostingPersistedState | null = extractLaserCostingFromSpecs(
+      line.specifications as Record<string, unknown> | undefined,
+    );
+    const incomingDesignFileIds = extractDesignFileIds(
       line.specifications as Record<string, unknown> | undefined,
     );
     let parentProductId = line.parentProductId;
@@ -361,6 +364,10 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       ...(line.thickness ? { thickness: line.thickness } : {}),
       ...(line.grade ? { grade: line.grade } : {}),
       ...(line.size ? { size: line.size } : {}),
+      // Re-attach after formSpecs rebuild skips arrays (designFileIds / designFiles).
+      ...(incomingDesignFileIds.length > 0
+        ? { designFileIds: incomingDesignFileIds }
+        : {}),
     };
     let unitId = line.unitId ?? null;
     let uom = line.uom?.trim() || "PCS";
@@ -466,10 +473,9 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       },
     });
 
-    const designFileIds = extractDesignFileIds(line.specifications as Record<string, unknown> | undefined);
-    if (designFileIds.length > 0) {
+    if (incomingDesignFileIds.length > 0) {
       await tx.leadDesignFile.updateMany({
-        where: { id: { in: designFileIds }, plantId },
+        where: { id: { in: incomingDesignFileIds }, plantId },
         data: { leadItemId: createdItem.id },
       });
     }
