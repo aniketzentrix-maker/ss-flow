@@ -114,6 +114,8 @@ export const ALWAYS_HIDDEN_SPEC_KEYS = [
   "dimensionsInch",
   "dimensionsCm",
   "dimensionsConvertedMm",
+  "designFileIds",
+  "designFiles",
 ] as const;
 
 /** Fields dropped from new lead items; old records may still contain them. */
@@ -233,7 +235,13 @@ const laserCutFarmaConfig: ProductSpecConfig = {
       placeholder: "Type cut profile name…",
     },
     { key: "dimensions", label: "Required dimensions", type: "text", required: true, pricing: true },
-    { key: "designReference", label: "Design reference / drawing", type: "text", pricing: true },
+    {
+      key: "designFiles",
+      label: "Design drawing / image",
+      type: "file",
+      required: true,
+      pricing: false,
+    },
   ],
 };
 
@@ -601,7 +609,7 @@ export function visibleProductFields(config: ProductSpecConfig, specs: Record<st
 }
 
 export function requiredProductFields(config: ProductSpecConfig, specs: Record<string, string>) {
-  return visibleProductFields(config, specs).filter((field) => field.required && field.type !== "file");
+  return visibleProductFields(config, specs).filter((field) => field.required);
 }
 
 export function missingRequiredSpecFields(
@@ -610,7 +618,9 @@ export function missingRequiredSpecFields(
 ) {
   return requiredProductFields(config, specs)
     .filter((field) => {
-      if (field.type === "file") return false;
+      if (field.type === "file" || field.key === "designFiles") {
+        return extractDesignFileIds(specs as Record<string, unknown>).length === 0;
+      }
       return !String(specs[field.key] ?? "").trim();
     })
     .map((field) => field.label);

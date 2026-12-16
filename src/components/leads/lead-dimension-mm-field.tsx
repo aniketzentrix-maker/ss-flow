@@ -43,8 +43,6 @@ export function LeadDimensionMmField({
   const unit = specs[meta.inputUnit] === "inch" ? "inch" : "mm";
   const mmValue = specs[specKey] ?? "";
   const inchRaw = specs[meta.enteredInch] ?? "";
-  const convertedPreview =
-    unit === "inch" && inchRaw ? inchInputToMm(inchRaw) : null;
 
   function setUnit(next: "mm" | "inch") {
     const nextSpecs = { ...specs, [meta.inputUnit]: next };
@@ -128,12 +126,7 @@ export function LeadDimensionMmField({
             value={inchRaw}
             onChange={(e) => applyInch(e.target.value)}
           />
-          {convertedPreview != null ? (
-            <p className="text-xs text-muted">
-              Converted:{" "}
-              <span className="font-semibold text-foreground">{formatLinearMm(convertedPreview)} mm</span>
-            </p>
-          ) : inchRaw.trim() && parseInchValue(inchRaw) == null ? (
+          {inchRaw.trim() && parseInchValue(inchRaw) == null ? (
             <p className="text-xs font-medium text-warning">Enter a valid inch value.</p>
           ) : null}
         </div>

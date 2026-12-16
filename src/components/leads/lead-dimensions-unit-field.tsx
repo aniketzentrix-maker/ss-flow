@@ -42,13 +42,6 @@ export function LeadDimensionsUnitField({
   const cmRaw = specs[meta.enteredCm] ?? "";
   const inchRaw = specs[meta.enteredInch] ?? "";
 
-  const convertedPreview =
-    unit === "inch" && inchRaw
-      ? inchInputToMm(inchRaw)
-      : unit === "cm" && cmRaw
-        ? cmInputToMm(cmRaw)
-        : null;
-
   function clearUnitExtras(next: Record<string, string>) {
     delete next[meta.enteredInch];
     delete next[meta.enteredCm];
@@ -171,14 +164,7 @@ export function LeadDimensionsUnitField({
             value={cmRaw}
             onChange={(e) => applyCm(e.target.value)}
           />
-          {convertedPreview != null ? (
-            <p className="text-xs text-muted">
-              Converted:{" "}
-              <span className="font-semibold text-foreground">
-                {formatLinearMm(convertedPreview)} mm
-              </span>
-            </p>
-          ) : cmRaw.trim() && parsePositiveNumber(cmRaw) == null ? (
+          {cmRaw.trim() && parsePositiveNumber(cmRaw) == null ? (
             <p className="text-xs font-medium text-warning">Enter a valid cm value.</p>
           ) : null}
         </div>
@@ -194,14 +180,7 @@ export function LeadDimensionsUnitField({
             value={inchRaw}
             onChange={(e) => applyInch(e.target.value)}
           />
-          {convertedPreview != null ? (
-            <p className="text-xs text-muted">
-              Converted:{" "}
-              <span className="font-semibold text-foreground">
-                {formatLinearMm(convertedPreview)} mm
-              </span>
-            </p>
-          ) : inchRaw.trim() && linearInputToMm(inchRaw, "inch") == null ? (
+          {inchRaw.trim() && linearInputToMm(inchRaw, "inch") == null ? (
             <p className="text-xs font-medium text-warning">Enter a valid inch value.</p>
           ) : null}
         </div>

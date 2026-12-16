@@ -38,6 +38,7 @@ model User {
   finishesCreated FinishMaster[] @relation("FinishCreatedBy")
   specOptionsCreated SpecOptionMaster[] @relation("SpecOptionCreatedBy")
   leadDesignFiles    LeadDesignFile[]   @relation("LeadDesignFileUploadedBy")
+  fileAssetsUploaded FileAsset[]        @relation("FileAssetUploadedBy")
   quotationsCreated  Quotation[]        @relation("QuotationCreatedBy")
   quotationsApproved Quotation[]        @relation("QuotationApprovedBy")
   @@map("users")
@@ -170,6 +171,7 @@ model Plant {
   finishCompatibilities  ProductFinishCompatibility[]
   specOptions            SpecOptionMaster[]
   leadDesignFiles        LeadDesignFile[]
+  fileAssets             FileAsset[]
   quotations             Quotation[]
   @@map("plants")
 }
@@ -1879,6 +1881,7 @@ model LeadDesignFile {
   uploadedById  String    @map("uploaded_by_id") @db.Uuid
   leadItemId    String?   @map("lead_item_id") @db.Uuid
   originalName  String    @map("original_name")
+  /// R2 object key (ss-flow/...) or legacy local basename.
   storageKey    String    @unique @map("storage_key")
   mimeType      String    @map("mime_type")
   sizeBytes     Int       @map("size_bytes")
@@ -1889,6 +1892,34 @@ model LeadDesignFile {
   @@index([plantId, uploadedById])
   @@index([leadItemId])
   @@map("lead_design_files")
+}
+
+/**
+ * Centralized file metadata registry for Cloudflare R2.
+ * Binary content lives in R2; Neon stores keys + metadata only.
+ */
+model FileAsset {
+  id            String   @id @db.Uuid
+  objectKey     String   @unique @map("object_key")
+  originalName  String   @map("original_name")
+  mimeType      String   @map("mime_type")
+  sizeBytes     Int      @map("size_bytes")
+  publicUrl     String?  @map("public_url")
+  module        String
+  entityId      String?  @map("entity_id")
+  purpose       String?
+  visibility    String   @default("private")
+  uploadedById  String?  @map("uploaded_by_id") @db.Uuid
+  plantId       String?  @map("plant_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  uploadedBy    User?    @relation("FileAssetUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  plant         Plant?   @relation(fields: [plantId], references: [id], onDelete: SetNull)
+
+  @@index([module, entityId])
+  @@index([plantId, createdAt])
+  @@index([uploadedById])
+  @@map("file_assets")
 }
 
 

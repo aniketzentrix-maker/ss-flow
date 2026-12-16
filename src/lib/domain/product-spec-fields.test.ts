@@ -391,14 +391,40 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
   const remarksField = laser.fields.find((field) => field.key === "cutProfileRemarks");
   assert.equal(remarksField, undefined);
 
+  const designFilesField = laser.fields.find((field) => field.key === "designFiles");
+  assert.ok(designFilesField);
+  assert.equal(designFilesField.type, "file");
+  assert.equal(designFilesField.required, true);
+
+  assert.deepEqual(
+    missingRequiredSpecFields(laser, {
+      grade: "304",
+      thickness: "1",
+      finish: "2B",
+      cutProfile: "Round Hole",
+      dimensions: "100x100",
+    }),
+    ["Design drawing / image"],
+  );
+  assert.deepEqual(
+    missingRequiredSpecFields(laser, {
+      grade: "304",
+      thickness: "1",
+      finish: "2B",
+      cutProfile: "Round Hole",
+      dimensions: "100x100",
+      designFileIds: ["file-1"] as unknown as string,
+    }),
+    [],
+  );
+
   assert.deepEqual(pricingFieldKeys(laser, {
     grade: "304",
     thickness: "1",
     finish: "2B",
     cutProfile: "Round Hole",
     dimensions: "100x100",
-    designReference: "DRW-1",
-  }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
+  }), ["grade", "thickness", "finish", "cutProfile", "dimensions"]);
 });
 
 test("design file type and size rules accept drawings and reject others", () => {

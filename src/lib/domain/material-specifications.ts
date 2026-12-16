@@ -161,7 +161,6 @@ export const MANUFACTURED_SPEC_FIELDS: Record<string, { key: ProductSpecificatio
     { key: "finish", label: "Finish" },
     { key: "cutProfile", label: "Cut profile" },
     { key: "requiredDimensions", label: "Required dimensions" },
-    { key: "designReference", label: "Design reference" },
   ],
   circle: [
     { key: "materialFamily", label: "Raw material family" },

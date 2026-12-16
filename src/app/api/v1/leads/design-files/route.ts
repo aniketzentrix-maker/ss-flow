@@ -12,6 +12,14 @@ import {
   designFileExtension,
   isAllowedDesignFile,
 } from "@/lib/domain/product-spec-fields";
+import { createFileAssetRecord } from "@/lib/storage/file-asset-repo";
+import { isR2Configured } from "@/lib/storage/r2-client";
+import {
+  deleteFile,
+  getObjectBuffer,
+  uploadFile,
+} from "@/lib/storage/storage-service";
+import { isR2ObjectKey } from "@/lib/storage/upload-config";
 
 export const runtime = "nodejs";
 
@@ -21,6 +29,23 @@ function localDesignStoragePath() {
 
 function legacyPublicDesignStoragePath() {
   return path.join(process.cwd(), "public", "uploads", "leads", "design-files");
+}
+
+async function readLegacyLocalFile(storageKey: string): Promise<Buffer> {
+  const basename = path.basename(storageKey);
+  try {
+    return await readFile(path.join(localDesignStoragePath(), basename));
+  } catch {
+    return await readFile(path.join(legacyPublicDesignStoragePath(), basename));
+  }
+}
+
+async function deleteLegacyLocalFile(storageKey: string) {
+  const basename = path.basename(storageKey);
+  await Promise.all([
+    unlink(path.join(localDesignStoragePath(), basename)).catch(() => undefined),
+    unlink(path.join(legacyPublicDesignStoragePath(), basename)).catch(() => undefined),
+  ]);
 }
 
 export async function POST(request: Request) {
@@ -65,9 +90,12 @@ export async function POST(request: Request) {
       );
     }
 
-    // Keep customer drawings on local private disk; downloads use this authenticated route.
-    const uploadDir = localDesignStoragePath();
-    await mkdir(uploadDir, { recursive: true });
+    const useR2 = isR2Configured();
+    if (!useR2) {
+      console.warn(
+        "[storage] R2 is not configured — falling back to local .data storage for lead design files.",
+      );
+    }
 
     const savedRecords: Array<{
       id: string;
@@ -75,53 +103,125 @@ export async function POST(request: Request) {
       sizeBytes: number;
       mimeType: string;
       url: string;
+      storage: "r2" | "local";
     }> = [];
+    const uploadedObjectKeys: string[] = [];
+    const writtenLocalPaths: string[] = [];
 
-    const writtenFiles: string[] = [];
     try {
       for (const file of uploadFiles) {
-        const ext = designFileExtension(file.name);
-        // Sanitize original filename (remove path traversal components)
-        const baseName = path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, "_");
         const fileId = uuidv7();
-        const storageKey = `${fileId}-${Date.now()}.${ext || "bin"}`;
-        const destination = path.join(uploadDir, storageKey);
-
         const buffer = Buffer.from(await file.arrayBuffer());
-        await writeFile(destination, buffer, { flag: "wx" });
-        writtenFiles.push(destination);
+        const baseName = path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, "_");
 
-        const record = await prisma.leadDesignFile.create({
-          data: {
+        let storageKey: string;
+        let mimeType = file.type || "application/octet-stream";
+
+        if (useR2) {
+          const stored = await uploadFile(
+            {
+              body: buffer,
+              originalName: baseName,
+              mimeType,
+              sizeBytes: buffer.length,
+              module: "leads",
+              plantId,
+              purpose: "design-files",
+              visibility: "private",
+              uploadedById: session.userId,
+            },
+            { profile: "design-files", maxBytes: DESIGN_FILE_MAX_BYTES },
+          );
+          storageKey = stored.objectKey;
+          mimeType = stored.mimeType;
+          uploadedObjectKeys.push(storageKey);
+
+          const record = await prisma.leadDesignFile.create({
+            data: {
+              id: fileId,
+              plantId,
+              uploadedById: session.userId,
+              originalName: stored.originalName,
+              storageKey,
+              mimeType,
+              sizeBytes: stored.sizeBytes,
+            },
+          });
+
+          await createFileAssetRecord({
             id: fileId,
-            plantId,
+            storage: stored,
+            module: "leads",
+            purpose: "design-files",
             uploadedById: session.userId,
-            originalName: baseName,
-            storageKey,
-            mimeType: file.type || "application/octet-stream",
-            sizeBytes: file.size,
-          },
-        });
+            plantId,
+          }).catch((error) => {
+            console.error("[storage] FileAsset registry write failed (LeadDesignFile kept)", error);
+          });
 
-        savedRecords.push({
-          id: record.id,
-          originalName: record.originalName,
-          sizeBytes: record.sizeBytes,
-          mimeType: record.mimeType,
-          url: `/api/v1/leads/design-files?id=${record.id}`,
-        });
+          savedRecords.push({
+            id: record.id,
+            originalName: record.originalName,
+            sizeBytes: record.sizeBytes,
+            mimeType: record.mimeType,
+            url: `/api/v1/leads/design-files?id=${record.id}`,
+            storage: "r2",
+          });
+        } else {
+          // Dev fallback when R2 env is missing — same private API URL contract.
+          const uploadDir = localDesignStoragePath();
+          await mkdir(uploadDir, { recursive: true });
+          const ext = designFileExtension(file.name);
+          storageKey = `${fileId}-${Date.now()}.${ext || "bin"}`;
+          const destination = path.join(uploadDir, storageKey);
+          await writeFile(destination, buffer, { flag: "wx" });
+          writtenLocalPaths.push(destination);
+
+          const record = await prisma.leadDesignFile.create({
+            data: {
+              id: fileId,
+              plantId,
+              uploadedById: session.userId,
+              originalName: baseName,
+              storageKey,
+              mimeType,
+              sizeBytes: file.size,
+            },
+          });
+
+          savedRecords.push({
+            id: record.id,
+            originalName: record.originalName,
+            sizeBytes: record.sizeBytes,
+            mimeType: record.mimeType,
+            url: `/api/v1/leads/design-files?id=${record.id}`,
+            storage: "local",
+          });
+        }
       }
     } catch (error) {
       await prisma.leadDesignFile
         .deleteMany({ where: { id: { in: savedRecords.map((file) => file.id) } } })
         .catch(() => undefined);
-      await Promise.all(writtenFiles.map((filePath) => unlink(filePath).catch(() => undefined)));
-      throw error;
+      await prisma.fileAsset
+        .deleteMany({ where: { id: { in: savedRecords.map((file) => file.id) } } })
+        .catch(() => undefined);
+      await Promise.all(
+        uploadedObjectKeys.map((key) => deleteFile(key).catch(() => undefined)),
+      );
+      await Promise.all(
+        writtenLocalPaths.map((filePath) => unlink(filePath).catch(() => undefined)),
+      );
+      if (error instanceof AppError) throw error;
+      console.error("[storage] Lead design file upload failed", error);
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Design file upload failed. Check R2_ENDPOINT / R2 credentials and retry.";
+      throw new AppError(502, "STORAGE_UPLOAD_FAILED", message);
     }
 
-    // TODO: Implement orphan file cleanup cron job to delete lead_design_files and physical files where leadItemId is null after 24 hours.
-
-    return jsonData({ files: savedRecords });
+    return jsonData({ files: savedRecords, storageProvider: useR2 ? "r2" : "local" });
   } catch (error) {
     return jsonError(error);
   }
@@ -146,11 +246,16 @@ export async function DELETE(request: Request) {
     if (!record) throw new AppError(404, "NOT_FOUND", "Unattached design file not found.");
 
     await prisma.leadDesignFile.delete({ where: { id: record.id } });
-    const storageKey = path.basename(record.storageKey);
-    await Promise.all([
-      unlink(path.join(localDesignStoragePath(), storageKey)).catch(() => undefined),
-      unlink(path.join(legacyPublicDesignStoragePath(), storageKey)).catch(() => undefined),
-    ]);
+    await prisma.fileAsset.deleteMany({ where: { id: record.id } }).catch(() => undefined);
+
+    if (isR2ObjectKey(record.storageKey)) {
+      await deleteFile(record.storageKey).catch((error) => {
+        console.error("[storage] Failed to delete R2 design file", record.storageKey, error);
+      });
+    } else {
+      await deleteLegacyLocalFile(record.storageKey);
+    }
+
     return jsonData({ id: record.id, deleted: true });
   } catch (error) {
     return jsonError(error);
@@ -170,19 +275,19 @@ export async function GET(request: Request) {
     });
     if (!record) throw new AppError(404, "NOT_FOUND", "Design file not found.");
 
-    const storageKey = path.basename(record.storageKey);
     let contents: Buffer;
-    try {
-      contents = await readFile(path.join(localDesignStoragePath(), storageKey));
-    } catch {
-      // Continue serving files uploaded by the previous local-public storage version.
-      contents = await readFile(path.join(legacyPublicDesignStoragePath(), storageKey));
+    if (isR2ObjectKey(record.storageKey)) {
+      const object = await getObjectBuffer(record.storageKey);
+      contents = object.body;
+    } else {
+      contents = await readLegacyLocalFile(record.storageKey);
     }
+
     const filename = encodeURIComponent(record.originalName);
     return new Response(new Uint8Array(contents), {
       headers: {
         "Content-Type": record.mimeType,
-        "Content-Length": String(record.sizeBytes),
+        "Content-Length": String(contents.length),
         "Content-Disposition": `inline; filename*=UTF-8''${filename}`,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
@@ -192,4 +297,3 @@ export async function GET(request: Request) {
     return jsonError(error);
   }
 }
-

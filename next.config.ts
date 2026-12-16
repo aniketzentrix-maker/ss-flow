@@ -22,7 +22,15 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
   reactCompiler: true,
-  serverExternalPackages: ["@prisma/client", "@node-rs/argon2", "nodemailer", "pdfkit", "fontkit"],
+  serverExternalPackages: [
+    "@prisma/client",
+    "@node-rs/argon2",
+    "nodemailer",
+    "pdfkit",
+    "fontkit",
+    "@aws-sdk/client-s3",
+    "@aws-sdk/s3-request-presigner",
+  ],
   // PDFKit ESM + brand assets for the quotation PDF serverless function.
   outputFileTracingIncludes: {
     "/api/v1/quotations/[id]/pdf": ["./node_modules/pdfkit/**/*", "./node_modules/fontkit/**/*", "./public/brand/**/*"],

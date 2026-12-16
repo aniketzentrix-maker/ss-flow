@@ -1,13 +1,15 @@
 /**
  * Laser Cut Farma — lead-level costing engine (pure, deterministic).
  *
- * Recovery % (Excel utz / recovery — same field):
+ * Recovery %:
  *   ScrapCredit = SheetWeight × (1 − Recovery) × ScrapPricePerKg
- *   NetPerKg    = NetSheet / (SheetWeight × Recovery)
+ * Utilization %:
+ *   NetPerKg = NetSheet / (preciseWeight3dp × Utilization)
+ * Net / pc is independent of utilization.
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 10;
+export const LASER_COSTING_CALC_VERSION = 12;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -104,9 +106,11 @@ export type LaserCutCostingBreakdown = {
   byProductCredit: number | null;
   netSheetCost: number | null;
   netCostPerPiece: number | null;
-  /** Net sheet ÷ (weight × recovery%) — ₹ per recovered kg (not full sheet weight). */
+  /** Net sheet ÷ (preciseWeight × utilization%) — uses 3-dp formula weight, not Farma-rounded. */
   netCostPerKgYieldAdjusted: number | null;
-  /** Usable kg = sheet weight × recovery% (denominator for Net ₹/kg). */
+  /** Formula / exact weight at 3 dp (for Per kg cost only). */
+  preciseSheetWeightKg: number | null;
+  /** Yield kg = preciseSheetWeightKg × utilization% (Per kg cost denominator). */
   recoveredKg: number | null;
   /** Order qty used for total costing (null = per-sheet Excel mode). */
   orderQuantity: number | null;
@@ -334,6 +338,7 @@ function emptyBreakdown(source: LaserWeightSource): LaserCutCostingBreakdown {
     netSheetCost: null,
     netCostPerPiece: null,
     netCostPerKgYieldAdjusted: null,
+    preciseSheetWeightKg: null,
     recoveredKg: null,
     orderQuantity: null,
     sheetsRequired: null,
@@ -408,6 +413,10 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     errors.push("Scrap recovery % must be between 0 and 100");
   }
 
+  if (input.utilizationPct != null && (input.utilizationPct < 0 || input.utilizationPct > 100)) {
+    errors.push("Utilization % must be between 0 and 100");
+  }
+
   if (input.additionalCostPerSheet != null && input.additionalCostPerSheet < 0) {
     errors.push("Additional cost per sheet cannot be negative");
   }
@@ -465,16 +474,37 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
   }
 
   // All required fields present — compute.
-  let sheetWeightKg: number;
-  if (source === "calculated") {
-    sheetWeightKg = roundWeightFarma(
-      calculateSheetWeightKg(
+  // preciseSheetWeightKg: exact W×L×T×density at 3 dp (Per kg cost only).
+  // sheetWeightKg: Farma-rounded (material / scrap / net per pc) when calculated.
+  const hasDimensions =
+    input.sheetWidthMm != null &&
+    input.sheetLengthMm != null &&
+    input.sheetThicknessMm != null &&
+    input.densityKgM3 != null &&
+    input.sheetWidthMm > 0 &&
+    input.sheetLengthMm > 0 &&
+    input.sheetThicknessMm > 0 &&
+    input.densityKgM3 > 0;
+
+  const formulaWeightRaw = hasDimensions
+    ? calculateSheetWeightKg(
         input.sheetWidthMm!,
         input.sheetLengthMm!,
         input.sheetThicknessMm!,
         input.densityKgM3!,
-      ),
-    );
+      )
+    : null;
+  const preciseSheetWeightKg = roundWeight(
+    formulaWeightRaw != null
+      ? formulaWeightRaw
+      : input.sheetWeightKg != null
+        ? input.sheetWeightKg
+        : 0,
+  );
+
+  let sheetWeightKg: number;
+  if (source === "calculated" && formulaWeightRaw != null) {
+    sheetWeightKg = roundWeightFarma(formulaWeightRaw);
   } else {
     sheetWeightKg = roundWeight(input.sheetWeightKg!);
   }
@@ -561,6 +591,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
         netSheetCost,
         netCostPerPiece: null,
         netCostPerKgYieldAdjusted: null,
+        preciseSheetWeightKg: null,
         recoveredKg: null,
         orderQuantity,
         sheetsRequired,
@@ -573,17 +604,17 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     };
   }
 
+  // Net / pc uses existing sheet costs (Farma-rounded weight for material/scrap).
   const netCostPerPiece = roundMoney(
     useOrderQty ? netSheetCost / orderQuantity! : netSheetCost / input.piecesPerSheet!,
   );
 
-  // Net ₹/kg = net sheet ÷ recovered kg (NOT full sheet weight).
-  // e.g. 7950 ÷ (20 × 80%) = 7950 ÷ 16 = ₹496.88 — never 7950 ÷ 20.
+  // Per kg = net sheet ÷ (precise 3-dp weight × utilization%) — never Farma-rounded kg.
+  // Net / pc is unchanged (uses sheet costs only).
   let netCostPerKgYieldAdjusted: number | null = null;
   let recoveredKg: number | null = null;
-  const yieldWeightKg = totalMaterialKg ?? sheetWeightKg;
-  if (input.recoveryPct != null && input.recoveryPct > 0) {
-    recoveredKg = roundWeight(yieldWeightKg * (input.recoveryPct / 100));
+  if (input.utilizationPct != null && input.utilizationPct > 0 && preciseSheetWeightKg > 0) {
+    recoveredKg = roundWeight(preciseSheetWeightKg * (input.utilizationPct / 100));
     if (recoveredKg > 0) {
       netCostPerKgYieldAdjusted = roundMoney(netSheetCost / recoveredKg);
     }
@@ -606,6 +637,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
       netSheetCost,
       netCostPerPiece,
       netCostPerKgYieldAdjusted,
+      preciseSheetWeightKg: preciseSheetWeightKg > 0 ? preciseSheetWeightKg : null,
       recoveredKg,
       orderQuantity,
       sheetsRequired,

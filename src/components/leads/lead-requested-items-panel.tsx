@@ -660,8 +660,8 @@ export function LeadRequestedItemsPanel({
                   </div>
                   <span className="block text-[11px] font-medium text-info">
                     {effectivePricingBasis(draft.pricingBasis, draft.uom) === "PER_PIECE"
-                      ? "Price in pcs — final amount = qty × rate + GST."
-                      : "Price in kg — final amount = est. weight × rate + GST."}
+                      ? "Price in pcs."
+                      : "Price in kg."}
                   </span>
                   <span className="block text-xs text-muted">
                     Saved on this lead item and used when generating the final quotation.

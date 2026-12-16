@@ -12,6 +12,7 @@ import {
   mergeLaserCostingIntoSpecs,
   mmToSheetSizeDisplay,
   persistedStateToInput,
+  roundWeight,
   roundWeightFarma,
   sheetSizeDisplayToMm,
   stripLaserCostingFromSpecs,
@@ -70,8 +71,14 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
   assert.equal(result.status, "calculated");
   const b = result.breakdown;
 
-  // Density 7.885 → 62.587 → Farma round-up (≥.5) → 63 kg.
+  // Density 7.885 → precise 62.587 kg; Farma display weight (≥.5) → 63 kg.
+  assert.equal(b.preciseSheetWeightKg, 62.587);
   assert.equal(b.sheetWeightKg, 63);
+  // Per kg uses precise 3-dp weight × utilization (49%), not Farma 63 / recovery.
+  assert.equal(b.recoveredKg, roundWeight(62.587 * 0.49));
+  assert.ok(
+    Math.abs(b.netCostPerKgYieldAdjusted! - b.netSheetCost! / b.recoveredKg!) < 0.02,
+  );
   assert.equal(b.timePerSheetMin, 745);
   assert.equal(b.cuttingCost, 18625);
 
@@ -90,11 +97,6 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
 
   assert.ok(b.netCostPerPiece != null);
   assert.ok(Math.abs(b.netCostPerPiece - b.netSheetCost! / 1490) < 0.01);
-
-  // Yield-adjusted ₹/kg uses recovery % (utz = recovery).
-  assert.ok(b.netCostPerKgYieldAdjusted != null);
-  const expectedPerKg = b.netSheetCost! / (b.sheetWeightKg! * 0.6);
-  assert.ok(Math.abs(b.netCostPerKgYieldAdjusted - expectedPerKg) < 0.02);
 });
 
 test("Key Ring with Excel weight 62.6 → material/scrap whole ₹, net/pc ~17.79", () => {
@@ -116,23 +118,25 @@ test("Key Ring with Excel weight 62.6 → material/scrap whole ₹, net/pc ~17.7
   assert.ok(Math.abs(result.breakdown.netCostPerPiece! - 17.79) < 0.05);
 });
 
-test("recovery % drives scrap credit and net ₹/kg together", () => {
+test("recovery % drives scrap credit; utilization drives net ₹/kg", () => {
   const base = calculateLaserCutCosting(KEY_RING);
   const highRecovery = calculateLaserCutCosting({ ...KEY_RING, recoveryPct: 80 });
+  const highUtil = calculateLaserCutCosting({ ...KEY_RING, utilizationPct: 80 });
 
   // Higher recovery → less scrap credit → higher net/pc
   assert.ok(highRecovery.breakdown.scrapCredit! < base.breakdown.scrapCredit!);
   assert.ok(highRecovery.breakdown.netCostPerPiece! > base.breakdown.netCostPerPiece!);
 
-  // Same recovery also lowers Net ₹/kg (more recovered kg in denominator)
+  // Higher utilization lowers Net ₹/kg; net/pc stays same as base
   assert.ok(
-    highRecovery.breakdown.netCostPerKgYieldAdjusted! <
-      base.breakdown.netCostPerKgYieldAdjusted!,
+    highUtil.breakdown.netCostPerKgYieldAdjusted! < base.breakdown.netCostPerKgYieldAdjusted!,
   );
+  assert.equal(highUtil.breakdown.netCostPerPiece, base.breakdown.netCostPerPiece);
+  assert.equal(highUtil.breakdown.scrapCredit, base.breakdown.scrapCredit);
 });
 
-test("Per kg uses recovered weight (weight × recovery%), not full sheet kg", () => {
-  // Screenshot case: 20 kg, 80% recovery, net ₹7950 → ÷ 16 kg = ₹496.88 (not ÷ 20 = ₹397.5)
+test("Per kg uses weight × utilization%, not recovery%", () => {
+  // Scrap uses recovery 80% → net ₹7950; Per kg uses utilization 80% → ÷ 16 kg
   const result = calculateLaserCutCosting({
     sheetWidthMm: null,
     sheetLengthMm: null,
@@ -141,7 +145,7 @@ test("Per kg uses recovered weight (weight × recovery%), not full sheet kg", ()
     sheetWeightKg: 20,
     sheetWeightSource: "manual",
     piecesPerSheet: 340,
-    utilizationPct: null,
+    utilizationPct: 80,
     timePerPieceSec: 15,
     materialPricePerKg: 300,
     scrapPricePerKg: 150,
@@ -154,9 +158,64 @@ test("Per kg uses recovered weight (weight × recovery%), not full sheet kg", ()
   });
   assert.equal(result.status, "calculated");
   assert.equal(result.breakdown.netSheetCost, 7950);
+  assert.equal(result.breakdown.preciseSheetWeightKg, 20);
   assert.equal(result.breakdown.recoveredKg, 16);
   assert.equal(result.breakdown.netCostPerKgYieldAdjusted, 496.88);
   assert.notEqual(result.breakdown.netCostPerKgYieldAdjusted, 397.5);
+
+  // Same scrap/net with lower utilization → higher Per kg; net/pc unchanged
+  const util40 = calculateLaserCutCosting({
+    sheetWidthMm: null,
+    sheetLengthMm: null,
+    sheetThicknessMm: null,
+    densityKgM3: DEFAULT_STEEL_DENSITY_KG_M3,
+    sheetWeightKg: 20,
+    sheetWeightSource: "manual",
+    piecesPerSheet: 340,
+    utilizationPct: 40,
+    timePerPieceSec: 15,
+    materialPricePerKg: 300,
+    scrapPricePerKg: 150,
+    cuttingRatePerMin: 30,
+    cuttingChargePerPiece: null,
+    recoveryPct: 80,
+    additionalCostPerSheet: 0,
+    byProducts: [],
+    orderQuantity: null,
+  });
+  assert.equal(util40.breakdown.netSheetCost, 7950);
+  assert.equal(util40.breakdown.netCostPerPiece, result.breakdown.netCostPerPiece);
+  assert.equal(util40.breakdown.recoveredKg, 8);
+  assert.equal(util40.breakdown.netCostPerKgYieldAdjusted, 993.75);
+});
+
+test("Per kg uses precise 3-dp formula weight × utilization; Net/pc uses Farma-rounded weight", () => {
+  // Formula 62.5871875 → precise 62.587; Farma → 63 for material / net/pc
+  const result = calculateLaserCutCosting({
+    ...KEY_RING,
+    sheetWeightKg: null,
+    sheetWeightSource: "calculated",
+    recoveryPct: 60,
+    utilizationPct: 49,
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.breakdown.preciseSheetWeightKg, 62.587);
+  assert.equal(result.breakdown.sheetWeightKg, 63);
+  // Material from Farma 63 × 152
+  assert.equal(result.breakdown.materialCost, Math.round(63 * 152));
+  // Per kg from precise × utilization — not from 63 or recovery
+  assert.equal(result.breakdown.recoveredKg, roundWeight(62.587 * 0.49));
+  const expectedPerKg =
+    result.breakdown.netSheetCost! / result.breakdown.recoveredKg!;
+  assert.ok(
+    Math.abs(result.breakdown.netCostPerKgYieldAdjusted! - expectedPerKg) < 0.02,
+  );
+  assert.ok(
+    Math.abs(
+      result.breakdown.netCostPerKgYieldAdjusted! -
+        result.breakdown.netSheetCost! / (63 * 0.49),
+    ) > 0.5,
+  );
 });
 
 test("by-product credit reduces net sheet cost", () => {
@@ -260,22 +319,25 @@ test("invalid recovery / zero pieces / negative net", () => {
   assert.ok(neg.errors.some((e) => /negative/i.test(e)));
 });
 
-test("recovery 0% → net/kg null; positive recovery → net/kg set", () => {
-  const zeroRecovery = calculateLaserCutCosting({ ...KEY_RING, recoveryPct: 0 });
-  // recovery 0 is valid for scrap (100% scrap) but Net ₹/kg needs recovery > 0
-  // recovery 0 may make net negative from high scrap — use tiny scrap price
-  const result = calculateLaserCutCosting({
+test("utilization missing/0 → net/kg null; positive utilization → net/kg set", () => {
+  const noUtil = calculateLaserCutCosting({
     ...KEY_RING,
-    recoveryPct: 0,
+    utilizationPct: null,
     scrapPricePerKg: 0,
   });
-  assert.equal(result.status, "calculated");
-  assert.equal(result.breakdown.netCostPerKgYieldAdjusted, null);
-  assert.ok(result.breakdown.netCostPerPiece != null);
+  assert.equal(noUtil.status, "calculated");
+  assert.equal(noUtil.breakdown.netCostPerKgYieldAdjusted, null);
+  assert.ok(noUtil.breakdown.netCostPerPiece != null);
 
-  const withRecovery = calculateLaserCutCosting(KEY_RING);
-  assert.ok(withRecovery.breakdown.netCostPerKgYieldAdjusted != null);
-  void zeroRecovery;
+  const zeroUtil = calculateLaserCutCosting({
+    ...KEY_RING,
+    utilizationPct: 0,
+    scrapPricePerKg: 0,
+  });
+  assert.equal(zeroUtil.breakdown.netCostPerKgYieldAdjusted, null);
+
+  const withUtil = calculateLaserCutCosting(KEY_RING);
+  assert.ok(withUtil.breakdown.netCostPerKgYieldAdjusted != null);
 });
 
 test("order total costing: material + qty cutting − scrap from recovery", () => {

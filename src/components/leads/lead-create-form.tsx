@@ -405,6 +405,15 @@ type UploadedDesignFile = {
   url: string;
 };
 
+function isPreviewableDesignImage(file: UploadedDesignFile) {
+  const mime = (file.mimeType || "").toLowerCase();
+  if (mime.startsWith("image/") && !mime.includes("vnd.dxf") && !mime.includes("x-dwg")) {
+    return true;
+  }
+  const name = file.originalName.toLowerCase();
+  return /\.(png|jpe?g|webp|gif)$/i.test(name);
+}
+
 function DesignFilesField({
   files,
   onChange,
@@ -416,6 +425,7 @@ function DesignFilesField({
 }) {
   const [uploading, setUploading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [brokenPreviewIds, setBrokenPreviewIds] = useState<string[]>([]);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = event.target.files;
@@ -466,6 +476,7 @@ function DesignFilesField({
       const data = await response.json();
       if (!response.ok) throw new Error(data.error?.message || "Failed to remove design file");
       onChange(files.filter((f) => f.id !== id));
+      setBrokenPreviewIds((prev) => prev.filter((item) => item !== id));
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Failed to remove design file");
     } finally {
@@ -473,24 +484,25 @@ function DesignFilesField({
     }
   };
 
+  const canAddMore = files.length < DESIGN_FILE_MAX_COUNT;
+
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
+    <div className="space-y-3">
+      {files.length === 0 ? (
         <label
-          className={`inline-flex w-full items-center justify-center gap-2 rounded-[10px] border border-info bg-info px-4 py-3 text-sm font-semibold text-white shadow-sm cursor-pointer transition hover:bg-info/90 hover:shadow ${
+          className={`flex min-h-[160px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-border bg-muted/20 px-4 py-8 text-center transition hover:border-info hover:bg-info/5 ${
             disabled || uploading ? "opacity-50 pointer-events-none" : ""
           }`}
         >
           {uploading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-6 w-6 animate-spin text-info" />
           ) : (
-            <Upload className="h-4 w-4" />
+            <Upload className="h-6 w-6 text-muted" />
           )}
-          <span>
-            {uploading
-              ? "Uploading..."
-              : `Upload drawing (${DESIGN_FILE_FORMAT_HINT})`}
+          <span className="text-sm font-medium text-foreground">
+            {uploading ? "Uploading…" : "Upload drawing"}
           </span>
+          <span className="text-[11px] text-muted">{DESIGN_FILE_FORMAT_HINT}</span>
           <input
             type="file"
             className="hidden"
@@ -500,32 +512,85 @@ function DesignFilesField({
             disabled={disabled || uploading}
           />
         </label>
-      </div>
-      {files.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {files.map((file) => (
-            <div
-              key={file.id}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs"
+      ) : (
+        <div className="space-y-3">
+          <div className="grid gap-3">
+            {files.map((file) => {
+              const showImage =
+                isPreviewableDesignImage(file) && !brokenPreviewIds.includes(file.id);
+              return (
+                <div
+                  key={file.id}
+                  className="overflow-hidden rounded-[12px] border border-border bg-card"
+                >
+                  {showImage ? (
+                    <a
+                      href={file.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block bg-[#f4f4f5]"
+                      title="Open full image"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={file.url}
+                        alt={file.originalName}
+                        className="mx-auto max-h-[480px] w-full object-contain"
+                        onError={() =>
+                          setBrokenPreviewIds((prev) =>
+                            prev.includes(file.id) ? prev : [...prev, file.id],
+                          )
+                        }
+                      />
+                    </a>
+                  ) : (
+                    <div className="flex min-h-[120px] items-center justify-center gap-2 bg-muted/20 px-4 py-8 text-sm text-muted">
+                      <FileText className="h-5 w-5" />
+                      <span className="truncate">{file.originalName}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-3 px-3 py-2">
+                    <p className="min-w-0 truncate text-xs text-muted" title={file.originalName}>
+                      {file.originalName}
+                      <span className="ml-2 tabular-nums">
+                        {(file.sizeBytes / 1024).toFixed(0)} KB
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void removeFile(file.id)}
+                      disabled={removingId === file.id || disabled}
+                      className="shrink-0 text-xs font-medium text-danger hover:underline"
+                    >
+                      {removingId === file.id ? "Removing…" : "Remove"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {canAddMore ? (
+            <label
+              className={`inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-info hover:underline ${
+                disabled || uploading ? "opacity-50 pointer-events-none" : ""
+              }`}
             >
-              <FileText className="h-3.5 w-3.5 text-accent" />
-              <a href={file.url} target="_blank" rel="noreferrer" className="max-w-[140px] truncate underline" title={file.originalName}>
-                {file.originalName}
-              </a>
-              <span className="text-[10px] text-muted">
-                ({(file.sizeBytes / 1024).toFixed(0)} KB)
-              </span>
-              <button
-                type="button"
-                onClick={() => void removeFile(file.id)}
-                disabled={removingId === file.id || disabled}
-                className="text-muted hover:text-danger ml-0.5"
-                title="Remove file"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              {uploading ? "Uploading…" : "Add another drawing"}
+              <input
+                type="file"
+                className="hidden"
+                multiple
+                accept={DESIGN_FILE_ACCEPT}
+                onChange={handleUpload}
+                disabled={disabled || uploading}
+              />
+            </label>
+          ) : null}
         </div>
       )}
     </div>
@@ -1245,7 +1310,12 @@ function LeadItemFields({
 
             if (field.type === "file") {
               return (
-                <LeadField key={field.key} label={field.label} className="md:col-span-2">
+                <LeadField
+                  key={field.key}
+                  label={field.label}
+                  required={field.required}
+                  className="md:col-span-2"
+                >
                   <DesignFilesField
                     files={
                       Array.isArray((selectedSpecs as Record<string, unknown>).designFiles)
@@ -1253,6 +1323,7 @@ function LeadItemFields({
                         : []
                     }
                     onChange={handleFilesChange}
+                    disabled={!selectedParent}
                   />
                 </LeadField>
               );
@@ -1295,7 +1366,8 @@ function LeadItemFields({
                       onChange={(event) => handleSpecChange(field.key, event.target.value)}
                     />
                   )}
-                  {field.key === "designReference" ? (
+                  {field.key === "designReference" &&
+                  !fields.some((item) => item.key === "designFiles" || item.type === "file") ? (
                     <DesignFilesField
                       files={
                         Array.isArray((selectedSpecs as Record<string, unknown>).designFiles)
@@ -1786,8 +1858,8 @@ function LeadItemFields({
                   </div>
                   <p className="text-[11px] font-medium text-info">
                     {effectivePricingBasis === "PER_PIECE"
-                      ? "Price in pcs — final amount = qty × rate + GST."
-                      : "Price in kg — final amount = est. weight × rate + GST."}
+                      ? "Price in pcs."
+                      : "Price in kg."}
                   </p>
                   {ratePending && pricedResolution.status === "ambiguous" ? (
                     <AlertCallout size="sm">
@@ -1890,14 +1962,7 @@ function LeadItemFields({
                   ) : null}
                 </div>
               </LeadField>
-              <LeadField
-                label="Line amount"
-                detail={
-                  effectivePricingBasis === "PER_PIECE"
-                    ? "qty × per pcs rate, excl. GST"
-                    : "est. weight × rate, excl. GST"
-                }
-              >
+              <LeadField label="Line amount" detail="excl. GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
                   readOnly
@@ -1912,14 +1977,6 @@ function LeadItemFields({
                 />
                 {lineTotal?.missing ? (
                   <p className="mt-1 text-[11px] font-medium text-warning">{lineTotal.missing}</p>
-                ) : effectivePricingBasis === "PER_PIECE" && lineTotal?.basis === "quantity" ? (
-                  <p className="mt-1 text-[11px] text-muted">
-                    {quantity || "0"} pcs × {formatInr(Number(unitPrice) || 0)}
-                  </p>
-                ) : lineTotal?.basis === "weight" && autoEstimatedWeight ? (
-                  <p className="mt-1 text-[11px] text-muted">
-                    {autoEstimatedWeight} kg × {formatInr(Number(unitPrice) || 0)}
-                  </p>
                 ) : null}
               </LeadField>
               <LeadField label="GST">
@@ -1930,14 +1987,7 @@ function LeadItemFields({
                   value={selectedParent ? `${gstPercent}%` : "—"}
                 />
               </LeadField>
-              <LeadField
-                label="Final amount"
-                detail={
-                  effectivePricingBasis === "PER_PIECE"
-                    ? "qty × rate + GST"
-                    : "weight × rate + GST"
-                }
-              >
+              <LeadField label="Final amount" detail="incl. GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90 font-semibold`}
                   readOnly
