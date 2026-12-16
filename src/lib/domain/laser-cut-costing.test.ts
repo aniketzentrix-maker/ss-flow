@@ -273,29 +273,24 @@ test("order total costing: material + qty cutting − scrap from recovery", () =
   assert.ok(b.netCostPerPiece != null && Math.abs(b.netCostPerPiece - b.totalCosting! / 57) < 0.01);
 });
 
-test("order total costing uses flat cutting charge per piece when set", () => {
+test("Excel Farma mode: independent per-sheet → net/pc (no order qty)", () => {
+  // Key Ring style: 1270×2500×2.5, 1490 pcs, 30s, ₹25/min, ₹152/kg, scrap ₹65, recovery 60%
   const result = calculateLaserCutCosting({
-    sheetWidthMm: 1250,
-    sheetLengthMm: 2120,
-    sheetThicknessMm: 0.6,
-    densityKgM3: DEFAULT_STEEL_DENSITY_KG_M3,
-    sheetWeightKg: null,
-    sheetWeightSource: "calculated",
-    piecesPerSheet: 12,
-    utilizationPct: null,
-    timePerPieceSec: null,
-    materialPricePerKg: 200,
-    scrapPricePerKg: 65,
-    cuttingRatePerMin: null,
-    cuttingChargePerPiece: 10,
-    recoveryPct: 74,
-    additionalCostPerSheet: 0,
-    byProducts: [],
-    orderQuantity: 20,
+    ...KEY_RING,
+    sheetWeightKg: 62.6,
+    sheetWeightSource: "manual",
+    orderQuantity: null,
   });
   assert.equal(result.status, "calculated");
-  assert.equal(result.breakdown.cuttingCost, 200); // 20 × ₹10
-  assert.equal(result.breakdown.sheetsRequired, 2);
+  const b = result.breakdown;
+  assert.equal(b.orderQuantity, null);
+  assert.equal(b.sheetsRequired, null);
+  assert.equal(b.timePerSheetMin, 745);
+  assert.equal(b.cuttingCost, 18625);
+  assert.equal(b.materialCost, 9515.2);
+  assert.equal(b.scrapCredit, 1627.6);
+  assert.equal(b.netSheetCost, 26512.6);
+  assert.ok(Math.abs(b.netCostPerPiece! - 17.79) < 0.05);
 });
 
 test("specs merge / strip / extract for persistence", () => {

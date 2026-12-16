@@ -9,7 +9,7 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 3;
+export const LASER_COSTING_CALC_VERSION = 4;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -368,15 +368,8 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
   requirePositive(input.piecesPerSheet, "Pieces per sheet");
   requireNonNegative(input.materialPricePerKg, "Material price per kg");
   requireNonNegative(input.scrapPricePerKg, "Scrap price per kg");
-
-  const usePerPieceCutting =
-    input.cuttingChargePerPiece != null && Number.isFinite(input.cuttingChargePerPiece);
-  if (usePerPieceCutting) {
-    requireNonNegative(input.cuttingChargePerPiece, "Cutting charge per piece");
-  } else {
-    requireNonNegative(input.timePerPieceSec, "Cutting time per piece (sec)");
-    requireNonNegative(input.cuttingRatePerMin, "Laser cutting rate per minute");
-  }
+  requireNonNegative(input.timePerPieceSec, "Cutting time per piece (sec)");
+  requireNonNegative(input.cuttingRatePerMin, "Laser cutting rate per minute");
 
   if (input.recoveryPct == null) missing.push("Scrap recovery %");
   else if (input.recoveryPct < 0 || input.recoveryPct > 100) {
@@ -460,10 +453,9 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
 
   const recoveryFraction = input.recoveryPct! / 100;
   const additionalCost = roundMoney(input.additionalCostPerSheet ?? 0);
-  const timePerSheetMin =
-    input.timePerPieceSec != null && input.timePerPieceSec >= 0
-      ? roundTime(calculateTimePerSheetMin(input.piecesPerSheet!, input.timePerPieceSec))
-      : null;
+  const timePerSheetMin = roundTime(
+    calculateTimePerSheetMin(input.piecesPerSheet!, input.timePerPieceSec!),
+  );
 
   let orderQuantity: number | null = null;
   let sheetsRequired: number | null = null;
@@ -475,34 +467,27 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
   let scrapCredit: number;
 
   if (useOrderQty) {
-    // Order total costing: material (all sheets) + cutting − scrap.
+    // Optional order roll-up (not used by the independent laser panel).
     orderQuantity = input.orderQuantity!;
     sheetsRequired = calculateSheetsRequired(orderQuantity, input.piecesPerSheet!);
     totalMaterialKg = roundWeight(sheetWeightKg * sheetsRequired);
     scrapKg = roundWeight(totalMaterialKg * (1 - recoveryFraction));
+    totalCuttingMin = roundTime(
+      calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec!),
+    );
     materialCost = roundMoney(totalMaterialKg * input.materialPricePerKg!);
-    if (usePerPieceCutting) {
-      cuttingCost = roundMoney(orderQuantity * input.cuttingChargePerPiece!);
-      totalCuttingMin =
-        input.timePerPieceSec != null && input.timePerPieceSec >= 0
-          ? roundTime(calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec))
-          : null;
-    } else {
-      totalCuttingMin = roundTime(
-        calculateOrderCuttingMin(orderQuantity, input.timePerPieceSec!),
-      );
-      cuttingCost = roundMoney(totalCuttingMin * input.cuttingRatePerMin!);
-    }
+    cuttingCost = roundMoney(totalCuttingMin * input.cuttingRatePerMin!);
     scrapCredit = roundMoney(scrapKg * input.scrapPricePerKg!);
   } else {
-    // Legacy per-sheet Excel mode.
+    // Excel Farma mode — per sheet → per pc (independent of order qty).
     materialCost = roundMoney(sheetWeightKg * input.materialPricePerKg!);
-    if (usePerPieceCutting) {
-      cuttingCost = roundMoney(input.piecesPerSheet! * input.cuttingChargePerPiece!);
-    } else {
-      cuttingCost = roundMoney(timePerSheetMin! * input.cuttingRatePerMin!);
-    }
-    scrapCredit = roundMoney(sheetWeightKg * (1 - recoveryFraction) * input.scrapPricePerKg!);
+    cuttingCost = roundMoney(timePerSheetMin * input.cuttingRatePerMin!);
+    scrapCredit = roundMoney(
+      sheetWeightKg * (1 - recoveryFraction) * input.scrapPricePerKg!,
+    );
+    scrapKg = roundWeight(sheetWeightKg * (1 - recoveryFraction));
+    totalMaterialKg = sheetWeightKg;
+    totalCuttingMin = timePerSheetMin;
   }
 
   const subtotal = roundMoney(materialCost + cuttingCost + additionalCost);
