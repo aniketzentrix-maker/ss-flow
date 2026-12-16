@@ -8,10 +8,35 @@ import {
   DEFAULT_LASER_COSTING_DEFAULTS,
   emptyLaserCostingPersistedState,
   laserCostingStatusLabel,
+  mmToSheetSizeDisplay,
   persistedStateToInput,
   roundWeight,
+  sheetSizeDisplayToMm,
   type LaserCostingPersistedState,
+  type LaserSheetSizeUnit,
 } from "@/lib/domain/laser-cut-costing";
+
+function formatSheetSizeDisplay(mmRaw: string, unit: LaserSheetSizeUnit): string {
+  const trimmed = mmRaw.trim();
+  if (!trimmed) return "";
+  const mm = Number(trimmed);
+  if (!Number.isFinite(mm)) return trimmed;
+  const display = mmToSheetSizeDisplay(mm, unit);
+  if (unit === "inch") {
+    // Keep enough precision so toggling mm ↔ inch doesn't drift badly.
+    return String(Math.round((display + Number.EPSILON) * 10000) / 10000);
+  }
+  return String(mm);
+}
+
+function parseSheetSizeInputToMm(raw: string, unit: LaserSheetSizeUnit): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return trimmed;
+  const mm = sheetSizeDisplayToMm(n, unit);
+  return String(Math.round((mm + Number.EPSILON) * 1000) / 1000);
+}
 
 /** Brochure inch formula W×L×7.85×T, applied after converting mm sheet size to metres. */
 function sheetTotalWeightKg(state: LaserCostingPersistedState): number | null {
@@ -226,6 +251,15 @@ export function LaserCutCostingPanel({
     Number.isFinite(recoveryPct) && recoveryPct >= 0 && recoveryPct <= 100
       ? 100 - recoveryPct
       : null;
+  const sizeUnit: LaserSheetSizeUnit =
+    state.sheetSizeUnit === "inch" ? "inch" : "mm";
+  const sizeUnitLabel = sizeUnit === "inch" ? "inch" : "mm";
+
+  function setSheetSizeUnit(nextUnit: LaserSheetSizeUnit) {
+    if (nextUnit === sizeUnit) return;
+    // Dimensions stay stored in mm — only the entry/display unit changes.
+    patch({ sheetSizeUnit: nextUnit });
+  }
 
   return (
     <section className="md:col-span-4 rounded-[12px] border border-border bg-card/80 shadow-sm">
@@ -250,27 +284,73 @@ export function LaserCutCostingPanel({
 
       {open ? (
         <div className="space-y-4 border-t border-border px-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted">Sheet width & length unit</p>
+            <div
+              className="inline-flex rounded-[10px] border border-border bg-muted/20 p-0.5"
+              role="group"
+              aria-label="Sheet size unit"
+            >
+              {(["mm", "inch"] as const).map((unit) => {
+                const active = sizeUnit === unit;
+                return (
+                  <button
+                    key={unit}
+                    type="button"
+                    className={`rounded-[8px] px-3 py-1.5 text-xs font-medium transition ${
+                      active
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                    aria-pressed={active}
+                    onClick={() => setSheetSizeUnit(unit)}
+                  >
+                    {unit === "mm" ? "mm" : "inch"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Field label="Sheet width (mm)">
+            <Field
+              label={`Sheet width (${sizeUnitLabel})`}
+              hint={
+                sizeUnit === "inch" && state.sheetWidthMm.trim()
+                  ? `= ${formatNum(Number(state.sheetWidthMm), 1)} mm`
+                  : undefined
+              }
+            >
               <input
                 className={fieldClass}
                 type="number"
                 min="0.001"
                 step="any"
-                placeholder="e.g. 1270"
-                value={state.sheetWidthMm}
-                onChange={(e) => patch({ sheetWidthMm: e.target.value })}
+                placeholder={sizeUnit === "inch" ? "e.g. 49.21" : "e.g. 1270"}
+                value={formatSheetSizeDisplay(state.sheetWidthMm, sizeUnit)}
+                onChange={(e) =>
+                  patch({ sheetWidthMm: parseSheetSizeInputToMm(e.target.value, sizeUnit) })
+                }
               />
             </Field>
-            <Field label="Sheet length (mm)">
+            <Field
+              label={`Sheet length (${sizeUnitLabel})`}
+              hint={
+                sizeUnit === "inch" && state.sheetLengthMm.trim()
+                  ? `= ${formatNum(Number(state.sheetLengthMm), 1)} mm`
+                  : undefined
+              }
+            >
               <input
                 className={fieldClass}
                 type="number"
                 min="0.001"
                 step="any"
-                placeholder="e.g. 2500"
-                value={state.sheetLengthMm}
-                onChange={(e) => patch({ sheetLengthMm: e.target.value })}
+                placeholder={sizeUnit === "inch" ? "e.g. 98.43" : "e.g. 2500"}
+                value={formatSheetSizeDisplay(state.sheetLengthMm, sizeUnit)}
+                onChange={(e) =>
+                  patch({ sheetLengthMm: parseSheetSizeInputToMm(e.target.value, sizeUnit) })
+                }
               />
             </Field>
             <Field label="Thickness (mm)" hint="From product specs when available">
@@ -377,7 +457,11 @@ export function LaserCutCostingPanel({
             </Field>
             <Field
               label="Total weight / sheet (kg)"
-              hint="W × L × 7.85 × T (inch formula; mm inputs auto-converted)"
+              hint={
+                sizeUnit === "inch"
+                  ? "W × L × 7.85 × T (width/length entered in inch; stored as mm)"
+                  : "W × L × 7.85 × T (inch formula; mm inputs auto-converted)"
+              }
             >
               <input
                 className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}

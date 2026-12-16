@@ -10,7 +10,9 @@ import {
   emptyLaserCostingPersistedState,
   extractLaserCostingFromSpecs,
   mergeLaserCostingIntoSpecs,
+  mmToSheetSizeDisplay,
   persistedStateToInput,
+  sheetSizeDisplayToMm,
   stripLaserCostingFromSpecs,
   type LaserCutCostingInput,
 } from "@/lib/domain/laser-cut-costing";
@@ -35,6 +37,13 @@ const KEY_RING: LaserCutCostingInput = {
   byProducts: [],
   orderQuantity: null,
 };
+
+test("sheet size unit helpers convert mm ↔ inch without drift", () => {
+  assert.equal(sheetSizeDisplayToMm(50, "inch"), 1270);
+  assert.ok(Math.abs(mmToSheetSizeDisplay(1270, "inch") - 50) < 1e-9);
+  assert.equal(sheetSizeDisplayToMm(1270, "mm"), 1270);
+  assert.equal(mmToSheetSizeDisplay(1270, "mm"), 1270);
+});
 
 test("sheet weight: density kg/m³ matches 7.85 factor formula", () => {
   const fromKgM3 = calculateSheetWeightKg(1270, 2500, 2.5, 7850);

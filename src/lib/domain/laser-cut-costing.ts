@@ -26,7 +26,22 @@ export const DEFAULT_LASER_COSTING_DEFAULTS = {
 
 export type LaserWeightSource = "calculated" | "manual" | "inventory";
 
+/** Sheet width/length entry unit. Values are always persisted in mm. */
+export type LaserSheetSizeUnit = "mm" | "inch";
+
+export const MM_PER_INCH = 25.4;
+
 export type LaserCostingStatus = "not_started" | "incomplete" | "calculated" | "invalid";
+
+/** Convert a stored mm dimension to the selected display unit. */
+export function mmToSheetSizeDisplay(mm: number, unit: LaserSheetSizeUnit): number {
+  return unit === "inch" ? mm / MM_PER_INCH : mm;
+}
+
+/** Convert a user-entered width/length value into mm for persistence. */
+export function sheetSizeDisplayToMm(value: number, unit: LaserSheetSizeUnit): number {
+  return unit === "inch" ? value * MM_PER_INCH : value;
+}
 
 export type LaserByProductRateBasis = "per_piece" | "per_kg" | "flat";
 
@@ -115,6 +130,8 @@ export type LaserCostingPersistedState = {
   calcVersion: number;
   status: LaserCostingStatus;
   grade?: string | null;
+  /** UI unit for width/length entry. Dimensions remain stored as mm. */
+  sheetSizeUnit: LaserSheetSizeUnit;
   sheetWidthMm: string;
   sheetLengthMm: string;
   sheetThicknessMm: string;
@@ -214,6 +231,7 @@ export function emptyLaserCostingPersistedState(
   return {
     calcVersion: LASER_COSTING_CALC_VERSION,
     status: "not_started",
+    sheetSizeUnit: "mm",
     sheetWidthMm: "",
     sheetLengthMm: "",
     sheetThicknessMm: "",
@@ -584,9 +602,12 @@ export function extractLaserCostingFromSpecs(
   const raw = specifications[LASER_COSTING_SPEC_KEY];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const state = raw as LaserCostingPersistedState;
-  // Migrate older saved payloads that predate cuttingChargePerPiece.
+  // Migrate older saved payloads that predate cuttingChargePerPiece / sheetSizeUnit.
   if (state.cuttingChargePerPiece == null) {
     state.cuttingChargePerPiece = "";
+  }
+  if (state.sheetSizeUnit !== "mm" && state.sheetSizeUnit !== "inch") {
+    state.sheetSizeUnit = "mm";
   }
   return state;
 }
