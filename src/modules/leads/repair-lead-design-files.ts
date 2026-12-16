@@ -9,7 +9,7 @@ import { parseSpecifications } from "@/modules/leads/parse-specifications";
 export async function repairLeadDesignFileLinks(lead: {
   id: string;
   plantId: string;
-  createdById: string;
+  createdById: string | null;
   createdAt: Date;
   items: Array<{
     id: string;
@@ -41,7 +41,7 @@ export async function repairLeadDesignFileLinks(lead: {
   const stillEmpty = lead.items.filter(
     (item) => item.designFiles.length === 0 && !linkedViaSpecs.has(item.id),
   );
-  if (stillEmpty.length === 1) {
+  if (stillEmpty.length === 1 && lead.createdById) {
     const item = stillEmpty[0]!;
     if (extractDesignFileIds(parseSpecifications(item.specifications)).length === 0) {
       const windowStart = new Date(lead.createdAt.getTime() - 6 * 60 * 60 * 1000);
