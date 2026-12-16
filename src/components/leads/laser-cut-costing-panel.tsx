@@ -11,6 +11,8 @@ import {
   laserCostingStatusLabel,
   mmToSheetSizeDisplay,
   persistedStateToInput,
+  roundMoney,
+  roundWeight,
   roundWeightFarma,
   sheetSizeDisplayToMm,
   type LaserCostingPersistedState,
@@ -225,6 +227,24 @@ export function LaserCutCostingPanel({
   const scrapPct =
     Number.isFinite(recoveryPct) && recoveryPct >= 0 && recoveryPct <= 100
       ? 100 - recoveryPct
+      : null;
+  /** Per kg cost = net sheet ÷ (weight × recovery%). Never ÷ full weight alone. */
+  const perKgCost =
+    b.netSheetCost != null &&
+    b.sheetWeightKg != null &&
+    b.sheetWeightKg > 0 &&
+    Number.isFinite(recoveryPct) &&
+    recoveryPct > 0
+      ? roundMoney(
+          b.netSheetCost /
+            roundWeight(b.sheetWeightKg * (recoveryPct / 100)),
+        )
+      : null;
+  const recoveredKgForPerKg =
+    b.sheetWeightKg != null &&
+    Number.isFinite(recoveryPct) &&
+    recoveryPct > 0
+      ? roundWeight(b.sheetWeightKg * (recoveryPct / 100))
       : null;
   const sizeUnit: LaserSheetSizeUnit =
     state.sheetSizeUnit === "inch" ? "inch" : "mm";
@@ -521,17 +541,18 @@ export function LaserCutCostingPanel({
                 emphasize
               />
               <SummaryRow
-                label="Per kg (recovery)"
-                value={
-                  b.netCostPerKgYieldAdjusted != null
-                    ? `${money(b.netCostPerKgYieldAdjusted)} / kg`
-                    : null
-                }
+                label="Per kg cost"
+                value={perKgCost != null ? `${money(perKgCost)} / kg` : null}
+                emphasize
               />
             </div>
             <p className="mt-2 text-[11px] text-muted">
               Material = weight × ₹/kg · Cutting = (pcs × sec ÷ 60) × ₹/min · Scrap = weight ×
-              (100 − recovery)% × scrap ₹/kg · Net/pc = net sheet ÷ pcs
+              (100 − recovery)% × scrap ₹/kg · Net/pc = net sheet ÷ pcs · Per kg cost = net
+              sheet ÷ (weight × recovery%)
+              {recoveredKgForPerKg != null && perKgCost != null
+                ? ` → ÷ ${formatWeightKg(recoveredKgForPerKg)} kg`
+                : ""}
             </p>
           </div>
         </div>

@@ -131,6 +131,34 @@ test("recovery % drives scrap credit and net ₹/kg together", () => {
   );
 });
 
+test("Per kg uses recovered weight (weight × recovery%), not full sheet kg", () => {
+  // Screenshot case: 20 kg, 80% recovery, net ₹7950 → ÷ 16 kg = ₹496.88 (not ÷ 20 = ₹397.5)
+  const result = calculateLaserCutCosting({
+    sheetWidthMm: null,
+    sheetLengthMm: null,
+    sheetThicknessMm: null,
+    densityKgM3: DEFAULT_STEEL_DENSITY_KG_M3,
+    sheetWeightKg: 20,
+    sheetWeightSource: "manual",
+    piecesPerSheet: 340,
+    utilizationPct: null,
+    timePerPieceSec: 15,
+    materialPricePerKg: 300,
+    scrapPricePerKg: 150,
+    cuttingRatePerMin: 30,
+    cuttingChargePerPiece: null,
+    recoveryPct: 80,
+    additionalCostPerSheet: 0,
+    byProducts: [],
+    orderQuantity: null,
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.breakdown.netSheetCost, 7950);
+  assert.equal(result.breakdown.recoveredKg, 16);
+  assert.equal(result.breakdown.netCostPerKgYieldAdjusted, 496.88);
+  assert.notEqual(result.breakdown.netCostPerKgYieldAdjusted, 397.5);
+});
+
 test("by-product credit reduces net sheet cost", () => {
   const withCredit = calculateLaserCutCosting({
     ...KEY_RING,

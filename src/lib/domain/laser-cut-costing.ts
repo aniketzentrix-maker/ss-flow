@@ -7,7 +7,7 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 8;
+export const LASER_COSTING_CALC_VERSION = 10;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -104,8 +104,10 @@ export type LaserCutCostingBreakdown = {
   byProductCredit: number | null;
   netSheetCost: number | null;
   netCostPerPiece: number | null;
-  /** Yield-adjusted sheet costing: NetSheet / (Weight × Recovery). Not finished-part ₹/kg. */
+  /** Net sheet ÷ (weight × recovery%) — ₹ per recovered kg (not full sheet weight). */
   netCostPerKgYieldAdjusted: number | null;
+  /** Usable kg = sheet weight × recovery% (denominator for Net ₹/kg). */
+  recoveredKg: number | null;
   /** Order qty used for total costing (null = per-sheet Excel mode). */
   orderQuantity: number | null;
   sheetsRequired: number | null;
@@ -332,6 +334,7 @@ function emptyBreakdown(source: LaserWeightSource): LaserCutCostingBreakdown {
     netSheetCost: null,
     netCostPerPiece: null,
     netCostPerKgYieldAdjusted: null,
+    recoveredKg: null,
     orderQuantity: null,
     sheetsRequired: null,
     totalMaterialKg: null,
@@ -558,6 +561,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
         netSheetCost,
         netCostPerPiece: null,
         netCostPerKgYieldAdjusted: null,
+        recoveredKg: null,
         orderQuantity,
         sheetsRequired,
         totalMaterialKg,
@@ -573,11 +577,13 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
     useOrderQty ? netSheetCost / orderQuantity! : netSheetCost / input.piecesPerSheet!,
   );
 
-  // Recovery % drives both scrap credit and Net ₹/kg (utz = recovery).
+  // Net ₹/kg = net sheet ÷ recovered kg (NOT full sheet weight).
+  // e.g. 7950 ÷ (20 × 80%) = 7950 ÷ 16 = ₹496.88 — never 7950 ÷ 20.
   let netCostPerKgYieldAdjusted: number | null = null;
+  let recoveredKg: number | null = null;
   const yieldWeightKg = totalMaterialKg ?? sheetWeightKg;
   if (input.recoveryPct != null && input.recoveryPct > 0) {
-    const recoveredKg = yieldWeightKg * (input.recoveryPct / 100);
+    recoveredKg = roundWeight(yieldWeightKg * (input.recoveryPct / 100));
     if (recoveredKg > 0) {
       netCostPerKgYieldAdjusted = roundMoney(netSheetCost / recoveredKg);
     }
@@ -600,6 +606,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
       netSheetCost,
       netCostPerPiece,
       netCostPerKgYieldAdjusted,
+      recoveredKg,
       orderQuantity,
       sheetsRequired,
       totalMaterialKg,
