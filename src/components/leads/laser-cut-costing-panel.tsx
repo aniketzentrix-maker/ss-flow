@@ -11,7 +11,7 @@ import {
   laserCostingStatusLabel,
   mmToSheetSizeDisplay,
   persistedStateToInput,
-  roundWeight,
+  roundWeightFarma,
   sheetSizeDisplayToMm,
   type LaserCostingPersistedState,
   type LaserSheetSizeUnit,
@@ -38,7 +38,10 @@ function parseSheetSizeInputToMm(raw: string, unit: LaserSheetSizeUnit): string 
   return String(Math.round((mm + Number.EPSILON) * 1000) / 1000);
 }
 
-/** Formula sheet weight — density 7.885, rounded to 3 decimal kg. */
+/**
+ * Formula sheet weight — density 7.885.
+ * ≥ .5 fractional → round up to whole kg; else keep 3 dp.
+ */
 function sheetFormulaWeightKg(state: LaserCostingPersistedState): number | null {
   const widthMm = Number(state.sheetWidthMm);
   const lengthMm = Number(state.sheetLengthMm);
@@ -48,7 +51,7 @@ function sheetFormulaWeightKg(state: LaserCostingPersistedState): number | null 
   ) {
     return null;
   }
-  return roundWeight(
+  return roundWeightFarma(
     calculateSheetWeightKgFromDensityFactor(
       widthMm,
       lengthMm,
@@ -59,9 +62,12 @@ function sheetFormulaWeightKg(state: LaserCostingPersistedState): number | null 
 }
 
 function formatWeightKg(value: number): string {
+  if (Number.isInteger(value)) {
+    return value.toLocaleString("en-IN");
+  }
   return value.toLocaleString("en-IN", {
     maximumFractionDigits: 3,
-    minimumFractionDigits: 3,
+    minimumFractionDigits: 0,
   });
 }
 
@@ -134,7 +140,7 @@ function withLiveCalculation(
   let sheetWeightSource = next.sheetWeightSource;
 
   if (refresh || !hasManualWeight) {
-    // Auto / formula-driven: keep weight to 3 decimal kg.
+    // Auto / formula-driven: Farma weight rounding (≥.5 → up, else 3 dp).
     sheetWeightKg = formulaKg != null ? String(formulaKg) : "";
     sheetWeightSource = formulaKg != null ? "manual" : "calculated";
   }
@@ -415,7 +421,7 @@ export function LaserCutCostingPanel({
               label="Weight / sheet (kg)"
               hint={
                 formulaKg != null
-                  ? `W×L×${LASER_SHEET_DENSITY_FACTOR}×T → ${formatWeightKg(formulaKg)} kg (3 dp). Material = weight × ₹/kg`
+                  ? `W×L×${LASER_SHEET_DENSITY_FACTOR}×T → ${formatWeightKg(formulaKg)} kg (≥.5 rounds up). Material = weight × ₹/kg`
                   : "Enter sheet size for formula weight, or type weight manually"
               }
             >

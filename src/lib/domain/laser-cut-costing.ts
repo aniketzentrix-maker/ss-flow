@@ -7,7 +7,7 @@
  *
  * Calculation version — bump when formulas change.
  */
-export const LASER_COSTING_CALC_VERSION = 7;
+export const LASER_COSTING_CALC_VERSION = 8;
 
 /** Reserved lead-item specifications key (nested JSON object). */
 export const LASER_COSTING_SPEC_KEY = "_laserCosting";
@@ -172,7 +172,22 @@ export function roundWeight(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
 }
 
-/** Excel Farma commercial sheet weight — 1 decimal kg (e.g. 62.309 → 62.3). */
+/**
+ * Sheet weight rounding:
+ * - fractional part ≥ 0.5 → round up to next whole kg (e.g. 0.5 → 1, 62.587 → 63)
+ * - fractional part < 0.5 → keep as-is at 3 decimal kg (e.g. 0.4 → 0.4)
+ */
+export function roundWeightFarma(value: number): number {
+  if (!Number.isFinite(value)) return value;
+  const whole = Math.trunc(value);
+  const frac = Math.abs(value - whole);
+  if (frac >= 0.5 - 1e-12) {
+    return value >= 0 ? whole + 1 : whole - 1;
+  }
+  return roundWeight(value);
+}
+
+/** @deprecated Prefer roundWeightFarma — kept for callers expecting 1-decimal commercial. */
 export function roundWeightCommercial(value: number): number {
   return Math.round((value + Number.EPSILON) * 10) / 10;
 }
@@ -449,7 +464,7 @@ export function calculateLaserCutCosting(input: LaserCutCostingInput): LaserCutC
   // All required fields present — compute.
   let sheetWeightKg: number;
   if (source === "calculated") {
-    sheetWeightKg = roundWeight(
+    sheetWeightKg = roundWeightFarma(
       calculateSheetWeightKg(
         input.sheetWidthMm!,
         input.sheetLengthMm!,

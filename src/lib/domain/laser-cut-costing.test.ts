@@ -12,6 +12,7 @@ import {
   mergeLaserCostingIntoSpecs,
   mmToSheetSizeDisplay,
   persistedStateToInput,
+  roundWeightFarma,
   sheetSizeDisplayToMm,
   stripLaserCostingFromSpecs,
   type LaserCutCostingInput,
@@ -52,6 +53,14 @@ test("sheet weight: density kg/m³ matches 7.885 factor formula", () => {
   assert.ok(Math.abs(fromKgM3 - 62.5871875) < 1e-6);
 });
 
+test("weight Farma: ≥.5 rounds up; below .5 keeps 3 dp", () => {
+  assert.equal(roundWeightFarma(0.5), 1);
+  assert.equal(roundWeightFarma(0.4), 0.4);
+  assert.equal(roundWeightFarma(62.5871875), 63);
+  assert.equal(roundWeightFarma(12.4), 12.4);
+  assert.equal(roundWeightFarma(12.499), 12.499);
+});
+
 test("time per sheet = pcs × sec / 60", () => {
   assert.equal(calculateTimePerSheetMin(1490, 30), 745);
 });
@@ -61,8 +70,8 @@ test("Key Ring golden: cutting, scrap, net/sheet, net/pc, net/kg", () => {
   assert.equal(result.status, "calculated");
   const b = result.breakdown;
 
-  // Density 7.885 → 62.587 kg (3 dp).
-  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 62.587) < 0.001);
+  // Density 7.885 → 62.587 → Farma round-up (≥.5) → 63 kg.
+  assert.equal(b.sheetWeightKg, 63);
   assert.equal(b.timePerSheetMin, 745);
   assert.equal(b.cuttingCost, 18625);
 
@@ -242,7 +251,7 @@ test("recovery 0% → net/kg null; positive recovery → net/kg set", () => {
 });
 
 test("order total costing: material + qty cutting − scrap from recovery", () => {
-  // Sheet 1250×2120×0.6 × 7.885 → 12.53715 kg; recovery 74% → scrap 26%
+  // Sheet 1250×2120×0.6 × 7.885 → 12.537 → Farma round-up → 13 kg; recovery 74%
   // qty 57 / 12 pcs/sheet → 5 sheets; cutting = 57×20/60 = 19 min × ₹20
   const result = calculateLaserCutCosting({
     sheetWidthMm: 1250,
@@ -267,7 +276,7 @@ test("order total costing: material + qty cutting − scrap from recovery", () =
   const b = result.breakdown;
   assert.equal(b.sheetsRequired, 5);
   assert.equal(b.orderQuantity, 57);
-  assert.ok(b.sheetWeightKg != null && Math.abs(b.sheetWeightKg - 12.537) < 0.01);
+  assert.equal(b.sheetWeightKg, 13);
   assert.ok(b.totalMaterialKg != null && Math.abs(b.totalMaterialKg - b.sheetWeightKg! * 5) < 0.01);
   assert.ok(b.scrapKg != null && Math.abs(b.scrapKg - b.totalMaterialKg! * 0.26) < 0.01);
   assert.equal(b.totalCuttingMin, 19);
