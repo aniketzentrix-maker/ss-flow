@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { farmaInches, inchDimensionDisplayParts } from "./dimension-units";
+import { buildLeadItemSizeColumn, buildLeadItemLineSpecSummary } from "@/modules/leads/quotations/line-description";
+import { calculateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import {
   extractDesignFileIds,
   fieldIsVisible,
@@ -497,4 +500,31 @@ test("Wire square cross section requires sizeMm instead of wire diameter", () =>
     }),
     [],
   );
+});
+
+test("Farma mm inputs match inch prices and piece weight independently", () => {
+  const config = resolveProductFieldConfig({ sku: "SSM-MFG-FARMA", name: "Farma" });
+  assert.ok(config);
+  const catalog = { grade: "304", finish: "2B", thickness: "0.9", length: "11.5", breadth: "7" };
+  const variants = [{ id: "blank", sellingPrice: "120", uom: "PCS", specs: catalog }];
+  for (const key of ["length", "breadth"] as const) {
+    const mm = key === "length" ? "292.1" : "177.8";
+    const specs = {
+      ...catalog,
+      [key]: farmaInches(mm),
+      [`${key}EnteredMm`]: mm,
+      [`${key}InputUnit`]: "mm",
+    };
+    assert.equal(specs[key], catalog[key]);
+    const item = { parentProduct: { name: "Farma" }, specifications: specs };
+    const expected = key === "length" ? "292.1 mm × 7 inch" : "11.5 inch × 177.8 mm";
+    assert.equal(buildLeadItemSizeColumn(item), expected);
+    assert.ok(buildLeadItemLineSpecSummary(item).includes(expected));
+    assert.equal(inchDimensionDisplayParts(key, specs, { catalogUnit: "inch" })?.converted, mm + " mm");
+    assert.equal(resolveExactPricedVariant(variants, specs, config).variant?.id, "blank");
+    const weight = calculateLeadItemWeightKg({ configId: "farma", quantity: "100", uom: "PCS", specs });
+    assert.equal(weight.status, "calculated");
+    assert.equal(weight.totalWeightKg, "36.692");
+  }
+  for (const invalid of ["", "0", "-1", "abc", "Infinity"]) assert.equal(farmaInches(invalid), "");
 });

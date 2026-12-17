@@ -16,7 +16,7 @@ import {
   type UploadedDesignFile,
 } from "@/components/leads/design-files-field";
 import { LaserCutCostingPanel } from "@/components/leads/laser-cut-costing-panel";
-import { LeadDimensionMmField } from "@/components/leads/lead-dimension-mm-field";
+import { LeadDimensionMmField, LeadInchMmField } from "@/components/leads/lead-dimension-mm-field";
 import { LeadDimensionsUnitField } from "@/components/leads/lead-dimensions-unit-field";
 import type { LaserCostingPersistedState } from "@/lib/domain/laser-cut-costing";
 import { formatUomLabel, normalizeUom } from "@/lib/domain/uom";
@@ -199,6 +199,29 @@ export function LeadRequestedItemsPanel({
     setDraft((current) => (current ? { ...current, ...patch } : current));
   }
 
+  function farmaField(item: LeadRequestedItemDraft, key: "length" | "breadth") {
+    const unitKey = `${key}InputUnit`;
+    const mmKey = `${key}EnteredMm`;
+    return (
+      <LeadInchMmField
+        specKey={key}
+        specs={{
+          [key]: item[key],
+          [unitKey]: String(item.baseSpecs[unitKey] ?? "inch"),
+          [mmKey]: String(item.baseSpecs[mmKey] ?? ""),
+        }}
+        onSpecsChange={(next) => {
+          const baseSpecs = { ...item.baseSpecs };
+          for (const field of [key, unitKey, mmKey, `${key}Inch`]) {
+            if (next[field]) baseSpecs[field] = next[field];
+            else delete baseSpecs[field];
+          }
+          patchDraft({ [key]: next[key] ?? "", baseSpecs });
+        }}
+      />
+    );
+  }
+
   function closeCard() {
     if (saving) return;
     setDraft(null);
@@ -265,6 +288,10 @@ export function LeadRequestedItemsPanel({
               diameter: draft.diameter.trim() || null,
               sizeMm: draft.sizeMm.trim() || null,
               breadth: draft.breadth.trim() || null,
+              ...(draft.weightConfigId === "farma" && {
+                lengthEnteredMm: draft.baseSpecs.lengthEnteredMm ?? null,
+                breadthEnteredMm: draft.baseSpecs.breadthEnteredMm ?? null,
+              }),
               outerDiameterMm: draft.outerDiameterMm.trim() || null,
               wireDiameterMm: draft.wireDiameterMm.trim() || null,
               cutLengthMm: draft.cutLengthMm.trim() || null,
@@ -584,14 +611,8 @@ export function LeadRequestedItemsPanel({
                   />
                 </Field>
               ) : draft.weightConfigId === "farma" ? (
-                <Field label="Length (inch)">
-                  <input
-                    className={fieldClass}
-                    value={draft.length}
-                    onChange={(event) =>
-                      patchDraft({ length: event.target.value })
-                    }
-                  />
+                <Field label="Length">
+                  {farmaField(draft, "length")}
                 </Field>
               ) : (
                 <Field label="Length">
@@ -661,12 +682,12 @@ export function LeadRequestedItemsPanel({
                   />
                 </Field>
               ) : null}
-              {showBreadth && !isLaserCutFarma(draft.weightConfigId) ? (
-                <Field
-                  label={
-                    draft.weightConfigId === "farma" ? "Breadth (inch)" : "Breadth"
-                  }
-                >
+              {showBreadth && draft.weightConfigId === "farma" ? (
+                <Field label="Breadth">
+                  {farmaField(draft, "breadth")}
+                </Field>
+              ) : showBreadth && !isLaserCutFarma(draft.weightConfigId) ? (
+                <Field label="Breadth">
                   <input
                     className={fieldClass}
                     value={draft.breadth}

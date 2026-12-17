@@ -71,6 +71,14 @@ export function parsePositiveNumber(raw: string): number | null {
   return num;
 }
 
+/** Farma catalog and weight formulas use inches regardless of the entry unit. */
+export function farmaInches(mm: string): string {
+  const value = Number(mm);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const inches = Math.round((value / INCH_TO_MM) * 10000) / 10000;
+  return inches > 0 && Number.isFinite(inches) ? String(inches) : "";
+}
+
 export function cmToMm(cm: number): number {
   return Math.round(cm * CM_TO_MM * 1000) / 1000;
 }
@@ -178,6 +186,8 @@ export function inchDimensionDisplayParts(
 ): { entered?: string; converted?: string } | null {
   const meta = dimensionMetaKeys(specKey);
   const unit = specStr(specs, meta.inputUnit);
+  const enteredMm = specStr(specs, `${specKey}EnteredMm`);
+  if (unit === "mm" && enteredMm) return { converted: `${enteredMm} mm` };
   if (unit === "inch") {
     const inchRaw = specStr(specs, meta.enteredInch);
     return inchRaw ? { converted: `${inchRaw} inch` } : null;
@@ -218,6 +228,8 @@ export function lengthDisplayToken(
   options?: { catalogUnit?: string | null },
 ): string {
   const meta = dimensionMetaKeys("length");
+  const enteredMm = specStr(specs, "lengthEnteredMm");
+  if (specs.lengthInputUnit === "mm" && enteredMm) return `${enteredMm} mm`;
   if (specStr(specs, meta.inputUnit) === "inch") {
     const inchRaw = specStr(specs, meta.enteredInch);
     return inchRaw ? `${inchRaw} inch` : "";

@@ -1497,6 +1497,8 @@ export type LeadItemPatchInput = {
   diameter?: string | null;
   sizeMm?: string | null;
   breadth?: string | null;
+  lengthEnteredMm?: string | null;
+  breadthEnteredMm?: string | null;
   outerDiameterMm?: string | null;
   wireDiameterMm?: string | null;
   cutLengthMm?: string | null;
@@ -1541,7 +1543,8 @@ function setOrClearSpec(specs: Record<string, unknown>, key: string, value: stri
   const convertedKeys: Record<string, string[]> = {
     thickness: ["thicknessConvertedMm", "thicknessInputUnit", "thicknessGauge"],
     width: ["widthConvertedMm", "widthInputUnit", "widthGauge"],
-    length: ["lengthConvertedMm", "lengthInputUnit", "lengthInch"],
+    length: ["lengthConvertedMm", "lengthInputUnit", "lengthInch", "lengthEnteredMm"],
+    breadth: ["breadthInputUnit", "breadthInch", "breadthEnteredMm"],
   };
   if (!trimmed || trimmed !== String(specs[key] ?? "").trim()) {
     for (const convertedKey of convertedKeys[key] ?? []) delete specs[convertedKey];
@@ -1897,6 +1900,16 @@ export async function updateLeadItems(
               }
             : null);
         const weightConfig = resolveProductFieldConfig(parentProduct);
+        if (weightConfig?.id === "farma") {
+          for (const dimension of ["length", "breadth"] as const) {
+            const mm = line[`${dimension}EnteredMm`];
+            if (mm === undefined) continue;
+            const inches = String(specs[dimension] ?? "");
+            setOrClearSpec(specs, `${dimension}EnteredMm`, inches ? mm : null);
+            setOrClearSpec(specs, `${dimension}InputUnit`, inches ? (mm ? "mm" : "inch") : null);
+            setOrClearSpec(specs, `${dimension}Inch`, mm ? null : inches);
+          }
+        }
         const specsForWeight: Record<string, string> = {};
         for (const [key, value] of Object.entries(specs)) {
           if (value == null || value === "") continue;

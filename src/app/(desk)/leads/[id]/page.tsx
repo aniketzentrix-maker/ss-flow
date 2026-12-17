@@ -37,9 +37,9 @@ import { isAdminSession } from "@/lib/rbac/authz";
 import { LeadSentQuotationDownloads } from "@/components/leads/lead-sent-quotation-downloads";
 import { SpecConversionCell } from "@/components/leads/spec-conversion-cell";
 import {
-  catalogNumberDisplayParts,
   diameterDisplayToken,
   dimensionsDisplayText,
+  catalogNumberDisplayParts,
   inchDimensionDisplayParts,
   INCH_CONVERTIBLE_SPEC_KEYS,
   isInchConvertibleSpecKey,
@@ -213,9 +213,9 @@ function formatItemDimensions(
   const widthGaugeLabel =
     specs.thicknessInputUnit === "gauge" ? widthDisplayToken(specs) : "";
   const width = widthGaugeLabel || (specs.width ?? item.product?.width);
-  const lengthInchLabel =
-    specs.lengthInputUnit === "inch" ? lengthDisplayToken(specs) : "";
-  const length = lengthInchLabel || (specs.length ?? item.product?.length);
+  const lengthLabel =
+    specs.lengthInputUnit === "inch" || specs.lengthEnteredMm ? lengthDisplayToken(specs) : "";
+  const length = lengthLabel || (specs.length ?? item.product?.length);
   const diameterInchLabel =
     specs.diameterInputUnit === "inch" ? diameterDisplayToken("diameter", specs) : "";
   const diameter = diameterInchLabel || specs.diameter;
@@ -415,10 +415,9 @@ export default async function LeadDetailPage({
               catalogUnit: lengthCatalogUnit,
             })
           : null;
-    const breadthParts = catalogNumberDisplayParts(
-      specs.breadth,
-      breadthCatalogUnit,
-    );
+    const breadthParts = breadthCatalogUnit === "inch"
+      ? inchDimensionDisplayParts("breadth", specs, { catalogUnit: breadthCatalogUnit })
+      : catalogNumberDisplayParts(specs.breadth, breadthCatalogUnit);
     const baseRow: LeadItemSpecRow = {
       specs,
       description: String(

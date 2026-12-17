@@ -1145,6 +1145,8 @@ export const leadItemsUpdateSchema = z.object({
         diameter: z.string().max(80).nullable().optional(),
         sizeMm: z.string().max(80).nullable().optional(),
         breadth: z.string().max(80).nullable().optional(),
+        lengthEnteredMm: z.string().max(80).nullable().optional(),
+        breadthEnteredMm: z.string().max(80).nullable().optional(),
         outerDiameterMm: z.string().max(80).nullable().optional(),
         wireDiameterMm: z.string().max(80).nullable().optional(),
         cutLengthMm: z.string().max(80).nullable().optional(),

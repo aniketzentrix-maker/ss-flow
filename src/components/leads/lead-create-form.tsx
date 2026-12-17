@@ -27,6 +27,7 @@ import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
 import {
   LeadDimensionMmField,
+  LeadInchMmField,
   type LeadDimensionSpecKey,
 } from "@/components/leads/lead-dimension-mm-field";
 import { LeadDimensionsUnitField } from "@/components/leads/lead-dimensions-unit-field";
@@ -1081,6 +1082,26 @@ function LeadItemFields({
                   <LeadDimensionMmField
                     specKey={field.key as LeadDimensionSpecKey}
                     label={field.label}
+                    specs={selectedSpecs}
+                    disabled={!selectedParent}
+                    onSpecsChange={(next) => {
+                      setValue(`items.${index}.specifications`, next);
+                      syncVariantAndUom(next);
+                    }}
+                  />
+                </LeadField>
+              );
+            }
+
+            if (
+              field.type === "number" &&
+              field.unit === "inch" &&
+              (field.key === "length" || field.key === "breadth")
+            ) {
+              return (
+                <LeadField key={field.key} label={field.label} required={field.required}>
+                  <LeadInchMmField
+                    specKey={field.key}
                     specs={selectedSpecs}
                     disabled={!selectedParent}
                     onSpecsChange={(next) => {

@@ -1,3 +1,6 @@
+import { inchDimensionDisplayParts } from "@/lib/domain/dimension-units";
+import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
+
 type SpecRecord = Record<string, unknown>;
 
 function parseSpecs(value: unknown): SpecRecord {
@@ -64,6 +67,21 @@ export function buildLeadItemLineTitle(item: LeadItemLineSource): string {
   return "Requested material";
 }
 
+function farmaSize(item: LeadItemLineSource, specs: SpecRecord) {
+  if (!specs.length && !specs.breadth) return "";
+  const config = resolveProductFieldConfig({
+    sku: item.parentProduct?.sku || specString(specs.productSku),
+    name: item.parentProduct?.name || specString(specs.productName) || item.product?.name,
+  });
+  if (config?.id !== "farma" && !specs.breadthInputUnit && !specs.lengthEnteredMm) return "";
+  const dimension = (key: string) =>
+    inchDimensionDisplayParts(key, specs, { catalogUnit: "inch" })?.converted;
+  const length = dimension("length");
+  const breadth = dimension("breadth");
+  if (length && breadth) return `${length} × ${breadth}`;
+  return length ? `L ${length}` : breadth ? `B ${breadth}` : "";
+}
+
 /** Spec subtitle (grade, thickness, dimensions, finish). */
 export function buildLeadItemLineSpecSummary(item: LeadItemLineSource): string {
   const specs = parseSpecs(item.specifications);
@@ -90,7 +108,9 @@ export function buildLeadItemLineSpecSummary(item: LeadItemLineSource): string {
     (key) => specString(specs[key]) || specs[`${key}InputUnit`] === "inch",
   );
   const diameter = diameterKey ? specString(specs[diameterKey]) : "";
-  if (widthMm && length) {
+  const dimensions = farmaSize(item, specs);
+  if (dimensions) parts.push(dimensions);
+  else if (widthMm && length) {
     parts.push(
       widthAsGauge
         ? `${widthGauge} SWG → ${widthMm} × ${length} mm`
@@ -145,6 +165,8 @@ export function buildLeadItemSizeColumn(item: LeadItemLineSource, fallback?: str
   const size = specString(item.sizeOrCapacity ?? specs.size ?? fallback);
   if (size) return formatInchSizeLabel(size);
 
+  const dimensions = farmaSize(item, specs);
+  if (dimensions) return dimensions;
   const width = specString(specs.widthConvertedMm ?? specs.width);
   const length = specString(specs.length);
   if (width && length) return `${width} × ${length} mm`;
