@@ -32,7 +32,8 @@ export const supplierSchema = z.object({
 });
 
 export const orderLineSchema = z.object({
-  materialId: z.string().uuid(),
+  materialId: z.string().uuid().optional(),
+  productId: z.string().uuid().optional(),
   qty,
   uom: z.string().min(1, "Choose a unit"),
   rate: z.string().regex(/^\d+(\.\d{1,2})?$/, "Enter a rate"),
@@ -43,7 +44,7 @@ export const orderLineSchema = z.object({
   length: optionalQty,
   diameter: optionalQty,
   finish: z.string().optional(),
-});
+}).refine(line => Boolean(line.productId) !== Boolean(line.materialId), "Choose one product or material");
 
 export const purchaseOrderSchema = z.object({
   plantId: z.string().uuid(),

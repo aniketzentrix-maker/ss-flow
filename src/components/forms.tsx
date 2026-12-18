@@ -120,7 +120,7 @@ export function LoginForm() {
 type MaterialOptions = { grades: string[]; finishes: string[] };
 
 type Line = {
-  materialId: string;
+  productId: string;
   qty: string;
   uom: string;
   rate: string;
@@ -131,23 +131,23 @@ type Line = {
 };
 
 function purchaseUomOptions(
-  materialId: string,
+  productId: string,
   materials: { id: string; uom?: string }[],
   units?: string[],
 ) {
   const options = new Set((units ?? []).map((symbol) => symbol.toUpperCase()));
-  const material = materials.find((row) => row.id === materialId);
+  const material = materials.find((row) => row.id === productId);
   if (material?.uom) options.add(material.uom.toUpperCase());
   if (!options.size) options.add("KG");
   return [...options].sort();
 }
 
 function defaultLineUom(
-  materialId: string,
+  productId: string,
   materials: { id: string; uom?: string }[],
   units?: string[],
 ) {
-  const material = materials.find((row) => row.id === materialId);
+  const material = materials.find((row) => row.id === productId);
   return material?.uom?.toUpperCase() ?? units?.[0]?.toUpperCase() ?? "KG";
 }
 
@@ -191,7 +191,7 @@ export function PurchaseForm({
       submit: false,
       lines: [
         {
-          materialId: firstMaterialId,
+          productId: firstMaterialId,
           qty: "",
           uom: defaultLineUom(firstMaterialId, materials, units),
           rate: "",
@@ -242,7 +242,7 @@ export function PurchaseForm({
       >
       <input type="hidden" {...form.register("plantId")} />
       {lines.fields.map((field, index) => {
-        const materialRegister = form.register(`lines.${index}.materialId`);
+        const materialRegister = form.register(`lines.${index}.productId`);
         return (
         <div
           key={field.id}
@@ -263,7 +263,7 @@ export function PurchaseForm({
               }}
             >
               {!materialOptions.length ? (
-                <option value="">No purchasable catalog products available</option>
+                <option value="">No active catalog products available</option>
               ) : null}
               {materialOptions.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -282,7 +282,7 @@ export function PurchaseForm({
           <Field label="Unit" required>
             <select className={controlClass} {...form.register(`lines.${index}.uom`)}>
               {purchaseUomOptions(
-                watchedLines?.[index]?.materialId ?? field.materialId,
+                watchedLines?.[index]?.productId ?? field.productId,
                 materials,
                 units,
               ).map((symbol) => (
@@ -356,7 +356,7 @@ export function PurchaseForm({
         className="cursor-pointer text-sm font-medium text-steel"
         onClick={() =>
           lines.append({
-            materialId: materialOptions[0]?.id ?? "",
+            productId: materialOptions[0]?.id ?? "",
             qty: "",
             uom: defaultLineUom(materialOptions[0]?.id ?? "", materials, units),
             rate: "",

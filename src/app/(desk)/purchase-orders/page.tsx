@@ -47,11 +47,11 @@ export default async function OrdersPage({
     listAllProductCategories(),
     prisma.product.findMany({
       where: { isActive: true, plantId: { in: plantIds } },
-      select: { plantId: true, sku: true, name: true },
-      orderBy: { plantId: "asc" },
+      select: { id: true, plantId: true, sku: true, name: true, baseUnit: { select: { symbol: true } } },
+      orderBy: [{ name: "asc" }, { sku: "asc" }],
     }),
   ]);
-  const purchaseMaterials = purchaseProductOptions(products, materials, plants[0]?.id);
+  const purchaseMaterials = purchaseProductOptions(products, materials);
   const unitSymbols = [...new Set(units.map((row) => row.symbol.toUpperCase()))].sort();
   const plantNameById = new Map(plants.map((row) => [row.id, row.name]));
   return (
@@ -74,12 +74,7 @@ export default async function OrdersPage({
                 phone: row.phone ?? undefined,
                 email: row.email ?? undefined,
               }))}
-              materials={purchaseMaterials.map((row) => ({
-                id: row.id,
-                name: row.name,
-                plantId: row.plantId,
-                uom: (row.purchaseUom || row.uom || "KG").toUpperCase(),
-              }))}
+              materials={purchaseMaterials}
               units={unitSymbols}
             />
           </CreateDialog>

@@ -1,3 +1,5 @@
+import { legacyCategoryFromProductType, type ProductType } from "@/lib/domain/master-entities";
+import { resolveCatalogProductTypeValue } from "@/lib/domain/material-specifications";
 import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { assertPlant, plantIdsForSession } from "@/lib/access";
@@ -27,7 +29,8 @@ async function findPurchaseOrder(tx: Tx, session: SessionUser, orderId: string, 
 }
 
 type PoLineInput = {
-  materialId: string;
+  materialId?: string;
+  productId?: string;
   qty: string;
   uom?: string;
   rate: string;
@@ -40,17 +43,52 @@ type PoLineInput = {
   finish?: string;
 };
 
-async function loadMaterials(tx: Tx, lines: PoLineInput[]) {
+async function loadMaterials(tx: Tx, lines: PoLineInput[], plantId: string) {
   for (const line of lines) {
     const qtyNum = Number(line.qty);
     if (!line.qty || isNaN(qtyNum) || qtyNum <= 0) {
       throw new AppError(400, "VALIDATION", "Purchase order line quantity must be greater than zero.");
     }
   }
-  const materialIds = [...new Set(lines.map((line) => line.materialId))];
+  // Catalog products can be purchased even when their manufacturing supply mode
+  // defaults purchaseAllowed to false. Legacy material-only requests keep that check.
+  const catalog = new Map<string, { id: string; name: string }>();
+  for (const line of lines) {
+    const productId = line.productId;
+    if (!productId || catalog.has(productId)) continue;
+    const product = await tx.product.findFirst({
+      where: { id: productId, plantId, isActive: true },
+      include: { baseUnit: { select: { symbol: true } } },
+    });
+    if (!product) throw new AppError(400, "VALIDATION", "Catalog product is unavailable for this plant.");
+    const existing = await tx.materialMaster.findFirst({
+      where: { plantId, code: { equals: product.sku, mode: "insensitive" } },
+      select: { id: true },
+    });
+    const base = existing ?? await tx.materialMaster.upsert({
+      where: { plantId_code: { plantId, code: product.sku } },
+      update: {},
+      create: {
+        id: uuidv7(), plantId, code: product.sku, name: product.name,
+        category: legacyCategoryFromProductType(product.productType as ProductType),
+        categoryId: product.categoryId, productType: product.productType,
+        shape: resolveCatalogProductTypeValue(
+          product.supplyMode === "manufactured" ? "manufactured" : "trading",
+          product.name.replace(/^SS\s+/i, ""), product.sku,
+        ) || "product",
+        uom: product.baseUnit?.symbol || "KG", taxRate: product.gstPercent,
+        manufacturingAllowed: product.supplyMode !== "purchased",
+      },
+      select: { id: true },
+    });
+    catalog.set(productId, { id: base.id, name: product.name });
+  }
+  const ids = lines.map(line => line.productId ? catalog.get(line.productId)!.id : line.materialId!);
+  const materialIds = [...new Set(ids)];
   const materials = await tx.materialMaster.findMany({
     where: {
       id: { in: materialIds },
+      plantId,
       active: true,
     },
     include: { productCategory: { select: { id: true, name: true, code: true, status: true, categoryType: true } } },
@@ -58,8 +96,10 @@ async function loadMaterials(tx: Tx, lines: PoLineInput[]) {
   if (materials.length !== materialIds.length) {
     throw new AppError(400, "VALIDATION", "One of the materials is not available.");
   }
-  for (const material of materials) {
-    if (!material.purchaseAllowed) {
+  const byId = new Map(materials.map(material => [material.id, material]));
+  return lines.map((line, index) => {
+    const material = byId.get(ids[index])!;
+    if (!line.productId && !material.purchaseAllowed) {
       throw new AppError(400, "VALIDATION", `Material "${material.name}" is not eligible for purchase.`);
     }
     if (material.productCategory) {
@@ -74,8 +114,8 @@ async function loadMaterials(tx: Tx, lines: PoLineInput[]) {
         throw new AppError(400, "VALIDATION", `Category "${material.productCategory.name}" (scrap) is not eligible for purchase orders.`);
       }
     }
-  }
-  return materials;
+    return line.productId ? { ...material, name: catalog.get(line.productId)!.name } : material;
+  });
 }
 
 function snapshotLine(
@@ -129,7 +169,7 @@ export async function createPurchaseOrder(
     run: async (tx) => {
       const supplier = await tx.supplier.findFirst({ where: { id: input.supplierId } });
       if (!supplier) throw new AppError(404, "NOT_FOUND", "Supplier was not found.");
-      const materials = await loadMaterials(tx, input.lines);
+      const materials = await loadMaterials(tx, input.lines, plantId);
       const number = await nextNumber(tx, plantId, "PO");
       const status = input.submit ? PO_STATUSES.pendingApproval : PO_STATUSES.draft;
       const order = await tx.purchaseOrder.create({
@@ -144,10 +184,7 @@ export async function createPurchaseOrder(
           submittedAt: input.submit ? new Date() : null,
           createdBy: session.userId,
           items: {
-            create: input.lines.map((line) => {
-              const material = materials.find((item) => item.id === line.materialId)!;
-              return snapshotLine(material, line);
-            }),
+            create: input.lines.map((line, index) => snapshotLine(materials[index], line)),
           },
         },
       });
@@ -183,7 +220,7 @@ export async function updatePurchaseOrder(
       if (!canEditPo(order.status)) {
         throw new AppError(409, "INVALID_STATE", "Only draft orders can be edited.");
       }
-      const materials = await loadMaterials(tx, input.lines);
+      const materials = await loadMaterials(tx, input.lines, order.plantId);
       await tx.purchaseOrderItem.deleteMany({ where: { orderId: order.id } });
       await tx.purchaseOrder.update({
         where: { id: order.id },
@@ -191,10 +228,7 @@ export async function updatePurchaseOrder(
           expectedDate: input.expectedDate ? new Date(input.expectedDate) : null,
           notes: input.notes?.trim() || null,
           items: {
-            create: input.lines.map((line) => {
-              const material = materials.find((item) => item.id === line.materialId)!;
-              return snapshotLine(material, line);
-            }),
+            create: input.lines.map((line, index) => snapshotLine(materials[index], line)),
           },
         },
       });

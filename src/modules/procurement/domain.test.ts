@@ -342,18 +342,19 @@ test("inline supplier save returns a reusable purchase order selection and retri
     plantId, supplierId: saved.id, lines: [{materialId: randomUUID(), qty: "20", rate: "150", uom: "KG"}],
   });
   assert.equal(order.supplierId, saved.id);
+  const productLine = { productId: randomUUID(), qty: "20", rate: "150", uom: "KG" };
+  assert.equal(purchaseOrderSchema.parse({ ...order, lines: [productLine] }).lines[0].productId, productLine.productId);
+  assert.equal(purchaseOrderSchema.safeParse({ ...order, lines: [{ ...productLine, materialId: randomUUID() }] }).success, false);
+  assert.equal(purchaseOrderSchema.safeParse({ ...order, lines: [{ ...productLine, productId: undefined }] }).success, false);
   assert.equal(purchaseOrderSchema.safeParse({...order, supplierId: ""}).success, false);
 });
 
-test("PO picker matches base SKU within plant and prefers the order plant over duplicates", () => {
-  const product = { plantId: "a", sku: "Circle", name: "Circle" };
-  const material = { plantId: "a", code: "CIRCLE", id: "old", purchaseAllowed: true };
+test("PO picker includes manufactured and catalog-only products without listing variants", () => {
+  const circle = { plantId: "a", id: "circle", sku: "Circle", name: "Circle", baseUnit: null };
+  const stock = { plantId: "a", code: "CIRCLE", purchaseAllowed: false, purchaseUom: null, uom: "pcs" };
   const rows = purchaseProductOptions(
-    [product, { ...product, plantId: "b" }, { ...product, sku: "Sheet" }, { ...product, sku: "Coil" }],
-    [material, { ...material, code: "CIRCLE-V123" }, { ...material, code: "OTHER" },
-      { ...material, plantId: "b", id: "base" }, { ...material, plantId: "b", code: "Sheet" },
-      { ...material, code: "Coil", purchaseAllowed: false }],
-    "b",
+    [circle, { ...circle, sku: "CIRCLE" }, { ...circle, id: "coil", sku: "Coil", name: "Coil", baseUnit: { symbol: "mt" } }],
+    [stock, { ...stock, code: "Circle-V123" }, { ...stock, plantId: "b", code: "Coil" }],
   );
-  assert.deepEqual(rows.map(row => [row.id, row.name]), [["base", "Circle"]]);
+  assert.deepEqual(rows.map(row => [row.id, row.name, row.uom]), [["circle", "Circle", "PCS"], ["coil", "Coil", "MT"]]);
 });
