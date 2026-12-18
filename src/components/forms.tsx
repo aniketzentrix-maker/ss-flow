@@ -205,13 +205,7 @@ export function PurchaseForm({
   });
   const lines = useFieldArray({ control: form.control, name: "lines" });
   const watchedLines = useWatch({ control: form.control, name: "lines" });
-  const materialOptions = [...materials].sort((a, b) => a.name.localeCompare(b.name));
-
-  function materialLabel(item: (typeof materials)[number]) {
-    const codePart = item.code ? ` (${item.code})` : "";
-    return `${item.name}${codePart}`;
-  }
-
+  const materialOptions = materials;
   const supplierId = useWatch({ control: form.control, name: "supplierId" });
   return (
     <div className="space-y-4">
@@ -269,11 +263,11 @@ export function PurchaseForm({
               }}
             >
               {!materialOptions.length ? (
-                <option value="">No products yet — add stock SKUs under Products</option>
+                <option value="">No purchasable catalog products available</option>
               ) : null}
               {materialOptions.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {materialLabel(item)}
+                  {item.name}
                 </option>
               ))}
             </select>
@@ -380,7 +374,7 @@ export function PurchaseForm({
         Submit for approval immediately
       </label>
       <FormFeedback error={error} success={success} />
-      <Button pending={pending} disabled={!supplierId}>Save purchase order</Button>
+      <Button pending={pending} disabled={!supplierId || !materials.length}>Save purchase order</Button>
       </form>
     </div>
   );

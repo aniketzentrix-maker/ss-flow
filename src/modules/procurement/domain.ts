@@ -113,3 +113,24 @@ const CANCELLABLE: PoStatus[] = [
 export function canCancelPo(status: string) {
   return CANCELLABLE.includes(status as PoStatus);
 }
+
+// PO lines reference stock IDs. Only the base material shares the catalog SKU.
+export function purchaseProductOptions<T extends {
+  plantId: string; code: string; purchaseAllowed: boolean;
+}>(
+  products: { plantId: string; sku: string; name: string }[],
+  materials: T[],
+  preferredPlantId?: string,
+) {
+  const stock = new Map(materials.filter(m => m.purchaseAllowed)
+    .map(m => [m.plantId + ":" + m.code.trim().toUpperCase(), m]));
+  const options = new Map<string, T & { name: string }>();
+  for (const product of products) {
+    const sku = product.sku.trim().toUpperCase();
+    const material = stock.get(product.plantId + ":" + sku);
+    if (material && (!options.has(sku) || product.plantId === preferredPlantId)) {
+      options.set(sku, { ...material, name: product.name });
+    }
+  }
+  return [...options.values()].sort((a, b) => a.name.localeCompare(b.name));
+}

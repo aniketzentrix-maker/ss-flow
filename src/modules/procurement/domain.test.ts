@@ -6,6 +6,7 @@ import { receiptSchema, supplierSchema, purchaseOrderSchema } from "@/lib/schema
 import { SIDEBAR_BLOCKS } from "@/lib/desk-nav-ui";
 import { deskNavForSession } from "@/lib/permissions";
 import {
+  purchaseProductOptions,
   assertSameUom,
   assertWithinOutstanding,
   derivePoReceiptStatus,
@@ -342,4 +343,17 @@ test("inline supplier save returns a reusable purchase order selection and retri
   });
   assert.equal(order.supplierId, saved.id);
   assert.equal(purchaseOrderSchema.safeParse({...order, supplierId: ""}).success, false);
+});
+
+test("PO picker matches base SKU within plant and prefers the order plant over duplicates", () => {
+  const product = { plantId: "a", sku: "Circle", name: "Circle" };
+  const material = { plantId: "a", code: "CIRCLE", id: "old", purchaseAllowed: true };
+  const rows = purchaseProductOptions(
+    [product, { ...product, plantId: "b" }, { ...product, sku: "Sheet" }, { ...product, sku: "Coil" }],
+    [material, { ...material, code: "CIRCLE-V123" }, { ...material, code: "OTHER" },
+      { ...material, plantId: "b", id: "base" }, { ...material, plantId: "b", code: "Sheet" },
+      { ...material, code: "Coil", purchaseAllowed: false }],
+    "b",
+  );
+  assert.deepEqual(rows.map(row => [row.id, row.name]), [["base", "Circle"]]);
 });

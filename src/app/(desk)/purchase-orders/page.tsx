@@ -1,3 +1,5 @@
+import { prisma } from "@/db";
+import { purchaseProductOptions } from "@/modules/procurement/domain";
 import { materialOptions } from "@/modules/masters/material-options";
 import { PurchaseForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
@@ -27,7 +29,7 @@ export default async function OrdersPage({
   const plantIds = await plantIdsForSession(session);
   await ensurePortalSupplierRecords(session.plantIds, session.userId);
   const filters = await searchParams;
-  const [options, orders, suppliers, materials, plants, units, categories] = await Promise.all([
+  const [options, orders, suppliers, materials, plants, units, categories, products] = await Promise.all([
     materialOptions(plantIds),
     listOrders(plantIds, {
       supplierId: filters.supplier,
@@ -43,7 +45,13 @@ export default async function OrdersPage({
     listPlants(plantIds),
     listAllUnits(),
     listAllProductCategories(),
+    prisma.product.findMany({
+      where: { isActive: true, plantId: { in: plantIds } },
+      select: { plantId: true, sku: true, name: true },
+      orderBy: { plantId: "asc" },
+    }),
   ]);
+  const purchaseMaterials = purchaseProductOptions(products, materials, plants[0]?.id);
   const unitSymbols = [...new Set(units.map((row) => row.symbol.toUpperCase()))].sort();
   const plantNameById = new Map(plants.map((row) => [row.id, row.name]));
   return (
@@ -66,12 +74,10 @@ export default async function OrdersPage({
                 phone: row.phone ?? undefined,
                 email: row.email ?? undefined,
               }))}
-              materials={materials.map((row) => ({
+              materials={purchaseMaterials.map((row) => ({
                 id: row.id,
                 name: row.name,
-                code: row.code,
                 plantId: row.plantId,
-                plantName: plantNameById.get(row.plantId),
                 uom: (row.purchaseUom || row.uom || "KG").toUpperCase(),
               }))}
               units={unitSymbols}
