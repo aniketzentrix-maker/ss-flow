@@ -107,6 +107,7 @@ export default async function EditLeadPage({
 
     return {
       id: item.id,
+      notes: item.notes ?? "",
       category:
         item.product?.productCategory?.name ||
         (typeof specs.categoryName === "string" ? specs.categoryName : "") ||

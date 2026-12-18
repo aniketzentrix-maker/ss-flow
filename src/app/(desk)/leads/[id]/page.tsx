@@ -612,6 +612,7 @@ export default async function LeadDetailPage({
     return {
       id: item.id,
       category: row.category,
+      notes: item.notes ?? "",
       description: row.description === "—" ? "" : row.description,
       sku: row.sku === "—" ? "" : row.sku,
       ...editableFields,
@@ -1034,9 +1035,15 @@ export default async function LeadDetailPage({
               },
             ]}
           />
-          <div className="mt-3 border-t border-border pt-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
+          <div className="mt-3 grid gap-4 border-t border-border pt-3 sm:grid-cols-2">
+            <div className="min-w-0">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Office remarks</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.officeRemarks || "—"}</p>
+            </div>
           </div>
         </SectionCard>
         <SectionCard

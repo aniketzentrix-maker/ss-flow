@@ -31,6 +31,7 @@ export type LeadRequestedItemDraft = {
   id: string;
   category: string;
   description: string;
+  notes: string;
   sku: string;
   grade: string;
   thickness: string;
@@ -273,6 +274,7 @@ export function LeadRequestedItemsPanel({
           items: [
             {
               id: draft.id,
+              notes: draft.notes.trim() || null,
               itemDescription: draft.description.trim() || null,
               sku: draft.sku.trim() === items.find((item) => item.id === draft.id)?.sku
                 ? undefined
@@ -436,6 +438,10 @@ export function LeadRequestedItemsPanel({
               ["Promised delivery", row.promisedDeliveryLabel],
             ]}
           />
+          <div className="min-w-0 border-t border-border pt-3">
+            <p className="text-xs text-muted">Remarks</p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{row.notes || "\u2014"}</p>
+          </div>
           {row.designFiles && row.designFiles.length > 0 ? (
             <div className="space-y-2">
               <p className="text-xs text-muted">Design drawings</p>
@@ -842,6 +848,16 @@ export function LeadRequestedItemsPanel({
                   onChange={(event) =>
                     patchDraft({ promisedDeliveryDate: event.target.value })
                   }
+                />
+              </Field>
+              <Field label="Remarks" className="sm:col-span-2">
+                <textarea
+                  className="w-full resize-y rounded-[10px] border border-border bg-card px-3 py-2 text-sm text-foreground focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25"
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Add remarks for this item"
+                  value={draft.notes}
+                  onChange={(event) => patchDraft({ notes: event.target.value })}
                 />
               </Field>
             </div>
