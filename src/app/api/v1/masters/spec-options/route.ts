@@ -19,14 +19,16 @@ const SPEC_OPTION_PERMS = ["plant.manage", "lead.manage"] as const;
 
 export async function GET(request: Request) {
   try {
-    // Lead desk needs read access when adding grade/thickness/etc. on create lead.
-    const session = await requireAnyPermission(...SPEC_OPTION_PERMS);
     const { searchParams } = new URL(request.url);
     const fieldName = searchParams.get("fieldName") ?? "";
     const categoryId = searchParams.get("categoryId") ?? undefined;
     const productId = searchParams.get("productId") ?? undefined;
     const q = searchParams.get("q") ?? undefined;
     const activeOnly = searchParams.get("active") !== "false";
+
+    const session = (fieldName === "thickness" || fieldName === "width") && activeOnly
+      ? await requireAnyPermission(...SPEC_OPTION_PERMS, "purchase.manage")
+      : await requireAnyPermission(...SPEC_OPTION_PERMS);
 
     if (!fieldName) {
       return jsonData({ options: [] });

@@ -1,10 +1,13 @@
 "use client";
 
+import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
+import { LeadWidthField } from "@/components/leads/lead-width-field";
 import { fromMilli, toMilli } from "@/lib/domain/qty";
 import { useId, useState } from "react";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
+  Controller,
   useForm,
   useFieldArray,
   useWatch,
@@ -123,8 +126,8 @@ type Line = {
   rate: string;
   grade: string;
   finish: string;
-  thickness: string;
-  width: string;
+  thickness: Record<string, string>;
+  width: Record<string, string>;
 };
 
 function purchaseUomOptions(
@@ -194,8 +197,8 @@ export function PurchaseForm({
           rate: "",
           grade: "",
           finish: "",
-          thickness: "",
-          width: "",
+          thickness: {},
+          width: {},
         },
       ],
     },
@@ -233,7 +236,14 @@ export function PurchaseForm({
         className="space-y-4"
         onSubmit={form.handleSubmit((values) => {
           if (!values.supplierId) return toast.error("Select or create a supplier first.");
-          return post("/api/v1/purchasing/orders", values, "/purchase-orders");
+          return post("/api/v1/purchasing/orders", {
+            ...values,
+            lines: values.lines.map(({ thickness, width, ...line }) => ({
+              ...line,
+              thickness: thickness.thickness ?? "",
+              width: width.width ?? "",
+            })),
+          }, "/purchase-orders");
         })}
       >
       <input type="hidden" {...form.register("plantId")} />
@@ -311,18 +321,39 @@ export function PurchaseForm({
               {options.finishes.map(name => <option key={name}>{name}</option>)}
             </select>
           </Field>
-          <Field label="Thickness">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.thickness`)}
-            />
-          </Field>
-          <Field label="Width">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.width`)}
-            />
-          </Field>
+          <div className="grid gap-3 sm:grid-cols-2 md:col-span-3">
+            {(["thickness", "width"] as const).map((dimension) => {
+              const DimensionField = dimension === "thickness" ? LeadThicknessField : LeadWidthField;
+              return (
+                <Controller
+                  key={dimension}
+                  control={form.control}
+                  name={`lines.${index}.${dimension}`}
+                  rules={{
+                    validate: (specs) => {
+                      const mm = specs[dimension];
+                      if (!mm) return !specs[`${dimension}Gauge`] || "Select a valid gauge.";
+                      return (/^\d+(\.\d{1,3})?$/.test(mm) && Number(mm) > 0)
+                        || "Use positive mm with up to 3 decimal places.";
+                    },
+                  }}
+                  render={({ field: input, fieldState }) => (
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-sm font-medium">{dimension === "thickness" ? "Thickness" : "Width"}</p>
+                      <DimensionField
+                        specs={input.value}
+                        options={[]}
+                        onSpecsChange={input.onChange}
+                        canManageProducts={false}
+                        draftOnly
+                      />
+                      {fieldState.error && <p role="alert" className="text-sm text-danger">{fieldState.error.message}</p>}
+                    </div>
+                  )}
+                />
+              );
+            })}
+          </div>
         </div>
         );
       })}
@@ -337,8 +368,8 @@ export function PurchaseForm({
             rate: "",
             grade: "",
             finish: "",
-            thickness: "",
-            width: "",
+            thickness: {},
+            width: {},
           })
         }
       >

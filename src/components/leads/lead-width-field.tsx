@@ -36,6 +36,7 @@ export function LeadWidthField({
   onSpecsChange,
   onSharedUnitChange,
   canManageProducts,
+  draftOnly = false,
   categoryId,
   parentProductId,
   disabled,
@@ -48,6 +49,7 @@ export function LeadWidthField({
   /** Notifies parent of converted thickness mm when shared unit changes. */
   onSharedUnitChange?: (thicknessMm: string) => void;
   canManageProducts: boolean;
+  draftOnly?: boolean;
   categoryId?: string;
   parentProductId?: string;
   disabled?: boolean;
@@ -147,7 +149,7 @@ export function LeadWidthField({
             disabled={disabled}
             onChange={(val) => applyMmWidth(val)}
             options={mmOptions}
-            canCreate={canManageProducts}
+            canCreate={canManageProducts || draftOnly} draftOnly={draftOnly}
             categoryId={categoryId}
             productId={parentProductId}
             ariaLabel="Width in mm"

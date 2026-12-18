@@ -402,7 +402,7 @@ export function CreatableSpecSelect({
       setCreatedOptions((prev) => [...prev, draftOpt]);
       onChange(draftOpt.value);
       onOptionAdded?.(draftOpt);
-      toast.info(`${label} "${trimmed}" kept as draft until Save & Apply Rate.`);
+      toast.info(`${label} "${trimmed}" selected for this entry.`);
       setIsAdding(false);
       setIsOpen(false);
       setSearch("");

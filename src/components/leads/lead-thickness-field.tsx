@@ -36,6 +36,7 @@ export function LeadThicknessField({
   onSpecsChange,
   onGaugeThicknessMm,
   canManageProducts,
+  draftOnly = false,
   categoryId,
   parentProductId,
   disabled,
@@ -45,8 +46,9 @@ export function LeadThicknessField({
   /** Catalog width options — kept in sync when shared mm/gauge unit changes. */
   widthOptions?: string[];
   onSpecsChange: (next: Record<string, string>) => void;
-  onGaugeThicknessMm: (mm: string) => void;
+  onGaugeThicknessMm?: (mm: string) => void;
   canManageProducts: boolean;
+  draftOnly?: boolean;
   categoryId?: string;
   parentProductId?: string;
   disabled?: boolean;
@@ -65,7 +67,7 @@ export function LeadThicknessField({
   function setUnit(next: ThicknessInputUnit) {
     const nextSpecs = applySharedMmGaugeUnit(specs, next, options, widthOptions);
     onSpecsChange(nextSpecs);
-    onGaugeThicknessMm(
+    onGaugeThicknessMm?.(
       nextSpecs[THICKNESS_CONVERTED_MM_SPEC_KEY]?.trim() || nextSpecs.thickness?.trim() || "",
     );
   }
@@ -90,7 +92,7 @@ export function LeadThicknessField({
     }
     if (!thickness.trim()) delete next.thickness;
     onSpecsChange(next);
-    onGaugeThicknessMm(thickness.trim());
+    onGaugeThicknessMm?.(thickness.trim());
   }
 
   function applyGauge(raw: string) {
@@ -105,7 +107,7 @@ export function LeadThicknessField({
       delete next.thickness;
       delete next[THICKNESS_CONVERTED_MM_SPEC_KEY];
       onSpecsChange(next);
-      onGaugeThicknessMm("");
+      onGaugeThicknessMm?.("");
       return;
     }
     if (mm == null) {
@@ -118,7 +120,7 @@ export function LeadThicknessField({
       delete next.thickness;
       delete next[THICKNESS_CONVERTED_MM_SPEC_KEY];
       onSpecsChange(next);
-      onGaugeThicknessMm("");
+      onGaugeThicknessMm?.("");
       return;
     }
     const exactMm = formatThicknessMm(mm);
@@ -132,7 +134,7 @@ export function LeadThicknessField({
       thickness: catalog,
     };
     onSpecsChange(next);
-    onGaugeThicknessMm(exactMm);
+    onGaugeThicknessMm?.(exactMm);
   }
 
   return (
@@ -160,7 +162,7 @@ export function LeadThicknessField({
           disabled={disabled}
           onChange={(val) => applyMmThickness(val)}
           options={mmOptions}
-          canCreate={canManageProducts}
+          canCreate={canManageProducts || draftOnly} draftOnly={draftOnly}
           categoryId={categoryId}
           productId={parentProductId}
           ariaLabel="Thickness in mm"
