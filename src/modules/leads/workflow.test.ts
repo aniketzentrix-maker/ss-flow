@@ -112,3 +112,72 @@ test("negotiation can return to quotation sent or move toward conversion", () =>
   assert.equal(canTransitionLead("NEGOTIATION", "QUOTATION_SENT"), true);
   assert.equal(canTransitionLead("QUOTATION_SENT", "NEGOTIATION"), true);
 });
+
+test("lead dropdown and save support same-name legacy and simple products, with or without a matching rate", async t => {
+  const { randomUUID } = await import("node:crypto");
+  const { leadProductCatalog } = await import("./queries");
+  const { createLeadManual } = await import("./commands");
+  const { leadCreateSchema } = await import("@/lib/schemas");
+  const { prisma, normalizeDatabaseUrl } = await import("@/db");
+  const { resolveProductFieldConfig } = await import("@/lib/domain/product-spec-fields");
+  const plantId = randomUUID();
+  const category = { id: randomUUID(), plantId, name: "Trading Products", code: "TRADING", parentId: null };
+  const unit = { id: randomUUID(), symbol: "KG", name: "Kilogram", isActive: true, unitType: "weight" };
+  const simple = { id: randomUUID(), name: "Coil", sku: "PRD-2026-00001", plantId, category, categoryId: category.id, variants: [] };
+  const legacy = { ...simple, id: randomUUID(), sku: "SSM-TRD-COIL" };
+  const stock = { id: randomUUID(), code: simple.sku };
+  const oldStock = { id: randomUUID(), sellingPrice: "150", uom: "KG" };
+  const option = {
+    id: randomUUID(), sku: "COIL-304", productId: legacy.id, product: legacy,
+    grade: "304", finish: "2B", thicknessMm: "1", widthMm: "1250",
+    materialMaster: oldStock, materialMasterId: oldStock.id, attributes: {},
+  };
+  const catalogRows = [{ ...legacy, variants: [option] }, simple];
+  const saved: Array<Record<string, unknown>> = [];
+  const create = async () => ({});
+  const tx = {
+    productCategory: { findMany: async () => [category] },
+    product: { findMany: async () => catalogRows, findFirst: async () => simple },
+    materialMaster: { findMany: async () => [stock] },
+    productVariant: { findMany: async () => [option] },
+    productUom: { findMany: async () => [{ unit, isDefault: true }] },
+    customer: { findFirst: async () => ({ id: randomUUID() }), update: create },
+    lead: { create }, leadActivity: { create }, leadStatusHistory: { create }, auditEvent: { create },
+    leadItem: { create: async ({ data }: { data: Record<string, unknown> }) => saved.push(data) },
+    idempotencyKey: { findUnique: async () => null, create },
+    numberSequence: { upsert: async () => ({ value: 1 }) },
+  };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  t.after(() => Object.assign(cache, previous));
+  cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+  cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+  assert.equal(prisma.leadItem, tx.leadItem);
+  const catalog = await leadProductCatalog([plantId]);
+  assert.deepEqual(catalog.products.map(row => row.id), [legacy.id, simple.id]);
+  assert.equal(resolveProductFieldConfig({ ...simple, name: "SS Coil" })?.id, "coil");
+  const specifications = { grade: "304", finish: "2B", thickness: "1", width: "1250" };
+  const line = { parentProductId: simple.id, quantity: "100", uom: "KG", specifications };
+  const input = leadCreateSchema.parse({
+    customerName: "Test", customerId: randomUUID(), source: "PHONE",
+    items: [
+      { ...line, priceOffered: "180" },
+      { ...line, parentProductId: legacy.id, productId: oldStock.id, productVariantId: option.id, priceOffered: "150" },
+      { ...line, parentProductId: legacy.id, specifications: { ...specifications, width: "1350" } },
+    ],
+  });
+  await createLeadManual({
+    userId: randomUUID(), employeeId: null, email: "", name: "Tester",
+    roles: new Set(), permissions: new Set(["lead.manage"]), plantIds: [plantId],
+  }, input, randomUUID());
+  assert.equal(saved.length, 3);
+  assert.equal(saved[0].productId, stock.id);
+  assert.equal(saved[0].productVariantId, null);
+  assert.equal(saved[0].unitId, unit.id);
+  assert.equal(String(saved[0].priceOffered), "180");
+  assert.equal(saved[1].productId, oldStock.id);
+  assert.equal(saved[1].productVariantId, option.id);
+  assert.equal(saved[2].parentProductId, legacy.id);
+  assert.equal(saved[2].productVariantId, null);
+  assert.deepEqual(saved[2].specifications, { ...specifications, width: "1350", ratePending: true });
+});

@@ -88,3 +88,14 @@ test("a corrected job can be restarted by its assigned operator", () => {
     null,
   );
 });
+
+test("cutting draws only available stock and outputs wait for inspection", () => {
+  const start = { ...emptyBuckets(), available: toMilli("100"), reserved: toMilli("20") };
+  assert.throws(() => applyMovement(start, "split_out", toMilli("101")));
+  const after = applyMovement(start, "split_out", toMilli("60"));
+  assert.equal(after.available, toMilli("40"));
+  assert.equal(after.reserved, toMilli("20"));
+  const child = applyMovement(emptyBuckets(), "split_in", toMilli("58"));
+  assert.equal(child.available, 0n);
+  assert.equal(child.qcHold, toMilli("58"));
+});

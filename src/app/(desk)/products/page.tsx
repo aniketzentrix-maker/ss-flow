@@ -47,7 +47,6 @@ export default async function ProductsHubPage({
 }: {
   searchParams: Promise<{ tab?: string; q?: string; business?: string; plant?: string }>;
 }) {
-  const pageStart = performance.now();
   const session = await timed("requirePage(plant.manage)", () => requirePage("plant.manage"));
   const { tab: tabRaw, q = "", business: businessRaw } = await searchParams;
   const tab = (["products", "categories", "grades", "finishes", "specs", "units"].includes(tabRaw ?? "")
@@ -104,11 +103,6 @@ export default async function ProductsHubPage({
         : Promise.resolve([] as Awaited<ReturnType<typeof listAllSpecOptions>>),
     ]);
 
-  if (process.env.NODE_ENV === "development") {
-    console.info(
-      `[perf] /products?tab=${tab} total: ${Math.round(performance.now() - pageStart)}ms`,
-    );
-  }
 
   const decoratedCategories = decorateCategories(categories);
 
@@ -183,7 +177,7 @@ export default async function ProductsHubPage({
       {tab === "products" ? (
         <DataTable
           columns={[
-            { id: "sku", header: "SKU", cell: (row) => row.sku },
+            { id: "sku", header: "Product code", cell: (row) => row.sku },
             { id: "name", header: "Product", cell: (row) => row.name },
             { id: "status", header: "Status", cell: (row) => row.isActive ? "Active" : "Inactive" },
             {
@@ -201,10 +195,6 @@ export default async function ProductsHubPage({
                 />
               ),
             },
-            { id: "grade", header: "Grade", cell: (row) => row.variants[0]?.grade ?? "—" },
-            { id: "finish", header: "Finish", cell: (row) => row.variants[0]?.finish ?? "—" },
-            { id: "width", header: "Width", cell: (row) => row.variants[0]?.widthMm?.toString() ?? "—" },
-            { id: "length", header: "Length", cell: (row) => row.variants[0]?.lengthMm?.toString() ?? "—" },
             { id: "unit", header: "Default UOM", cell: (row) => row.baseUnit?.symbol ?? "—" },
             {
               id: "actions",

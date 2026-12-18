@@ -1,3 +1,4 @@
+import { legacyCategoryFromProductType } from "@/lib/domain/master-entities";
 import { prisma } from "@/db";
 import { uuidv7 } from "@/lib/ids";
 
@@ -96,36 +97,19 @@ export async function seedProductCatalog(plantId: string) {
   }
 }
 
-/** Link existing material masters to catalog products/variants by code prefix. */
+/** Give seeded products a stock record without changing existing stock. */
 export async function linkLegacyMaterialsToCatalog(plantId: string) {
-  const materials = await prisma.materialMaster.findMany({ where: { plantId }, include: { productVariant: true } });
-  for (const material of materials) {
-    if (material.productVariant) continue;
-    const code = material.code.toUpperCase();
-    let productSku: string | null = null;
-    if (code.includes("SPOON") || code.includes("UTENSIL") || material.productType === "finished") productSku = "UTENSILS";
-    else if (code.includes("SHEET")) productSku = "SHEET";
-    else if (code.includes("COIL")) productSku = "COIL";
-    else if (code.includes("SLIT") || code.includes("BLANK")) productSku = "BLANK";
-    if (!productSku) continue;
-    const product = await prisma.product.findFirst({ where: { plantId, sku: productSku } });
-    if (!product) continue;
-    const unit = await prisma.unitOfMeasure.findFirst({ where: { plantId, symbol: material.uom } });
-    await prisma.productVariant.upsert({
-      where: { plantId_sku: { plantId, sku: material.code } },
-      update: { materialMasterId: material.id, productId: product.id },
+  const products = await prisma.product.findMany({ where: { plantId, isActive: true }, include: { baseUnit: true } });
+  for (const product of products) {
+    await prisma.materialMaster.upsert({
+      where: { plantId_code: { plantId, code: product.sku } },
+      update: {},
       create: {
-        id: uuidv7(),
-        plantId,
-        productId: product.id,
-        sku: material.code,
-        grade: material.grade,
-        thicknessMm: material.thickness,
-        widthMm: material.width,
-        lengthMm: material.length,
-        diameterMm: material.diameter,
-        materialMasterId: material.id,
-        unitId: unit?.id ?? product.baseUnitId,
+        id: uuidv7(), plantId, code: product.sku, name: product.name, shape: product.name.toLowerCase(),
+        categoryId: product.categoryId, category: legacyCategoryFromProductType(product.productType === "raw_material" || product.productType === "semi_finished" || product.productType === "consumable" ? product.productType : "finished"), productType: product.productType,
+        uom: product.baseUnit?.symbol || "KG", taxRate: product.gstPercent, salesAllowed: true,
+        purchaseAllowed: product.supplyMode !== "manufactured", manufacturingAllowed: product.supplyMode !== "purchased",
+        active: true, batchTracking: true, specs: {},
       },
     });
   }

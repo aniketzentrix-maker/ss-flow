@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeMasterName } from "./grades-finishes";
 import {
+  createProductSchema,
   gradeMasterCreateSchema,
   finishMasterCreateSchema,
   productCompatibilityToggleSchema,
@@ -198,4 +199,64 @@ test("Safe Deactivation & History Preservation: Inactive masters preserve histor
 
   // But new variant creation checks isActive === true and rejects creation
   assert.equal(gradeMaster.isActive, false, "Soft-deleted grade cannot be used for new specifications");
+});
+
+test("simple product creation only needs business category and name", () => {
+  const product = { businessKind: "trading", name: "Coil" };
+  assert.deepEqual(createProductSchema.parse({ ...product, name: "  Coil  " }), product);
+  assert.equal(createProductSchema.safeParse({ ...product, name: "  " }).success, false);
+  assert.deepEqual(createProductSchema.parse({
+    ...product, productType: "sheet", specs: { grade: "304", finish: "BA" }, variants: [{ width: 100 }],
+  }), product);
+});
+
+test("catalog create and edit keep stock identity without writing specification rows", async t => {
+  const { createDeskProduct, updateDeskProduct } = await import("./product-catalog");
+  const { prisma, normalizeDatabaseUrl } = await import("@/db");
+  const session = { email: "test@example.com", name: "Test", employeeId: null, userId: "manager", plantIds: ["plant"], permissions: new Set(["plant.manage"]), roles: new Set<string>() };
+  const unit = { id: "kg", symbol: "KG", plantId: "plant" };
+  const category = { id: "category", code: "TRADING", parentId: null, name: "Trading" };
+  const products: Record<string, unknown>[] = [];
+  const stock: Record<string, unknown>[] = [];
+  type Write = { data: Record<string, unknown> };
+  const tx = {
+    idempotencyKey: { findUnique: async () => null, create: async () => ({}) },
+    numberSequence: { upsert: async () => ({ value: 1 }) },
+    auditEvent: { create: async () => ({}) },
+    productCategory: { findFirst: async () => category },
+    unitOfMeasure: { findFirst: async () => unit, findMany: async () => [unit] },
+    product: {
+      findFirst: async () => products[0],
+      findMany: async () => products,
+      create: async ({ data }: Write) => products.push({ ...data, baseUnit: unit, category }),
+      update: async ({ data }: Write) => Object.assign(products[0], data),
+    },
+    materialMaster: {
+      findFirst: async () => null, findUnique: async () => stock[0],
+      create: async ({ data }: Write) => stock.push(data),
+      update: async ({ data }: Write) => Object.assign(stock[0], data),
+    },
+    productUom: { updateMany: async () => ({}), findMany: async () => [], create: async () => ({}), createMany: async () => ({}) },
+  };
+  // The repository's lazy database proxy reads this client cache on each access.
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  t.after(() => Object.assign(cache, previous));
+  cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+  cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+  assert.equal(prisma.materialMaster, tx.materialMaster);
+  const input = { name: "Coil", businessKind: "trading" as const };
+  const result = await createDeskProduct(session, input, "create");
+  assert.equal(stock[0].shape, "coil");
+  assert.equal(stock[0].uom, "KG");
+  assert.equal(stock[0].code, products[0].sku);
+  Object.assign(stock[0], { grade: "304", specs: { finish: "BA" }, sellingPrice: "123" });
+  await updateDeskProduct(session, result.id, { ...input, name: "SS Coil" }, "edit");
+  assert.equal(products[0].name, "SS Coil");
+  assert.equal(stock[0].name, "SS Coil");
+  assert.equal(stock[0].id, result.materialId);
+  assert.equal(stock[0].grade, "304");
+  assert.deepEqual(stock[0].specs, { finish: "BA" });
+  assert.equal(stock[0].sellingPrice, "123");
+  assert.equal(stock.length, 1);
 });

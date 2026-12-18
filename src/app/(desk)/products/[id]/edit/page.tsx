@@ -1,3 +1,4 @@
+import { prisma } from "@/db";
 import { MaterialForm } from "@/components/master-forms";
 import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
@@ -5,10 +6,10 @@ import { decorateCategories } from "@/lib/domain/business-categories";
 import { getMaterialMaster } from "@/lib/queries";
 import { listAllProductCategories } from "@/modules/masters/categories";
 import { listDistinctUnits } from "@/modules/masters/product-catalog";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requirePage("plant.manage");
+  await requirePage("plant.manage");
   const { id } = await params;
   const [product, categories, units] = await Promise.all([
     getMaterialMaster(id),
@@ -16,6 +17,10 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
     listDistinctUnits(),
   ]);
   if (!product) notFound();
+  const catalog = await prisma.product.findUnique({
+    where: { plantId_sku: { plantId: product.plantId, sku: product.code } }, select: { id: true },
+  });
+  if (catalog) redirect("/products/catalog/" + catalog.id + "/edit");
   return (
     <DeskFormPage title="Edit product" backHref={`/products/${id}`} backLabel="Back to product">
       <MaterialForm

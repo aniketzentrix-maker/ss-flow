@@ -45,10 +45,6 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           </dd>
         </div>
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Product type</dt>
-          <dd className="mt-1 text-sm">{product.productType.replaceAll("_", " ")}</dd>
-        </div>
-        <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Shape / form</dt>
           <dd className="mt-1 text-sm">{product.shape}</dd>
         </div>

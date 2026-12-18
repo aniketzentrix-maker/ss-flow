@@ -3,28 +3,17 @@ import { ProductCreateForm } from "@/components/master-forms";
 import { DeskFormPage } from "@/components/desk";
 import { requirePage, plantIdsForSession } from "@/lib/access";
 import { inferBusinessKindForProduct } from "@/lib/domain/business-categories";
-import { getCatalogProduct, listDistinctUnits } from "@/modules/masters/product-catalog";
-import {
-  listCompatibleGradesForProduct,
-  listCompatibleFinishesForProduct,
-  listAllGrades,
-  listAllFinishes,
-} from "@/modules/masters/grades-finishes";
+import { getCatalogProduct, listUnits } from "@/modules/masters/product-catalog";
+
 
 export default async function EditCatalogProductPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePage("plant.manage");
   const { id } = await params;
   // plantIdsForSession expands to all plants for admins / plant managers.
   const plantIds = await plantIdsForSession(session);
-  const [product, units, compatibleGrades, compatibleFinishes, allGrades, allFinishes] = await Promise.all([
-    getCatalogProduct(id, plantIds),
-    listDistinctUnits(),
-    listCompatibleGradesForProduct(id, plantIds),
-    listCompatibleFinishesForProduct(id, plantIds),
-    listAllGrades({ plantIds, activeOnly: true }),
-    listAllFinishes({ plantIds, activeOnly: true }),
-  ]);
+  const product = await getCatalogProduct(id, plantIds);
   if (!product) notFound();
+  const units = await listUnits([product.plantId]);
   const editableId = product.id;
   const kind = inferBusinessKindForProduct({
     sku: product.sku,
@@ -33,10 +22,6 @@ export default async function EditCatalogProductPage({ params }: { params: Promi
     supplyMode: product.supplyMode,
     category: product.category,
   });
-
-  const initialGrades = compatibleGrades.length ? compatibleGrades : allGrades;
-  const initialFinishes = compatibleFinishes.length ? compatibleFinishes : allFinishes;
-  const defaultAttrs = (product.variants[0]?.attributes ?? {}) as Record<string, string>;
 
   return (
     <DeskFormPage
@@ -48,13 +33,10 @@ export default async function EditCatalogProductPage({ params }: { params: Promi
       <ProductCreateForm
         productId={editableId}
         units={units.map((row) => ({ symbol: row.symbol, name: row.name }))}
-        initialGrades={initialGrades.map((g) => ({ id: g.id, name: g.name }))}
-        initialFinishes={initialFinishes.map((f) => ({ id: f.id, name: f.name }))}
         initial={{
           businessKind: kind,
           name: product.name,
           sku: product.sku,
-          specs: defaultAttrs,
           baseUnitSymbol: product.baseUnit?.symbol ?? units[0]?.symbol ?? "",
           allowedUomSymbols: product.allowedUoms?.length
             ? product.allowedUoms.map((row) => row.unit.symbol)

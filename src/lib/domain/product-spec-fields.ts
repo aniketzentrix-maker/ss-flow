@@ -251,7 +251,7 @@ const laserCutFarmaConfig: ProductSpecConfig = {
 
 const sheetConfig: ProductSpecConfig = {
   id: "sheet",
-  matchSkus: ["SSM-TRD-SHEET", "SSM-TRD-MIRROR-MATT-PVD", "SHEET", "PRD-2026-00001"],
+  matchSkus: ["SSM-TRD-SHEET", "SSM-TRD-MIRROR-MATT-PVD", "SHEET"],
   matchNames: ["sheet", "mirror, matt & pvd sheets"],
   hiddenKeys: ["pvdColour", "dimensions"],
   fields: [
@@ -589,14 +589,11 @@ export function resolveProductFieldConfig(product?: {
 } | null): ProductSpecConfig | null {
   if (!product) return null;
   const sku = product.sku?.trim().toUpperCase() ?? "";
-  const name = product.name?.trim().toLowerCase() ?? "";
-  return (
-    PRODUCT_FIELD_CONFIG.find(
-      (config) =>
-        (sku && config.matchSkus.some((code) => code.toUpperCase() === sku)) ||
-        (name && config.matchNames.includes(name)),
-    ) ?? null
-  );
+  const name = product.name?.trim().toLowerCase().replace(/^ss\s+/, "") ?? "";
+  // Catalog names can change while the original product code remains stable.
+  return PRODUCT_FIELD_CONFIG.find(config => config.matchNames.includes(name))
+    ?? PRODUCT_FIELD_CONFIG.find(config => config.matchSkus.some(code => code.toUpperCase() === sku))
+    ?? null;
 }
 
 export function fieldIsVisible(field: ProductSpecField, specs: Record<string, string>) {

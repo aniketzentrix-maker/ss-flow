@@ -732,6 +732,13 @@ export async function getPublicEnquiryProductList(query: string, page: number) {
     skip: (page - 1) * 50,
     take: 51,
   });
+  const materials = await prisma.materialMaster.findMany({
+    where: { plantId: plant.id, code: { in: productRows.map(row => row.sku) },
+      active: true, salesAllowed: true, isDemo: false },
+    select: { code: true, shape: true, grade: true, thickness: true, width: true,
+      length: true, diameter: true, weightPerPiece: true, specs: true },
+  });
+  const materialByCode = new Map(materials.map(m => [m.code, m]));
   const products = productRows.slice(0, 50).flatMap((row) => {
     const category = row.categoryId ? categoryById.get(row.categoryId) : null;
     if (
@@ -747,7 +754,8 @@ export async function getPublicEnquiryProductList(query: string, page: number) {
           variant.materialMaster.salesAllowed &&
           !variant.materialMaster.isDemo),
     );
-    if (!variants.length) return [];
+    const direct = materialByCode.get(row.sku);
+    if (!variants.length && !direct) return [];
     let rootCategory = category;
     let currentCat: typeof category | undefined = category;
     const seenCats = new Set<string>();
@@ -763,13 +771,9 @@ export async function getPublicEnquiryProductList(query: string, page: number) {
         : undefined;
     }
 
-    return variants.flatMap((variant) => {
-      const material =
-        variant.materialMaster?.active &&
-        variant.materialMaster.salesAllowed &&
-        !variant.materialMaster.isDemo
-          ? variant.materialMaster
-          : null;
+    const options = variants.length ? variants : [null];
+    return options.flatMap((variant) => {
+      const material = variant ? variant.materialMaster : direct;
       const unit = variant?.unit?.isActive
         ? variant.unit
         : row.baseUnit?.isActive
@@ -790,8 +794,8 @@ export async function getPublicEnquiryProductList(query: string, page: number) {
         weightPerPiece: material?.weightPerPiece ?? null,
         variant,
         specs: normalizePublicProductSpecs(
-          variant.sku,
-          material?.specs ?? variant.attributes,
+          variant?.sku ?? row.sku,
+          material?.specs ?? variant?.attributes,
         ),
       });
       return [

@@ -33,10 +33,11 @@ export async function GET(request: Request) {
     }
 
     if (fieldName === "grade") {
-      let grades;
+      let grades: { id: string; name: string }[] = [];
       if (productId) {
         grades = await listCompatibleGradesForProduct(productId, session.plantIds);
-      } else {
+      }
+      if (!grades?.length) {
         grades = await listAllGrades({ plantIds: session.plantIds, q, activeOnly });
       }
       return jsonData({
@@ -50,10 +51,11 @@ export async function GET(request: Request) {
 
     // Wire uses finishOrCondition; same Finish Master associations as finish.
     if (fieldName === "finish" || fieldName === "finishOrCondition") {
-      let finishes;
+      let finishes: { id: string; name: string }[] = [];
       if (productId) {
         finishes = await listCompatibleFinishesForProduct(productId, session.plantIds);
-      } else {
+      }
+      if (!finishes?.length) {
         finishes = await listAllFinishes({ plantIds: session.plantIds, q, activeOnly });
       }
       return jsonData({

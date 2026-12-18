@@ -739,6 +739,13 @@ model GoodsReceipt {
   @@unique([plantId, number])
   @@index([orderId, status])
   @@index([intendedPlantId])
+  invoiceNo String? @map("invoice_no")
+  invoiceDate DateTime? @db.Date @map("invoice_date")
+  challanNo String? @map("challan_no")
+  freight Decimal? @db.Decimal(18, 2) @map("freight")
+  handling Decimal? @db.Decimal(18, 2) @map("handling")
+  otherCharges Decimal? @db.Decimal(18, 2) @map("other_charges")
+  @@index([plantId, invoiceNo])
   @@map("goods_receipts")
 }
 
@@ -768,6 +775,11 @@ model GoodsReceiptItem {
   orderItem         PurchaseOrderItem @relation(fields: [orderItemId], references: [id])
   batch             MaterialBatch?    @relation(fields: [batchId], references: [id])
   @@index([receiptId])
+  internalBatchNo String? @map("internal_batch_no")
+  grossKg Decimal? @db.Decimal(18, 3) @map("gross_kg")
+  tareKg Decimal? @db.Decimal(18, 3) @map("tare_kg")
+  innerDiameter Decimal? @db.Decimal(18, 3) @map("inner_diameter")
+  outerDiameter Decimal? @db.Decimal(18, 3) @map("outer_diameter")
   @@map("goods_receipt_items")
 }
 

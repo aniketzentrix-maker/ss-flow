@@ -1,3 +1,4 @@
+import { weighReceipt, type Weighing } from "./weighing";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import { primaryPlant } from "@/lib/access";
@@ -35,7 +36,23 @@ function allowReceive(session: SessionUser) {
 
 type Tx = Prisma.TransactionClient;
 
-type ReceiptLineInput = {
+type ReceiptHeader = {
+  invoiceNo?: string;
+  invoiceDate?: string;
+  inwardDate?: string;
+  challanNo?: string;
+  freight?: string;
+  handling?: string;
+  otherCharges?: string;
+};
+
+type BatchDetails = Weighing & {
+  internalBatchNo?: string;
+  innerDiameter?: string;
+  outerDiameter?: string;
+};
+
+type ReceiptLineInput = BatchDetails & {
   orderItemId: string;
   deliveredQty: string;
   acceptedQty: string;
@@ -98,7 +115,7 @@ async function createGoodsReceiptInTx(
   tx: Tx,
   session: SessionUser,
   plantId: string,
-  input: {
+  input: ReceiptHeader & {
     orderId: string;
     locationId: string;
     notes?: string;
@@ -131,7 +148,13 @@ async function createGoodsReceiptInTx(
       orderId: order.id,
       number,
       status: RECEIPT_STATUSES.draft,
-      receivedAt: new Date(),
+      receivedAt: input.inwardDate ? new Date(input.inwardDate) : new Date(),
+      invoiceNo: input.invoiceNo || null,
+      invoiceDate: input.invoiceDate ? new Date(input.invoiceDate) : null,
+      challanNo: input.challanNo || null,
+      freight: input.freight || null,
+      handling: input.handling || null,
+      otherCharges: input.otherCharges || null,
       receivedBy: session.userId,
       notes: input.notes,
     },
@@ -219,7 +242,10 @@ async function createGoodsReceiptInTx(
         rejectedQty: line.rejectedQty ?? "0",
         qty: line.acceptedQty,
         uom,
-        actualWeight: nonEmpty(line.actualWeight),
+        ...weighReceipt(line),
+        internalBatchNo: line.internalBatchNo || null,
+        innerDiameter: line.innerDiameter || null,
+        outerDiameter: line.outerDiameter || null,
         heatNo: line.heatNo,
         batchNo: line.batchNo ?? "",
         grade: nonEmpty(line.grade) ?? item.grade,
@@ -227,7 +253,7 @@ async function createGoodsReceiptInTx(
         width: nonEmpty(line.width) ?? item.width,
         length: nonEmpty(line.length) ?? item.length,
         diameter: nonEmpty(line.diameter) ?? item.diameter,
-        finish: nonEmpty(line.finish),
+        finish: nonEmpty(line.finish) ?? item.finish,
         inspectionStatus: inspectionForLine(totals.accepted, totals.rejected, line.inspectionStatus),
         rejectionReason: line.rejectionReason,
       },
@@ -280,7 +306,7 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
     }
     const locationId = line.locationId;
     if (!locationId) throw new AppError(400, "VALIDATION", "Each line needs a storage location before posting.");
-    const batchNo = await nextNumber(tx, plantId, "BATCH");
+    const batchNo = line.internalBatchNo || await nextNumber(tx, plantId, "BATCH");
     const acceptedBase = convertQuantity(line.acceptedQty.toString(), line.uom, item.material.uom);
     const rejectedBase = convertQuantity(line.rejectedQty.toString(), line.uom, item.material.uom);
     if (acceptedBase === null || rejectedBase === null) {
@@ -302,13 +328,17 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
         length: nonEmpty(line.length) ?? (item.length ? item.length.toString() : undefined),
         diameter: nonEmpty(line.diameter) ?? (item.diameter ? item.diameter.toString() : undefined),
         finish: nonEmpty(line.finish) ?? undefined,
-        weight: acceptedBase,
+        weight: actualWeightKg ?? "0",
         receivedQty: line.deliveredQty,
         receivedUom: line.uom,
         actualWeightKg,
         qualityStatus: acceptedQty > 0n ? "pending" : "rejected",
         supplierId: receipt.order.supplierId,
-        specs: item.specs as Prisma.InputJsonObject,
+        specs: {
+          ...(item.specs as Prisma.InputJsonObject),
+          innerDiameter: line.innerDiameter?.toString(),
+          outerDiameter: line.outerDiameter?.toString(),
+        },
       },
     });
     await tx.goodsReceiptItem.update({
@@ -350,7 +380,7 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
         rejectedQty: { increment: line.rejectedQty },
       },
     });
-    const kg = convertQuantity(acceptedBase, item.material.uom, "KG");
+    const kg = convertQuantity(acceptedBase, item.material.uom, "KG") ?? (acceptedQty > 0n ? actualWeightKg : null);
     if (kg !== null) receivedKg += toMilli(kg);
   }
   const freshItems = await tx.purchaseOrderItem.findMany({ where: { orderId: receipt.orderId } });
@@ -416,7 +446,7 @@ function allowManage(session: SessionUser) {
 
 export async function createGoodsReceipt(
   session: SessionUser,
-  input: {
+  input: ReceiptHeader & {
     orderId: string;
     locationId: string;
     notes?: string;
@@ -459,7 +489,7 @@ export async function postGoodsReceipt(session: SessionUser, receiptId: string, 
 
 export async function receiveAndPostGoods(
   session: SessionUser,
-  input: {
+  input: ReceiptHeader & {
     orderId: string;
     locationId: string;
     notes?: string;
@@ -467,7 +497,7 @@ export async function receiveAndPostGoods(
     allowOverReceipt?: boolean;
     overReceiptReason?: string;
     tolerancePct?: number;
-    lines: {
+    lines: (BatchDetails & {
       orderItemId: string;
       qty?: string;
       deliveredQty?: string;
@@ -484,7 +514,7 @@ export async function receiveAndPostGoods(
       diameter?: string;
       finish?: string;
       rejectionReason?: string;
-    }[];
+    })[];
   },
   key: string | null,
 ) {
@@ -494,6 +524,7 @@ export async function receiveAndPostGoods(
     const delivered = line.deliveredQty ?? line.qty ?? "0";
     const accepted = line.acceptedQty ?? line.qty ?? "0";
     return {
+      ...line,
       orderItemId: line.orderItemId,
       deliveredQty: delivered,
       acceptedQty: accepted,
@@ -519,6 +550,7 @@ export async function receiveAndPostGoods(
     key,
     run: async (tx) => {
       const receipt = await createGoodsReceiptInTx(tx, session, plantId, {
+        ...input,
         orderId: input.orderId,
         locationId: input.locationId,
         notes: input.notes,

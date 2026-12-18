@@ -17,6 +17,8 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   dispatch: "Dispatch",
   dispatch_reserved: "Dispatch reserved stock",
   adjust: "Stock adjustment",
+  split_out: "Material split input",
+  split_in: "Material split output",
   transfer_out: "Location transfer out",
   transfer_in: "Location transfer in",
   inter_factory_dispatch_out: "Factory transfer dispatch",

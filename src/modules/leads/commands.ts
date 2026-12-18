@@ -214,12 +214,17 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       : Promise.resolve([]),
     parentIds.length
       ? tx.product.findMany({
-          where: { id: { in: parentIds } },
+          where: { id: { in: parentIds }, plantId, isActive: true },
           select: { id: true, sku: true, name: true },
         })
       : Promise.resolve([]),
   ]);
 
+  const directMaterials = await tx.materialMaster.findMany({
+    where: { plantId, active: true, salesAllowed: true, code: { in: parents.map(parent => parent.sku) } },
+    select: { id: true, code: true },
+  });
+  const materialByCode = new Map(directMaterials.map(row => [row.code, row.id]));
   const variantById = new Map(variants.map((row) => [row.id, row]));
   const parentById = new Map(parents.map((row) => [row.id, row]));
   const uomCache = new Map<string, { unitId: string; uom: string }>();
@@ -250,11 +255,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
     if (parentProductId) {
       const parentProduct = parentById.get(parentProductId);
       if (!parentProduct) {
-        const fetched = await tx.product.findUnique({
-          where: { id: parentProductId },
-          select: { id: true, sku: true, name: true },
-        });
-        if (fetched) parentById.set(fetched.id, fetched);
+        throw new AppError(400, "VALIDATION", "This product is no longer available. Select an active product from the catalog.");
       }
       if (isProductComingSoon(parentById.get(parentProductId) ?? null)) {
         throw new AppError(400, "VALIDATION", "Semi Finish Utensils is coming soon and cannot be requested yet.");
@@ -267,7 +268,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       }
       if (
         !line.productId ||
-        line.productId !== (variant.materialMasterId ?? variant.id) ||
+        line.productId !== variant.materialMasterId ||
         (parentProductId && parentProductId !== variant.productId)
       ) {
         throw new AppError(400, "VALIDATION", "Choose an active variant that belongs to the selected parent product.");
@@ -348,13 +349,13 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       if (line.finish?.trim()) formSpecs.finish = line.finish.trim();
       line.specifications = {
         ...formSpecs,
-        ratePending: true,
+        ratePending: !line.priceOffered,
         ...(incomingLaserCosting ? { [LASER_COSTING_SPEC_KEY]: incomingLaserCosting } : {}),
       };
       if (!line.itemDescription?.trim() && parent?.name) {
         line.itemDescription = parent.name;
       }
-      line.productId = undefined;
+      line.productId = parent ? materialByCode.get(parent.sku) : undefined;
       line.productVariantId = undefined;
       // Keep lead-entered rates so quotation can use them even without a catalog variant yet.
     }

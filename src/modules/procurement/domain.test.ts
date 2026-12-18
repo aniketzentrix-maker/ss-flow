@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { weighReceipt } from "./weighing";
+import { splitSchema } from "../inventory/split";
+import { receiptSchema, supplierSchema, purchaseOrderSchema } from "@/lib/schemas";
+import { SIDEBAR_BLOCKS } from "@/lib/desk-nav-ui";
+import { deskNavForSession } from "@/lib/permissions";
 import {
   assertSameUom,
   assertWithinOutstanding,
@@ -241,4 +246,100 @@ test("deleted category is also treated as inactive for new assignments", () => {
   const deletedCategory = { id: "cat-3", name: "Old Category", status: "deleted" };
   const isInactive = deletedCategory.status !== "active";
   assert.equal(isInactive, true);
+});
+
+
+test("receipt weights reconcile in kilograms", () => {
+  assert.deepEqual(weighReceipt({ grossWeight: "1.201", tareWeight: "0.101", weightUnit: "MT" }),
+    { grossKg: "1201.000", tareKg: "101.000", actualWeight: "1100.000" });
+  assert.throws(() => weighReceipt({ grossWeight: "1", tareWeight: "2" }));
+  assert.throws(() => weighReceipt({ grossWeight: "1", actualWeight: "0.999" }));
+});
+
+test("split requires reconciled outputs, scrap and processing loss", () => {
+  const data = {
+    batchId: "12345678-1111-4222-8333-123456789012", locationId: "12345678-1111-4222-8333-123456789013",
+    input: "500", scrap: "5", loss: "0.001", reason: "Cut order",
+    outputs: ["300","194.999"].map(kg => ({kg, width: "", length: ""})),
+  };
+  assert.ok(splitSchema.safeParse(data).success);
+  for (const input of ["501","499.999","-1","abc"]) assert.equal(splitSchema.safeParse({...data,input}).success, false);
+});
+
+test("inventory precedes the catalog and receipt access follows purchasing permission", () => {
+  const index = SIDEBAR_BLOCKS.findIndex(row => row.type === "group" && row.id === "inventory");
+  assert.ok(index >= 0);
+  assert.deepEqual(SIDEBAR_BLOCKS[index + 1], { type: "link", href: "/products" });
+  const canReceive = (permission: string) => deskNavForSession(new Set([permission]), new Set(["manager"]))
+    .some(row => row.href === "/inventory/inward");
+  assert.equal(canReceive("inventory.view"), false);
+  assert.equal(canReceive("purchase.manage"), true);
+});
+
+test("GRN validation preserves separate batches on one order line", () => {
+  const id = "12345678-1111-4222-8333-123456789012";
+  const body = { orderId: id, locationId: id, invoiceNo: "INV1", freight: "10.02",
+    lines: ["A","B"].map(internalBatchNo => ({ orderItemId: id, internalBatchNo, grossWeight: "2", tareWeight: "1", weightUnit: "MT" })) };
+  assert.deepEqual(receiptSchema.parse(body), body);
+  assert.equal(receiptSchema.safeParse({...body, freight: "-2"}).success, false);
+});
+
+test("supplier suggestion matches name, code, contact, phone and email", async () => {
+  const { matchesContactQuery } = await import("@/components/leads/contact-person-search-select");
+  const supplier = {
+    id: "sup", code: "SUP-0042", name: "Demo Metals", contactPerson: "Demo Metals",
+    companyName: "Pooja", phone: "9876500001", email: "orders@example.test",
+  };
+  for (const query of [" DEMO   met ", "0042", "poOj", "98765", "@example"]) {
+    assert.ok(matchesContactQuery(supplier, query));
+  }
+  assert.equal(matchesContactQuery(supplier, "Different supplier"), false);
+});
+
+test("inline supplier save returns a reusable purchase order selection and retries only once", async t => {
+  const { randomUUID } = await import("node:crypto");
+  const { createSupplier } = await import("@/lib/commands");
+  const { prisma, normalizeDatabaseUrl } = await import("@/db");
+  const plantId = randomUUID();
+  const session = {
+    userId: randomUUID(), employeeId: null, email: "", name: "Test",
+    permissions: new Set(["purchase.manage"]), roles: new Set<string>(), plantIds: [plantId],
+  };
+  const input = supplierSchema.parse({
+    name: " Demo Metals ", contact: " Pooja ", phone: "9876500001", email: "orders@example.test",
+  });
+  assert.equal(supplierSchema.safeParse({name: "  "}).success, false);
+  assert.equal(supplierSchema.safeParse({...input, phone: "1234"}).success, false);
+  assert.equal(supplierSchema.safeParse({...input, email: "bad"}).success, false);
+  let writes = 0;
+  let cached: { response: unknown } | null = null;
+  const tx = {
+    supplier: { create: async ({data}: {data: Record<string,unknown>}) => { writes++; return data; } },
+    numberSequence: { upsert: async () => ({value: 42}) },
+    auditEvent: { create: async () => ({}) },
+    idempotencyKey: {
+      findUnique: async () => cached,
+      create: async ({data}: {data: {response: unknown}}) => { cached = data; },
+    },
+  };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  t.after(() => Object.assign(cache, previous));
+  cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+  cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+  assert.equal(prisma.supplier, tx.supplier);
+  const key = randomUUID();
+  await assert.rejects(createSupplier({...session, permissions: new Set()}, input, key), /access/);
+  const saved = await createSupplier(session, input, key);
+  assert.equal(saved.name, "Demo Metals");
+  assert.equal(saved.contact, "Pooja");
+  assert.equal(saved.plantId, plantId);
+  assert.match(saved.code, /^SUP-.*-00042$/);
+  assert.deepEqual(await createSupplier(session, input, key), saved);
+  assert.equal(writes, 1);
+  const order = purchaseOrderSchema.parse({
+    plantId, supplierId: saved.id, lines: [{materialId: randomUUID(), qty: "20", rate: "150", uom: "KG"}],
+  });
+  assert.equal(order.supplierId, saved.id);
+  assert.equal(purchaseOrderSchema.safeParse({...order, supplierId: ""}).success, false);
 });

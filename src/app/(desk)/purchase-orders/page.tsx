@@ -1,3 +1,4 @@
+import { materialOptions } from "@/modules/masters/material-options";
 import { PurchaseForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
 import { PageHeader, SimpleTable } from "@/components/ui";
@@ -26,7 +27,8 @@ export default async function OrdersPage({
   const plantIds = await plantIdsForSession(session);
   await ensurePortalSupplierRecords(session.plantIds, session.userId);
   const filters = await searchParams;
-  const [orders, suppliers, materials, plants, units, categories] = await Promise.all([
+  const [options, orders, suppliers, materials, plants, units, categories] = await Promise.all([
+    materialOptions(plantIds),
     listOrders(plantIds, {
       supplierId: filters.supplier,
       plantId: filters.plant,
@@ -52,6 +54,7 @@ export default async function OrdersPage({
         action={
           <CreateDialog label="Create purchase order" title="Create purchase order">
             <PurchaseForm
+              options={options}
               plants={plants.map((row) => ({ id: row.id, name: row.name }))}
               suppliers={suppliers.map((row) => ({
                 id: row.id,
@@ -60,6 +63,8 @@ export default async function OrdersPage({
                 plantId: row.plantId,
                 plantName: row.plant.name ?? plantNameById.get(row.plantId),
                 contact: row.contact ?? undefined,
+                phone: row.phone ?? undefined,
+                email: row.email ?? undefined,
               }))}
               materials={materials.map((row) => ({
                 id: row.id,

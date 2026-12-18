@@ -119,24 +119,6 @@ export async function leadProductCatalog(plantIds: string[]) {
     return null;
   }
 
-  // Canonical product key for distinct grouping
-  function canonicalProductKey(name: string, sku: string): string {
-    const n = name.trim().toLowerCase();
-    const s = sku.trim().toUpperCase();
-    if (/laser cut farma/i.test(n) || s === "SSM-MFG-LASER-FARMA") return "laser_cut_farma";
-    if (/laser[\s_-]*cut[\s_-]*circle/i.test(n) || s === "SSM-MFG-LASER-CIRCLE" || s === "LASER-CIRCLE") {
-      return "laser_cut_circle";
-    }
-    if (/semi[\s_-]*finish/i.test(n) || s.startsWith("SSM-MFG-SEMI-FINISH")) return "semi_finish_utensils";
-    if (n === "farma" || s === "SSM-MFG-FARMA" || s === "FARMA" || s === "FARMA-1") return "farma";
-    if (n === "circle" || s === "SSM-MFG-CIRCLE" || s === "CIRCLE") return "circle";
-    if (n === "wire" || s === "SSM-TRD-WIRE" || s === "WIRE") return "wire";
-    if (n === "sheet" || s === "SSM-TRD-SHEET" || s === "SHEET") return "sheet";
-    if (n === "rod" || s === "SSM-TRD-ROD" || s === "ROD") return "rod";
-    if (n === "coil" || s === "SSM-TRD-COIL" || s === "COIL") return "coil";
-    return `${s}:${n}`;
-  }
-
   const retiredSkus = new Set(Object.keys(MERGED_PRODUCT_SKUS));
 
   // Map and deduplicate products
@@ -153,7 +135,8 @@ export async function leadProductCatalog(plantIds: string[]) {
 
     if (!businessCode) continue;
 
-    const key = `${businessCode}:${canonicalProductKey(prod.name, prod.sku)}`;
+    // Keep distinct catalog codes, including new products with the same name as a legacy item.
+    const key = prod.sku.trim().toUpperCase();
     const existing = productMap.get(key);
 
     if (!existing) {
@@ -162,8 +145,6 @@ export async function leadProductCatalog(plantIds: string[]) {
       const existingIsPrimary = existing.plantId === primaryPlantId;
       const currentIsPrimary = prod.plantId === primaryPlantId;
       if (!existingIsPrimary && currentIsPrimary) {
-        productMap.set(key, prod);
-      } else if (existingIsPrimary === currentIsPrimary && prod.variants.length > existing.variants.length) {
         productMap.set(key, prod);
       }
     }
@@ -191,7 +172,7 @@ export async function leadProductCatalog(plantIds: string[]) {
         categoryId: uiCat ? uiCat.id : (product.categoryId ?? ""),
         categoryName: uiCat ? uiCat.name : "",
         gstPercent: normalizeProductGst(product.gstPercent?.toString()),
-        variants: product.variants.map((variant) => {
+        variants: product.variants.filter(row => row.materialMaster).map((variant) => {
           const materialMaster = variant.materialMaster;
           const attributes =
             variant.attributes && typeof variant.attributes === "object" && !Array.isArray(variant.attributes)
@@ -216,7 +197,7 @@ export async function leadProductCatalog(plantIds: string[]) {
           }
           return {
             id: variant.id,
-            materialMasterId: materialMaster?.id ?? variant.id,
+            materialMasterId: materialMaster!.id,
             sku: variant.sku,
             displayName:
               variant.displayName ??

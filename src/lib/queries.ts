@@ -144,6 +144,7 @@ export async function batchDetail(id: string, plantIds: string[]) {
     receivedUom: batch.receivedUom,
     actualWeightKg: batch.actualWeightKg?.toString() ?? null,
     sources: batch.receiptItems.map((item) => ({
+      invoiceNo: item.receipt.invoiceNo,
       receiptNo: item.receipt.number,
       purchaseOrderNo: item.receipt.order.number,
       supplier: item.receipt.order.supplier.name,
@@ -172,8 +173,9 @@ export async function batchDetail(id: string, plantIds: string[]) {
     quality: batch.qualityStatus,
     locationId: batch.locationId,
     parents,
-    children: children.map((link) => ({ batchNo: link.child.batchNo, qty: qtyText(link.qty), type: link.linkType })),
+    children: children.map((link) => ({ id: link.childBatchId, batchNo: link.child.batchNo, qty: qtyText(link.qty), type: link.linkType })),
     balances: batch.balances.map((row) => ({
+      locationId: row.locationId,
       location: `${row.location.warehouse.code} / ${row.location.code}`,
       uom: row.uom,
       available: qtyText(row.availableQty), reserved: qtyText(row.reservedQty), hold: qtyText(row.qcHoldQty), wip: qtyText(row.wipQty), finished: qtyText(row.finishedQty), scrap: qtyText(row.scrapQty), rejected: qtyText(row.rejectedQty),
@@ -312,7 +314,7 @@ export async function receiptDetail(id: string, plantIds: string[]) {
       plant: true,
       intendedPlant: true,
       order: { include: { supplier: true, plant: true } },
-      items: { include: { orderItem: true } },
+      items: { include: { orderItem: true, batch: true } },
     },
   });
 }
@@ -884,13 +886,15 @@ export async function plantSetup(plantIds: string[]) {
   return { plants, departments, warehouses, shifts };
 }
 
-export async function availableBatches(plantIds: string[]) {
+export async function availableBatches(plantIds: string[], inspectedOnly = false) {
   const rows = await prisma.stockBalance.findMany({
-    where: { plantId: { in: plantIds }, availableQty: { gt: 0 } },
-    include: { batch: { include: { material: true } } },
+    where: { plantId: { in: plantIds }, availableQty: { gt: 0 },
+      ...(inspectedOnly ? { batch: { qualityStatus: "pass" } } : {}) },
+    include: { batch: { include: { material: true } }, location: { include: { warehouse: true } } },
+    orderBy: { batch: { createdAt: "asc" } },
     take: 50,
   });
-  return rows.map((row) => ({ id: row.batchId, label: `${row.batch.batchNo} · ${row.batch.material.name} · ${qtyText(row.availableQty)}`, locationId: row.locationId }));
+  return rows.map((row) => ({ id: row.batchId, label: `${row.batch.batchNo} · ${row.batch.material.name} · ${qtyText(row.availableQty)} ${row.uom} / ${row.location.warehouse.code} / ${row.location.code}`, locationId: row.locationId }));
 }
 
 export async function finishedBatches(plantIds: string[]) {

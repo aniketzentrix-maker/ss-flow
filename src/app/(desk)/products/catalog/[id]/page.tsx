@@ -5,31 +5,11 @@ import { DeskPageLabel } from "@/components/desk-page-label";
 import { BusinessKindBadge } from "@/components/masters/business-kind-badge";
 import { requirePage, plantIdsForSession } from "@/lib/access";
 import { inferBusinessKindForProduct } from "@/lib/domain/business-categories";
-import { getCatalogProduct, listDistinctUnits } from "@/modules/masters/product-catalog";
+import { getCatalogProduct } from "@/modules/masters/product-catalog";
 import { listCompatibleGradesForProduct, listCompatibleFinishesForProduct } from "@/modules/masters/grades-finishes";
-import { ProductVariantManager } from "@/components/masters/product-variant-manager";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-function catalogRateFromVariant(variant: {
-  materialMaster?: { sellingPrice?: { toString(): string } | string | null } | null;
-  attributes?: unknown;
-}) {
-  const materialRate =
-    variant.materialMaster?.sellingPrice != null &&
-    String(variant.materialMaster.sellingPrice).trim() !== ""
-      ? String(variant.materialMaster.sellingPrice)
-      : null;
-  if (materialRate) return materialRate;
-  const attrs =
-    variant.attributes && typeof variant.attributes === "object" && !Array.isArray(variant.attributes)
-      ? (variant.attributes as Record<string, unknown>)
-      : null;
-  const attrRate = attrs?.catalogSellingPrice;
-  if (attrRate != null && String(attrRate).trim() !== "") return String(attrRate);
-  return null;
-}
 
 function MetaLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -51,9 +31,8 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
   const session = await requirePage("plant.manage");
   const { id } = await params;
   const plantIds = await plantIdsForSession(session);
-  const [product, units, compatibleGrades, compatibleFinishes] = await Promise.all([
+  const [product, compatibleGrades, compatibleFinishes] = await Promise.all([
     getCatalogProduct(id, plantIds),
-    listDistinctUnits(),
     listCompatibleGradesForProduct(id, plantIds),
     listCompatibleFinishesForProduct(id, plantIds),
   ]);
@@ -90,7 +69,7 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              {product.sku} · {product.supplyMode} · {product.productType.replaceAll("_", " ")}
+              {product.sku}
             </p>
           </div>
           <Link
@@ -110,7 +89,7 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
             </dd>
           </div>
           <div>
-            <MetaLabel>SKU / Product code</MetaLabel>
+            <MetaLabel>Product code</MetaLabel>
             <dd className="mt-1.5 font-mono text-sm font-medium text-[var(--ink)]">{product.sku}</dd>
           </div>
           <div>
@@ -159,7 +138,7 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
               {compatibleGrades.length ? (
                 compatibleGrades.map((grade) => <Chip key={grade.id}>{grade.name}</Chip>)
               ) : (
-                <span className="text-sm text-muted">No compatible grades configured</span>
+                <span className="text-sm text-muted">All active grades available</span>
               )}
             </div>
           </div>
@@ -169,7 +148,7 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
               {compatibleFinishes.length ? (
                 compatibleFinishes.map((finish) => <Chip key={finish.id}>{finish.name}</Chip>)
               ) : (
-                <span className="text-sm text-muted">No compatible finishes configured</span>
+                <span className="text-sm text-muted">All active finishes available</span>
               )}
             </div>
           </div>
@@ -177,33 +156,11 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
 
       </section>
 
-      <ProductVariantManager
-        productId={product.id}
-        productName={product.name}
-        productSku={product.sku}
-        units={units.map((unit) => unit.symbol)}
-        compatibleGrades={compatibleGrades.map((g) => ({ id: g.id, name: g.name }))}
-        compatibleFinishes={compatibleFinishes.map((f) => ({ id: f.id, name: f.name }))}
-        variants={product.variants.map((variant) => ({
-          id: variant.id,
-          sku: variant.sku,
-          displayName: variant.displayName,
-          grade: variant.grade,
-          finish: variant.finish,
-          thicknessMm: variant.thicknessMm?.toString() ?? null,
-          widthMm: variant.widthMm?.toString() ?? null,
-          lengthMm: variant.lengthMm?.toString() ?? null,
-          diameterMm: variant.diameterMm?.toString() ?? null,
-          isActive: variant.isActive,
-          unit: variant.unit ? { symbol: variant.unit.symbol } : null,
-          sellingPrice: catalogRateFromVariant(variant),
-          attributes: (variant.attributes &&
-          typeof variant.attributes === "object" &&
-          !Array.isArray(variant.attributes)
-            ? variant.attributes
-            : {}) as Record<string, unknown>,
-        }))}
-      />
+      <nav className="flex flex-wrap gap-5 text-sm font-medium text-accent">
+        <Link href="/products?tab=grades">Grade Master</Link>
+        <Link href="/products?tab=finishes">Finish Master</Link>
+        <Link href="/products?tab=specs">Specifications Master</Link>
+      </nav>
     </div>
   );
 }

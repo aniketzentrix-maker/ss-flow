@@ -17,6 +17,8 @@ export async function GET() {
         plantId: row.plantId,
         plantName: row.plant.name,
         contact: row.contact ?? undefined,
+        phone: row.phone ?? undefined,
+        email: row.email ?? undefined,
       })),
     );
   } catch (error) {

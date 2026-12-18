@@ -22,7 +22,7 @@ import {
   useLeadDraftAutosave,
 } from "@/components/leads/use-lead-draft-autosave";
 import { RequiredAsterisk } from "@/components/required-asterisk";
-import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
+import { formatUomLabel } from "@/lib/domain/uom";
 import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
 import {
@@ -32,7 +32,6 @@ import {
 } from "@/components/leads/lead-dimension-mm-field";
 import { LeadDimensionsUnitField } from "@/components/leads/lead-dimensions-unit-field";
 import { isInchConvertibleSpecKey } from "@/lib/domain/dimension-units";
-import { AlertCallout } from "@/components/alert-callout";
 import { toast } from "@/components/toast";
 import {
   resolveProductFieldConfig,
@@ -41,12 +40,6 @@ import {
   invalidNumericSpecFields,
   resolveExactPricedVariant,
   isProductComingSoon,
-  RATE_AMBIGUOUS_MESSAGE,
-  RATE_CONFLICT_CODE,
-  STALE_SPECIFICATION_CODE,
-  activePricingMatchKeys,
-  buildNormalizedPricingFingerprint,
-  specFieldLabel,
 } from "@/lib/domain/product-spec-fields";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { normalizeUom, quantityInRateUom } from "@/lib/domain/uom";
@@ -440,8 +433,6 @@ function isLeadItemLineReady(
   if (config) {
     if (missingRequiredSpecFields(config, specs).length > 0) return false;
     if (invalidNumericSpecFields(config, specs).length > 0) return false;
-  } else if (product.variants.length > 0 && !line.productVariantId?.trim()) {
-    return false;
   }
 
   if (
@@ -490,16 +481,6 @@ function isLeadCreateFormReady(
   );
 }
 
-type RateEditorState = {
-  mode: "create" | "set_price";
-  fingerprint: string;
-  specs: Record<string, string>;
-  unitRate: string;
-  conflictExistingRate?: string;
-  saving: boolean;
-  error?: string;
-};
-
 function LeadItemFields({
   index,
   register,
@@ -509,7 +490,6 @@ function LeadItemFields({
   onRemove,
   products,
   canManageProducts,
-  onCatalogVariantApplied,
   unitPriceRequired = false,
 }: {
   index: number;
@@ -520,11 +500,6 @@ function LeadItemFields({
   onRemove: () => void;
   products: LeadCatalogProduct[];
   canManageProducts: boolean;
-  onCatalogVariantApplied: (
-    productId: string,
-    variant: LeadCatalogProduct["variants"][number],
-    masters?: { grade?: { id: string; name: string }; finish?: { id: string; name: string } },
-  ) => void;
   /** When Result = Success, unit price is mandatory for quotation / sales order. */
   unitPriceRequired?: boolean;
 }) {
@@ -567,7 +542,6 @@ function LeadItemFields({
     { id: string; symbol: string; name: string; isDefault: boolean }[]
   >([]);
   const [uomsLoading, setUomsLoading] = useState(false);
-  const [rateEditor, setRateEditor] = useState<RateEditorState | null>(null);
 
   const selectedParent = products.find(
     (product) => product.id === parentProductId,
@@ -595,17 +569,15 @@ function LeadItemFields({
     selectedParent &&
       (config
         ? missingRequired.length === 0 && invalidNumeric.length === 0
-        : selectedVariantId),
+        : true),
   );
 
-  const weightCalculation = useMemo(() => {
-    return calculateLeadItemWeightKg({
+  const weightCalculation = calculateLeadItemWeightKg({
         configId: config?.id ?? null,
         uom: uom || "",
         quantity: quantity || "1",
         specs: selectedSpecs,
       });
-  }, [config?.id, uom, quantity, selectedSpecs]);
   const autoEstimatedWeight =
     weightCalculation.status === "calculated" ? weightCalculation.totalWeightKg : "";
   const perPieceWeightLabel =
@@ -726,21 +698,18 @@ function LeadItemFields({
   };
 
   useEffect(() => {
-    if (!parentProductId) {
-      setAllowedUoms([]);
-      return;
-    }
     let cancelled = false;
-    setUomsLoading(true);
     void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setAllowedUoms([]);
+      setUomsLoading(Boolean(parentProductId));
+      if (!parentProductId) return;
       try {
         const res = await fetch(`/api/v1/products/${parentProductId}/uoms`);
         const json = await res.json().catch(() => null);
         if (cancelled) return;
-        if (!res.ok) {
-          setAllowedUoms([]);
-          return;
-        }
+        if (!res.ok) throw new Error("Unit lookup failed");
         const allowed = (json?.data?.allowed ?? []) as {
           id: string;
           symbol: string;
@@ -758,6 +727,8 @@ function LeadItemFields({
             "";
           setValue(`items.${index}.uom`, defaultUom);
         }
+      } catch {
+        if (!cancelled) toast.error("Could not load units. Please select the product again.");
       } finally {
         if (!cancelled) setUomsLoading(false);
       }
@@ -892,18 +863,6 @@ function LeadItemFields({
     }
   }
 
-  const pricedResolution = config
-    ? resolveExactPricedVariant(variants, selectedSpecs, config)
-    : selectedVariantId
-      ? ({ status: "exact" as const, matches: [], variant: variants.find((v) => v.id === selectedVariantId) })
-      : ({ status: "incomplete" as const, matches: [] as typeof variants });
-  const ratePending =
-    isSpecComplete &&
-    (pricedResolution.status === "none" ||
-      pricedResolution.status === "ambiguous" ||
-      (pricedResolution.status === "exact" &&
-        !(pricedResolution.variant?.sellingPrice ?? unitPrice)?.toString().trim()));
-
   return (
     <div className="rounded-xl border border-border p-4">
       <div className="mb-3 flex items-center justify-between">
@@ -934,7 +893,7 @@ function LeadItemFields({
                   (product) => product.id === event.target.value,
                 );
                 setValue(`items.${index}.categoryId`, parent?.categoryId ?? "");
-                if (parent?.variants.length === 1 && !config) {
+                if (parent?.variants.length === 1 && !resolveProductFieldConfig(parent)) {
                   const variant = parent.variants[0];
                   setValue(`items.${index}.productVariantId`, variant.id);
                   setValue(
@@ -962,13 +921,14 @@ function LeadItemFields({
             <option value="">Select</option>
             {products.map((product) => {
               const comingSoon = isProductComingSoon(product);
+              const duplicateName = products.some(other => other.id !== product.id && other.name.trim().toLowerCase() === product.name.trim().toLowerCase());
               return (
                 <option
                   key={product.id}
                   value={product.id}
                   disabled={comingSoon}
                 >
-                  {product.name}
+                  {product.name}{duplicateName ? " (" + product.sku + ")" : ""}
                   {comingSoon ? " (Coming soon)" : ""}
                 </option>
               );
@@ -979,12 +939,6 @@ function LeadItemFields({
               </option>
             ) : null}
           </select>
-          {selectedParent && !variants.length ? (
-            <p className="mt-1 text-xs text-muted">
-              No catalog variants yet for this product. Enter the full specification and unit price
-              below — needed if you later send quotation or create a sales order.
-            </p>
-          ) : null}
         </LeadField>
 
         {config ? (
@@ -1036,19 +990,11 @@ function LeadItemFields({
             }
 
             if (field.type === "select") {
-              const fixedOptions = field.options ? [...field.options] : null;
-              const draftMaster =
-                !fixedOptions &&
-                (field.key === "grade" ||
-                  field.key === "finish" ||
-                  field.key === "finishOrCondition") &&
-                canManageProducts;
-              // Explicit allowCreate (e.g. Cut Profile) works even with a fixed option list —
-              // custom values stay on the lead (draftOnly), not product masters.
-              const allowCreate =
-                field.allowCreate === true ||
-                (field.allowCreate !== false && !fixedOptions && canManageProducts);
-              const draftOnly = draftMaster || (Boolean(fixedOptions) && field.allowCreate === true);
+              const fromMaster = ["grade", "finish", "finishOrCondition"].includes(field.key);
+              const fixedOptions = !fromMaster && field.options ? [...field.options] : null;
+              const allowCreate = !fromMaster && (field.allowCreate === true ||
+                (field.allowCreate !== false && !fixedOptions && canManageProducts));
+              const draftOnly = Boolean(fixedOptions) && field.allowCreate === true;
               return (
                 <LeadField key={field.key} label={field.label} required={field.required}>
                   <CreatableSpecSelect
@@ -1057,7 +1003,7 @@ function LeadItemFields({
                     unit={unit}
                     value={selectedSpecs[field.key] ?? ""}
                     onChange={(val) => handleSpecChange(field.key, val)}
-                    options={fixedOptions ?? optionsFor(field.key)}
+                    options={fromMaster ? [] : fixedOptions ?? optionsFor(field.key)}
                     canCreate={allowCreate}
                     draftOnly={draftOnly}
                     categoryId={fixedOptions && field.allowCreate !== true ? undefined : categoryId}
@@ -1270,11 +1216,8 @@ function LeadItemFields({
                     unit={specUnit(key)}
                     value={selectedSpecs[key] ?? ""}
                     onChange={(val) => setFallbackSpec(key, val)}
-                    options={optionsFor(key)}
-                    canCreate={canManageProducts}
-                    draftOnly={
-                      key === "grade" || key === "finish" || key === "finishOrCondition"
-                    }
+                    options={["grade", "finish", "finishOrCondition"].includes(key) ? [] : optionsFor(key)}
+                    canCreate={canManageProducts && !["grade", "finish", "finishOrCondition"].includes(key)}
                     categoryId={categoryId}
                     productId={parentProductId}
                     ariaLabel={`Select or add ${specLabel(key)}`}
@@ -1477,163 +1420,13 @@ function LeadItemFields({
             taxableAmount != null && gstAmount != null
               ? Math.round((taxableAmount + gstAmount) * 100) / 100
               : null;
-          async function submitApplyRate(options?: { applyExistingRate?: boolean }) {
-            if (!selectedParent || !rateEditor || !config) return;
-            setRateEditor((prev) =>
-              prev ? { ...prev, saving: true, error: undefined } : prev,
-            );
-            try {
-              const liveKeys = activePricingMatchKeys(config, selectedSpecs);
-              const liveFingerprint = buildNormalizedPricingFingerprint(
-                selectedSpecs,
-                liveKeys,
-                config,
-              );
-              if (liveFingerprint !== rateEditor.fingerprint) {
-                setRateEditor((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        saving: false,
-                        error:
-                          "Specification changed while the rate editor was open. Close and review the updated specification.",
-                      }
-                    : prev,
-                );
-                return;
-              }
-              const response = await fetch("/api/v1/leads/apply-catalog-rate", {
-                method: "POST",
-                headers: {
-                  "content-type": "application/json",
-                  "idempotency-key": crypto.randomUUID(),
-                },
-                body: JSON.stringify({
-                  productId: selectedParent.id,
-                  specifications: rateEditor.specs,
-                  unitRate: rateEditor.unitRate.trim(),
-                  uom: uom || priceUom || undefined,
-                  expectedPricingFingerprint: rateEditor.fingerprint,
-                  applyExistingRate: options?.applyExistingRate || undefined,
-                }),
-              });
-              const json = await response.json().catch(() => null);
-              if (!response.ok) {
-                const err = json?.error;
-                if (err?.code === RATE_CONFLICT_CODE) {
-                  setRateEditor((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          saving: false,
-                          conflictExistingRate: String(err.details?.existingRate ?? ""),
-                          error: err.message || "Rate conflict with Product Master.",
-                        }
-                      : prev,
-                  );
-                  return;
-                }
-                if (err?.code === STALE_SPECIFICATION_CODE) {
-                  setRateEditor((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          saving: false,
-                          error: err.message || "Specification changed. Review and try again.",
-                        }
-                      : prev,
-                  );
-                  return;
-                }
-                throw new Error(err?.message || "Failed to save & apply rate.");
-              }
-              const data = json?.data ?? json;
-              const nextSpecs = {
-                ...rateEditor.specs,
-                ...(data.specs && typeof data.specs === "object" ? data.specs : {}),
-              } as Record<string, string>;
-              const resolvedSpecs = Object.fromEntries(
-                Object.entries(nextSpecs)
-                  .filter(([, value]) => value != null && typeof value !== "object")
-                  .map(([key, value]) => [key, String(value)]),
-              );
-              setValue(`items.${index}.specifications`, resolvedSpecs);
-              setValue(`items.${index}.productVariantId`, data.productVariantId);
-              setValue(`items.${index}.productId`, data.materialMasterId);
-              setValue(`items.${index}.unitPrice`, data.sellingPrice ?? "");
-              if (data.uom) setValue(`items.${index}.uom`, data.uom);
-              onCatalogVariantApplied(
-                selectedParent.id,
-                {
-                  id: data.productVariantId,
-                  materialMasterId: data.materialMasterId,
-                  sku: data.sku || data.productVariantId,
-                  displayName: data.displayName || selectedParent.name,
-                  uom: data.uom || priceUom,
-                  sellingPrice: data.sellingPrice,
-                  specs: resolvedSpecs,
-                },
-                {
-                  grade: data.grade
-                    ? { id: data.grade.id, name: data.grade.name }
-                    : undefined,
-                  finish: data.finish
-                    ? { id: data.finish.id, name: data.finish.name }
-                    : undefined,
-                },
-              );
-              if (data.grade?.name) {
-                window.dispatchEvent(
-                  new CustomEvent("spec-options-updated", {
-                    detail: {
-                      fieldName: "grade",
-                      option: { id: data.grade.id, value: data.grade.name, label: data.grade.name },
-                    },
-                  }),
-                );
-              }
-              if (data.finish?.name) {
-                window.dispatchEvent(
-                  new CustomEvent("spec-options-updated", {
-                    detail: {
-                      fieldName: "finish",
-                      option: {
-                        id: data.finish.id,
-                        value: data.finish.name,
-                        label: data.finish.name,
-                      },
-                    },
-                  }),
-                );
-              }
-              toast.success(
-                data.appliedExistingRate
-                  ? "Existing Product Master rate applied."
-                  : rateEditor.mode === "create"
-                    ? "Specification created and selected on this lead line."
-                    : "Rate saved to Product Master and applied.",
-              );
-              setRateEditor(null);
-            } catch (error) {
-              setRateEditor((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      saving: false,
-                      error: error instanceof Error ? error.message : "Failed to save rate.",
-                    }
-                  : prev,
-              );
-            }
-          }
-
           return (
             <>
               <LeadField
                 label="Unit price"
                 required={unitPriceRequired}
                 detail="excl. GST"
-                className={rateEditor ? "md:col-span-4" : "md:col-span-2"}
+                className="md:col-span-2"
               >
                 <div className="space-y-2">
                   <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
@@ -1682,105 +1475,6 @@ function LeadItemFields({
                       ? "Price in pcs."
                       : "Price in kg."}
                   </p>
-                  {ratePending && pricedResolution.status === "ambiguous" ? (
-                    <AlertCallout size="sm">
-                      <p>{RATE_AMBIGUOUS_MESSAGE}</p>
-                    </AlertCallout>
-                  ) : null}
-                  {rateEditor ? (
-                    <AlertCallout>
-                      <p className="text-sm font-semibold">
-                        {rateEditor.mode === "create"
-                          ? "Create specification as product variant"
-                          : "Save & apply catalog rate"}
-                      </p>
-                      <p className="mt-1 text-[11px] font-normal opacity-90">
-                        Product: <span className="font-medium">{selectedParent?.name}</span>
-                        {rateEditor.mode === "create"
-                          ? " · Review the prefilled details, set the unit rate, then save."
-                          : " · Enter the unit rate to save on Product Master."}
-                      </p>
-                      <dl className="mt-2 grid gap-1 rounded-lg border border-border/60 bg-card/60 p-2 text-xs font-normal sm:grid-cols-2">
-                        {Object.entries(rateEditor.specs)
-                          .filter(([, value]) => String(value ?? "").trim())
-                          .map(([key, value]) => (
-                            <div key={key} className="flex gap-1">
-                              <dt className="text-muted">{specFieldLabel(key)}:</dt>
-                              <dd className="font-medium">{String(value)}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                      <div className="mt-2 relative">
-                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
-                          ₹
-                        </span>
-                        <input
-                          className={`${fieldClass} pl-7`}
-                          inputMode="decimal"
-                          placeholder={`Catalog rate (${formatRatePerUom(priceUom)})`}
-                          value={rateEditor.unitRate}
-                          disabled={rateEditor.saving || Boolean(rateEditor.conflictExistingRate)}
-                          onChange={(event) =>
-                            setRateEditor((prev) =>
-                              prev ? { ...prev, unitRate: event.target.value } : prev,
-                            )
-                          }
-                        />
-                      </div>
-                      {rateEditor.conflictExistingRate ? (
-                        <p className="mt-2 text-xs">
-                          Master rate is{" "}
-                          <span className="font-semibold">
-                            {formatInr(Number(rateEditor.conflictExistingRate))}/
-                            {formatUomLabel(priceUom)}
-                          </span>
-                          . Submitted rate was not saved.
-                        </p>
-                      ) : null}
-                      {rateEditor.error ? (
-                        <p className="mt-2 text-xs text-danger">{rateEditor.error}</p>
-                      ) : null}
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {rateEditor.conflictExistingRate ? (
-                          <button
-                            type="button"
-                            className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
-                            disabled={rateEditor.saving}
-                            onClick={() =>
-                              void submitApplyRate({ applyExistingRate: true })
-                            }
-                          >
-                            {rateEditor.saving ? "Applying…" : "Apply Existing Rate"}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
-                            disabled={
-                              rateEditor.saving ||
-                              !rateEditor.unitRate.trim() ||
-                              !(Number(rateEditor.unitRate) > 0)
-                            }
-                            onClick={() => void submitApplyRate()}
-                          >
-                            {rateEditor.saving
-                              ? "Saving…"
-                              : rateEditor.mode === "create"
-                                ? "Create & Select"
-                                : "Save & Apply Rate"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="h-9 rounded-lg border border-border px-3 text-sm font-medium"
-                          disabled={rateEditor.saving}
-                          onClick={() => setRateEditor(null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </AlertCallout>
-                  ) : null}
                 </div>
               </LeadField>
               <LeadField label="Line amount" detail="excl. GST">
@@ -1972,22 +1666,10 @@ export function LeadCreateForm({
   const [quoteValidityHours, setQuoteValidityHours] = useState(
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
   );
-  const [products, setProducts] = useState(initialProducts);
+  const products = initialProducts;
   const [draftList, setDraftList] = useState(myDrafts);
   const router = useRouter();
 
-  function handleCatalogVariantApplied(
-    productId: string,
-    variant: LeadCatalogProduct["variants"][number],
-  ) {
-    setProducts((prev) =>
-      prev.map((product) => {
-        if (product.id !== productId) return product;
-        const without = product.variants.filter((row) => row.id !== variant.id);
-        return { ...product, variants: [...without, variant] };
-      }),
-    );
-  }
   const defaultUom =
     uoms.find((uom) => uom.symbol === "PCS")?.symbol ??
     uoms[0]?.symbol ??
@@ -2300,11 +1982,11 @@ export function LeadCreateForm({
       return;
     }
     const pendingRateCount = filledItems.filter(
-      (line) => line.parentProductId && (!line.productVariantId || !line.productId),
+      (line) => line.parentProductId && !line.priceOffered,
     ).length;
     if (pendingRateCount > 0) {
       toast.info(
-        `${pendingRateCount} item(s) saved without a catalog variant — add a unit price before final quotation.`,
+        `${pendingRateCount} item(s) saved without a price — add a unit price before final quotation.`,
       );
     }
 
@@ -2349,11 +2031,11 @@ export function LeadCreateForm({
     }
         const pendingRateCount = values.items.filter(
           (line) =>
-            line.parentProductId && (!line.productVariantId || !line.productId),
+            line.parentProductId && !line.unitPrice,
         ).length;
         if (pendingRateCount > 0 && successMode === "none") {
           toast.info(
-            `${pendingRateCount} item(s) saved without a catalog variant — add a unit price before final quotation.`,
+            `${pendingRateCount} item(s) saved without a price — add a unit price before final quotation.`,
           );
         }
         // On Success: send quotation (optional) or create lead & sales order — validate prices then.
@@ -2525,7 +2207,7 @@ export function LeadCreateForm({
   return (
     <form
       className="space-y-5"
-      onSubmit={form.handleSubmit((values) =>
+      onSubmit={(event) => void form.handleSubmit((values) =>
         void submitLead(
           values,
           isAppendMode
@@ -2534,7 +2216,7 @@ export function LeadCreateForm({
               ? "sales_order"
               : "none",
         ),
-      )}
+      )(event)}
     >
       {isAppendMode ? (
         <div className="rounded-[14px] border border-border bg-card px-4 py-3 text-sm text-muted">
@@ -2598,7 +2280,7 @@ export function LeadCreateForm({
           <LeadField
             label="Contact person"
             required
-  
+
           >
             <ContactPersonSearchSelect
               value={contactPersonValue ?? ""}
@@ -2801,7 +2483,6 @@ export function LeadCreateForm({
               onRemove={() => remove(index)}
               products={products}
               canManageProducts={canManageProducts}
-              onCatalogVariantApplied={handleCatalogVariantApplied}
               unitPriceRequired={!isAppendMode && result === "SUCCESS"}
             />
           ))}

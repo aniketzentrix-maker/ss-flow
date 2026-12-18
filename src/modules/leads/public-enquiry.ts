@@ -362,13 +362,6 @@ export async function createWebsiteLead(input: {
           : legacyMaterial?.productVariant?.isActive
             ? legacyMaterial.productVariant
             : null;
-        if (catalogProduct && !line.productVariantId) {
-          throw new AppError(
-            400,
-            "VALIDATION",
-            "Choose a saved product specification before submitting the enquiry.",
-          );
-        }
         if (
           catalogProduct &&
           ((line.parentProductId &&
@@ -383,10 +376,11 @@ export async function createWebsiteLead(input: {
           );
         }
         const catalogMaterial =
-          catalogProduct && selectedVariant?.materialMasterId
+          catalogProduct && (!line.productVariantId || selectedVariant?.materialMasterId)
             ? await tx.materialMaster.findFirst({
                 where: {
-                  id: selectedVariant.materialMasterId,
+                  ...(selectedVariant?.materialMasterId ? { id: selectedVariant.materialMasterId } : { code: catalogProduct.sku }),
+                  isDemo: false,
                   plantId: plant.id,
                   active: true,
                   salesAllowed: true,
@@ -407,7 +401,7 @@ export async function createWebsiteLead(input: {
             : null;
         if (
           catalogProduct &&
-          selectedVariant?.materialMasterId &&
+          (!line.productVariantId || selectedVariant?.materialMasterId) &&
           !catalogMaterial
         ) {
           throw new AppError(

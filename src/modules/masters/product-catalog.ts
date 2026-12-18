@@ -5,28 +5,28 @@ import { plantIdsForSession, primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit, nextNumber, runCommand } from "@/lib/inventory/post";
-import { BUSINESS_ROOTS } from "@/lib/domain/business-categories";
+import { BUSINESS_ROOTS, inferBusinessKindForProduct } from "@/lib/domain/business-categories";
 import { legacyCategoryFromProductType } from "@/lib/domain/master-entities";
 import { allow } from "@/modules/shared/allow";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { syncAllowedUomsBySku } from "@/modules/uom/product-uoms";
-import { normalizeMasterName } from "./grades-finishes";
+import { resolveCatalogProductTypeValue } from "@/lib/domain/material-specifications";
 
 export type CreateDeskProductInput = {
   sku?: string;
   name: string;
   businessKind: "trading" | "manufactured";
-  baseUnitSymbol: string;
+  baseUnitSymbol?: string;
   /** Symbols shown in lead/order UOM dropdowns. Defaults to [baseUnitSymbol]. */
   allowedUomSymbols?: string[];
   /** GST slab: "5" or "18". */
   gstPercent?: string;
   description?: string;
-  specs?: Record<string, string>;
 };
 
-export type { ProductVariantInput } from "./product-variant-save";
-export { saveProductVariant } from "./product-variant-save";
+function productShape(kind: CreateDeskProductInput["businessKind"], name: string, sku: string) {
+  return resolveCatalogProductTypeValue(kind, name.replace(/^SS\s+/i, ""), sku) || "product";
+}
 
 export async function createDeskProduct(session: SessionUser, input: CreateDeskProductInput, key: string | null) {
   allow(session, "plant.manage");
@@ -60,10 +60,9 @@ export async function createDeskProduct(session: SessionUser, input: CreateDeskP
       });
       if (!root) throw new AppError(409, "CATEGORY_NOT_FOUND", "Business categories are not configured for this factory.");
       const categoryId = root.id;
-      const productShape = "product";
-      const specs = input.specs ?? {};
 
-      const symbol = input.baseUnitSymbol.trim().toUpperCase();
+
+      const symbol = input.baseUnitSymbol?.trim().toUpperCase() || "KG";
       const unitRow = await tx.unitOfMeasure.findFirst({
         where: { plantId, symbol, isActive: true },
       });
@@ -74,7 +73,6 @@ export async function createDeskProduct(session: SessionUser, input: CreateDeskP
       const legacyCategory = legacyCategoryFromProductType(productType);
       const productId = uuidv7();
       const materialId = uuidv7();
-      const variantId = uuidv7();
       const gstPercent = normalizeProductGst(input.gstPercent);
 
       await tx.product.create({
@@ -103,77 +101,16 @@ export async function createDeskProduct(session: SessionUser, input: CreateDeskP
           category: legacyCategory,
           categoryId,
           productType,
-          shape: productShape,
+          shape: productShape(input.businessKind, name, sku),
           description: input.description?.trim() || null,
           uom: unitRow.symbol,
           taxRate: new Prisma.Decimal(gstPercent),
-          grade: specs.grade?.trim() || null,
-          thickness: specs.thickness || null,
-          width: specs.width || null,
-          length: specs.length || null,
-          diameter: specs.diameter || null,
-          weightPerPiece: specs.netWeightKg || null,
           batchTracking: true,
           purchaseAllowed: supplyMode !== "manufactured",
           salesAllowed: true,
           manufacturingAllowed: supplyMode !== "purchased",
           active: true,
-          specs,
-        },
-      });
-
-      let initialGradeId: string | null = null;
-      let initialFinishId: string | null = null;
-
-      if (specs.grade?.trim()) {
-        const norm = normalizeMasterName(specs.grade);
-        let g = await tx.gradeMaster.findUnique({
-          where: { plantId_normalizedName: { plantId, normalizedName: norm } },
-        });
-        if (!g) {
-          g = await tx.gradeMaster.create({
-            data: { id: uuidv7(), plantId, name: specs.grade.trim(), normalizedName: norm, isActive: true, createdById: session.userId },
-          });
-        }
-        initialGradeId = g.id;
-        await tx.productGradeCompatibility.create({
-          data: { id: uuidv7(), plantId, productId, gradeId: g.id, isActive: true },
-        });
-      }
-
-      if (specs.finish?.trim()) {
-        const norm = normalizeMasterName(specs.finish);
-        let f = await tx.finishMaster.findUnique({
-          where: { plantId_normalizedName: { plantId, normalizedName: norm } },
-        });
-        if (!f) {
-          f = await tx.finishMaster.create({
-            data: { id: uuidv7(), plantId, name: specs.finish.trim(), normalizedName: norm, isActive: true, createdById: session.userId },
-          });
-        }
-        initialFinishId = f.id;
-        await tx.productFinishCompatibility.create({
-          data: { id: uuidv7(), plantId, productId, finishId: f.id, isActive: true },
-        });
-      }
-
-      await tx.productVariant.create({
-        data: {
-          id: variantId,
-          plantId,
-          productId,
-          sku,
-          materialMasterId: materialId,
-          unitId,
-          grade: specs.grade?.trim() || null,
-          gradeId: initialGradeId,
-          finish: specs.finish?.trim() || null,
-          finishId: initialFinishId,
-          thicknessMm: specs.thickness || null,
-          widthMm: specs.width || null,
-          lengthMm: specs.length || null,
-          diameterMm: specs.diameter || null,
-          attributes: specs,
+          specs: {},
         },
       });
 
@@ -220,37 +157,29 @@ export async function updateDeskProduct(
       // Resolve the editable row: exact id, or same-SKU twin in an accessible plant.
       let existing = await tx.product.findFirst({
         where: { id: productId },
-        include: { variants: { include: { materialMaster: true } } },
+        include: { baseUnit: true },
       });
       if (!existing) throw new AppError(404, "NOT_FOUND", "Product was not found.");
-      if (plantIds.length && !plantIds.includes(existing.plantId)) {
+      if (!plantIds.includes(existing.plantId)) {
         const twin = await tx.product.findFirst({
           where: {
             plantId: { in: plantIds },
             sku: { equals: existing.sku, mode: "insensitive" },
             isActive: true,
           },
-          include: { variants: { include: { materialMaster: true } } },
+          include: { baseUnit: true },
           orderBy: { createdAt: "asc" },
         });
-        if (twin) existing = twin;
+        if (!twin) throw new AppError(403, "FORBIDDEN", "Product is outside your assigned plants.");
+        existing = twin;
       }
       const plantId = existing.plantId;
       const editableId = existing.id;
 
-      const primaryVariant = existing.variants.find((variant) => variant.sku === existing.sku) ?? existing.variants[0];
-      const sku = input.sku?.trim().toUpperCase() || existing.sku;
-      const duplicate = await tx.product.findFirst({
-        where: { plantId, id: { not: editableId }, sku: { equals: sku, mode: "insensitive" } },
-      });
-      if (duplicate) throw new AppError(409, "DUPLICATE", "Product SKU already exists.");
-      const stockDuplicate = await tx.materialMaster.findFirst({
-        where: { plantId, code: { equals: sku, mode: "insensitive" }, ...(primaryVariant?.materialMasterId ? { id: { not: primaryVariant.materialMasterId } } : {}) },
-      });
-      if (stockDuplicate) throw new AppError(409, "DUPLICATE", "Product SKU already exists on a stock record.");
-
+      const sku = existing.sku;
+      const symbol = input.baseUnitSymbol?.trim().toUpperCase() || existing.baseUnit?.symbol || "KG";
       const unit = await tx.unitOfMeasure.findFirst({
-        where: { plantId, symbol: input.baseUnitSymbol.trim().toUpperCase(), isActive: true },
+        where: { plantId, symbol, isActive: true },
       });
       if (!unit) throw new AppError(404, "NOT_FOUND", "Unit was not found for this factory.");
       const root = await tx.productCategory.findFirst({
@@ -261,124 +190,48 @@ export async function updateDeskProduct(
       const productType = input.businessKind === "trading" ? "raw_material" : "finished";
       const supplyMode = input.businessKind === "trading" ? "purchased" : "manufactured";
       const legacyCategory = legacyCategoryFromProductType(productType);
-      const specs = input.specs ?? {};
-      const gstPercent = normalizeProductGst(input.gstPercent);
+      const gstPercent = normalizeProductGst(input.gstPercent ?? existing.gstPercent.toString());
       const gstDecimal = new Prisma.Decimal(gstPercent);
-      // Keep existing leaf category when present; only fall back to business root if unset.
-      const nextCategoryId = existing.categoryId ?? root.id;
-      await tx.product.update({
-        where: { id: editableId },
-        data: {
-          sku,
-          name: input.name.trim(),
-          categoryId: nextCategoryId,
-          productType,
-          supplyMode,
-          baseUnitId: unit.id,
-          gstPercent: gstDecimal,
-          description: input.description?.trim() || null,
-        },
-      });
-      if (primaryVariant) {
-        await tx.productVariant.update({
-          where: { id: primaryVariant.id },
-          data: { sku, unitId: unit.id, grade: specs.grade?.trim() || null, thicknessMm: specs.thickness || null, widthMm: specs.width || null, lengthMm: specs.length || null, diameterMm: specs.diameter || null, finish: specs.finish?.trim() || null, attributes: specs },
-        });
-        if (primaryVariant.materialMasterId) {
-          await tx.materialMaster.update({
-            where: { id: primaryVariant.materialMasterId },
-            data: { code: sku, name: input.name.trim(), category: legacyCategory, categoryId: nextCategoryId, productType, description: input.description?.trim() || null, uom: unit.symbol, taxRate: gstDecimal, grade: specs.grade?.trim() || null, thickness: specs.thickness || null, width: specs.width || null, length: specs.length || null, diameter: specs.diameter || null, weightPerPiece: specs.netWeightKg || null, purchaseAllowed: supplyMode !== "manufactured", manufacturingAllowed: supplyMode !== "purchased", specs },
-          });
-        }
-      }
-
-      // Mirror core fields to same-SKU rows in other plants (universal catalog).
+      // The SKU is stable. Legacy specification records and their prices stay untouched.
       const siblings = await tx.product.findMany({
-        where: {
-          id: { not: editableId },
-          sku: { equals: existing.sku, mode: "insensitive" },
-          isActive: true,
-        },
-        include: {
-          variants: {
-            select: {
-              id: true,
-              sku: true,
-              materialMasterId: true,
-            },
-          },
-          baseUnit: { select: { id: true, symbol: true } },
-        },
+        where: { OR: [{ id: editableId }, { sku, isActive: true }] },
+        include: { category: { include: { parent: true } } },
       });
-      const siblingPlantIds = [...new Set(siblings.map((sibling) => sibling.plantId))];
-      const siblingUnits = siblingPlantIds.length
-        ? await tx.unitOfMeasure.findMany({
-            where: {
-              plantId: { in: siblingPlantIds },
-              symbol: unit.symbol,
-              isActive: true,
-            },
-            select: { id: true, symbol: true, plantId: true },
-          })
-        : [];
-      const siblingUnitByPlant = new Map(siblingUnits.map((row) => [row.plantId, row]));
-
-      for (const sibling of siblings) {
-        const siblingUnit = siblingUnitByPlant.get(sibling.plantId) ?? sibling.baseUnit;
-        await tx.product.update({
-          where: { id: sibling.id },
-          data: {
-            sku,
-            name: input.name.trim(),
-            productType,
-            supplyMode,
-            gstPercent: gstDecimal,
-            description: input.description?.trim() || null,
-            ...(siblingUnit ? { baseUnitId: siblingUnit.id } : {}),
-          },
+      for (const row of siblings) {
+        const localUnit = row.plantId === plantId ? unit : await tx.unitOfMeasure.findFirst({
+          where: { plantId: row.plantId, symbol, isActive: true },
         });
-        const siblingVariant =
-          sibling.variants.find((variant) => variant.sku === sibling.sku) ?? sibling.variants[0];
-        if (siblingVariant && siblingUnit) {
-          await tx.productVariant.update({
-            where: { id: siblingVariant.id },
+        if (!localUnit) throw new AppError(409, "UNIT_MISSING", "This unit is missing in a linked plant.");
+        const categoryChanged = inferBusinessKindForProduct(row) !== input.businessKind;
+        const localRoot = row.plantId === plantId ? root : await tx.productCategory.findFirst({
+          where: { plantId: row.plantId, code: root.code, parentId: null },
+        });
+        const categoryId = categoryChanged || !row.categoryId ? localRoot?.id : row.categoryId;
+        const description = input.description === undefined ? row.description : input.description.trim() || null;
+        const name = input.name.trim();
+        await tx.product.update({
+          where: { id: row.id },
+          data: { name, description, categoryId, ...(categoryChanged ? { productType, supplyMode } : {}), baseUnitId: localUnit.id, gstPercent: gstDecimal },
+        });
+        const material = await tx.materialMaster.findUnique({
+          where: { plantId_code: { plantId: row.plantId, code: row.sku } },
+        });
+        if (material) {
+          if (material.uom.toUpperCase() !== symbol && await tx.materialBatch.count({ where: { materialId: material.id } })) {
+            throw new AppError(409, "UNIT_LOCKED", "This product already has batches. Keep the stock unit and add another allowed unit instead.");
+          }
+          await tx.materialMaster.update({
+            where: { id: material.id },
             data: {
-              sku,
-              unitId: siblingUnit.id,
-              grade: specs.grade?.trim() || null,
-              thicknessMm: specs.thickness || null,
-              widthMm: specs.width || null,
-              lengthMm: specs.length || null,
-              diameterMm: specs.diameter || null,
-              finish: specs.finish?.trim() || null,
-              attributes: specs,
+              name, description, categoryId,
+              ...(categoryChanged ? { category: legacyCategory, productType } : {}),
+              shape: material.shape === "product" || row.name !== name ? productShape(input.businessKind, name, sku) : undefined,
+              uom: symbol, taxRate: gstDecimal,
+              ...(categoryChanged ? { purchaseAllowed: supplyMode === "purchased", manufacturingAllowed: supplyMode === "manufactured" } : {}),
             },
           });
-          if (siblingVariant.materialMasterId) {
-            await tx.materialMaster.update({
-              where: { id: siblingVariant.materialMasterId },
-              data: {
-                code: sku,
-                name: input.name.trim(),
-                productType,
-                description: input.description?.trim() || null,
-                uom: siblingUnit.symbol,
-                taxRate: gstDecimal,
-                grade: specs.grade?.trim() || null,
-                thickness: specs.thickness || null,
-                width: specs.width || null,
-                length: specs.length || null,
-                diameter: specs.diameter || null,
-                weightPerPiece: specs.netWeightKg || null,
-                purchaseAllowed: supplyMode !== "manufactured",
-                manufacturingAllowed: supplyMode !== "purchased",
-                specs,
-              },
-            });
-          }
         }
       }
-
       const allowedSymbols = [
         ...new Set(
           (input.allowedUomSymbols?.length ? input.allowedUomSymbols : [unit.symbol]).map((s) =>
@@ -389,8 +242,9 @@ export async function updateDeskProduct(
       if (!allowedSymbols.includes(unit.symbol.toUpperCase())) {
         allowedSymbols.unshift(unit.symbol.toUpperCase());
       }
-      // Universal: same SKU across plants gets the same allowed UOM set.
-      await syncAllowedUomsBySku(tx, sku, allowedSymbols, unit.symbol);
+      if (input.allowedUomSymbols || existing.baseUnit?.symbol !== symbol) {
+        await syncAllowedUomsBySku(tx, sku, allowedSymbols, unit.symbol);
+      }
 
       await audit(tx, { userId: session.userId, action: "product.update", resource: "product", resourceId: editableId });
       return { id: editableId, sku };
@@ -412,7 +266,7 @@ export async function softDeleteDeskProduct(session: SessionUser, productId: str
       await tx.product.update({ where: { id: productId }, data: { isActive: false } });
       await tx.productVariant.updateMany({ where: { productId, plantId: { in: plantIds } }, data: { isActive: false } });
       const materialIds = product.variants.flatMap((variant) => variant.materialMasterId ? [variant.materialMasterId] : []);
-      if (materialIds.length) await tx.materialMaster.updateMany({ where: { id: { in: materialIds }, plantId: { in: plantIds } }, data: { active: false } });
+      await tx.materialMaster.updateMany({ where: { plantId: product.plantId, OR: [{ id: { in: materialIds } }, { code: product.sku }] }, data: { active: false } });
       await audit(tx, { userId: session.userId, action: "product.soft_delete", resource: "product", resourceId: productId });
       return { id: productId, deleted: true };
     },
@@ -463,12 +317,8 @@ export async function listAllCatalogProducts(options?: { q?: string; plantIds?: 
         },
       },
       baseUnit: { select: { symbol: true } },
-      variants: {
-        select: { grade: true, finish: true, widthMm: true, lengthMm: true },
-        orderBy: { sku: "asc" },
-      },
       plant: { select: { id: true, name: true } },
-      _count: { select: { variants: { where: { isActive: true } }, boms: true } },
+      _count: { select: { boms: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -606,7 +456,7 @@ export async function listCatalogProducts(plantIds: string[], options?: { q?: st
         },
       },
       baseUnit: { select: { symbol: true } },
-      _count: { select: { variants: true, boms: true } },
+      _count: { select: { boms: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -617,13 +467,6 @@ const catalogProductInclude = {
     include: { parent: { select: { id: true, name: true, code: true, parent: { select: { code: true, name: true } } } } },
   },
   baseUnit: true,
-  variants: {
-    include: {
-      unit: true,
-      materialMaster: { select: { id: true, code: true, active: true, sellingPrice: true } },
-    },
-    orderBy: { sku: "asc" as const },
-  },
 } satisfies Prisma.ProductInclude;
 
 async function withAllowedUoms<T extends { id: string; plantId: string }>(product: T) {
@@ -678,12 +521,4 @@ export async function getCatalogProduct(id: string, plantIds: string[]) {
 
   // Universal catalog: still open the requested row so edit/detail are not 404.
   return withAllowedUoms(exact);
-}
-
-export async function listVariantsForProduct(productId: string, plantIds: string[]) {
-  return prisma.productVariant.findMany({
-    where: { productId, plantId: { in: plantIds } },
-    include: { unit: true, materialMaster: { select: { id: true, code: true } } },
-    orderBy: { sku: "asc" },
-  });
 }

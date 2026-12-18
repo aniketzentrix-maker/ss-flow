@@ -1,3 +1,4 @@
+import { SplitForm } from "@/components/inventory/split-form";
 import { notFound } from "next/navigation";
 import { DeskPageLabel } from "@/components/desk";
 import { PageHeader, SimpleTable } from "@/components/ui";
@@ -22,6 +23,9 @@ export default async function BatchPage({
   if (!batch) notFound();
   const tabs = [
     { id: "overview", label: "Overview", href: `/inventory/batches/${id}?tab=overview` },
+    ...(session.permissions.has("inventory.move") && batch.quality === "pass" ? [
+      { id: "split", label: "Cut / split", href: "/inventory/batches/" + id + "?tab=split" },
+    ] : []),
     { id: "movements", label: "Movement history", href: `/inventory/batches/${id}?tab=movements` },
     { id: "purchase", label: "Purchase & GRN", href: `/inventory/batches/${id}?tab=purchase` },
     { id: "qc", label: "QC", href: `/inventory/batches/${id}?tab=qc` },
@@ -32,6 +36,9 @@ export default async function BatchPage({
       <DeskPageLabel label={batch.batchNo} />
       <PageHeader title={batch.batchNo} detail={`${batch.material} · ${batch.shape} · grade ${batch.grade ?? "—"} · ${batch.thickness} mm`} action={<StatusBadge label={labelFor(batch.quality)} tone={toneFor(batch.quality)} />} />
       <InventoryTabs tabs={tabs} current={tab} />
+      {tab === "split" && session.permissions.has("inventory.move") && batch.quality === "pass" && (
+        <SplitForm batchId={id} balances={batch.balances.filter(row => row.uom === "KG" && /[1-9]/.test(row.available))} />
+      )}
       {tab === "overview" ? (
         <>
           <div className="grid gap-3 md:grid-cols-3">
@@ -48,7 +55,7 @@ export default async function BatchPage({
           <section>
             <h2 className="mb-2 font-semibold">Trace</h2>
             <SimpleTable columns={["Parent batch", "Qty", "Link", "Depth"]} rows={batch.parents.map((row) => [row.batch_no, row.qty, row.link_type, String(row.depth)])} />
-            <div className="mt-3"><SimpleTable columns={["Child batch", "Qty", "Link"]} rows={batch.children.map((row) => [row.batchNo, row.qty, row.type])} /></div>
+            <div className="mt-3"><SimpleTable rowHrefs={batch.children.map(row => "/inventory/batches/" + row.id)} columns={["Child batch", "Qty", "Link"]} rows={batch.children.map((row) => [row.batchNo, row.qty, row.type])} /></div>
           </section>
           <section>
             <h2 className="mb-2 font-semibold">Production issues</h2>
@@ -59,7 +66,7 @@ export default async function BatchPage({
       {tab === "purchase" ? (
         <section>
           <h2 className="mb-2 font-semibold">Receipt source and specifications</h2>
-          <SimpleTable columns={["GRN", "Purchase order", "Supplier", "Accepted", "Rejected", "Grade", "Thickness", "Width", "Length", "Diameter", "Finish", "Rate"]} rows={batch.sources.map((row) => [row.receiptNo, row.purchaseOrderNo, row.supplier, `${row.acceptedQty} ${row.uom}`, `${row.rejectedQty} ${row.uom}`, row.grade ?? "—", row.thickness ?? "—", row.width ?? "—", row.length ?? "—", row.diameter ?? "—", row.finish ?? "—", row.rate])} />
+          <SimpleTable columns={["GRN", "Invoice", "Purchase order", "Supplier", "Accepted", "Rejected", "Grade", "Thickness", "Width", "Length", "Diameter", "Finish", "Rate"]} rows={batch.sources.map((row) => [row.receiptNo, row.invoiceNo || "-", row.purchaseOrderNo, row.supplier, `${row.acceptedQty} ${row.uom}`, `${row.rejectedQty} ${row.uom}`, row.grade ?? "—", row.thickness ?? "—", row.width ?? "—", row.length ?? "—", row.diameter ?? "—", row.finish ?? "—", row.rate])} />
         </section>
       ) : null}
       {tab === "movements" ? (

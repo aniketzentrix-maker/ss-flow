@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { fromMilli, toMilli } from "@/lib/domain/qty";
+import { useId, useState } from "react";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -11,7 +12,9 @@ import {
 } from "react-hook-form";
 import { AlertCallout } from "@/components/alert-callout";
 import { FormFeedback } from "@/components/form-feedback";
-import { Button, Field, controlClass, emailInputProps, emailValidation, mobileInputProps, mobileValidation } from "@/components/form-controls";
+import { Button, Field, controlClass, mobileInputProps, mobileValidation } from "@/components/form-controls";
+import { SupplierPicker, type SupplierOption } from "@/components/supplier-picker";
+export { SupplierForm } from "@/components/supplier-picker";
 import { usePost } from "@/components/use-post";
 import { toast } from "@/components/toast";
 import { useConfirmModal } from "@/components/confirmation-modal";
@@ -111,37 +114,7 @@ export function LoginForm() {
   );
 }
 
-export function SupplierForm() {
-  const { post, error, success, pending } = usePost();
-  const form = useForm({
-    defaultValues: { name: "", contact: "", phone: "", email: "" },
-  });
-  return (
-    <form
-      className="grid gap-3 md:grid-cols-2"
-      onSubmit={form.handleSubmit((values) =>
-        post("/api/v1/purchasing/suppliers", values, { successMessage: "Supplier saved." }),
-      )}
-    >
-      <Field label="Name" required>
-        <input className={controlClass} {...form.register("name")} />
-      </Field>
-      <Field label="Contact">
-        <input className={controlClass} {...form.register("contact")} />
-      </Field>
-      <Field label="Phone">
-        <input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} />
-      </Field>
-      <Field label="Email">
-        <input className={controlClass} {...emailInputProps} {...form.register("email", emailValidation)} />
-      </Field>
-      <div className="md:col-span-2 space-y-3">
-        <FormFeedback error={error} success={success} />
-        <Button pending={pending}>Save supplier</Button>
-      </div>
-    </form>
-  );
-}
+type MaterialOptions = { grades: string[]; finishes: string[] };
 
 type Line = {
   materialId: string;
@@ -149,6 +122,7 @@ type Line = {
   uom: string;
   rate: string;
   grade: string;
+  finish: string;
   thickness: string;
   width: string;
 };
@@ -175,20 +149,15 @@ function defaultLineUom(
 }
 
 export function PurchaseForm({
+  options,
   plants,
   suppliers,
   materials,
   units,
 }: {
+  options: MaterialOptions;
   plants?: { id: string; name: string }[];
-  suppliers: {
-    id: string;
-    name: string;
-    code: string;
-    plantId: string;
-    plantName?: string;
-    contact?: string;
-  }[];
+  suppliers: SupplierOption[];
   materials: {
     id: string;
     name: string;
@@ -200,8 +169,7 @@ export function PurchaseForm({
   units?: string[];
 }) {
   const { post, error, success, pending } = usePost();
-  const [fetchedSuppliers, setFetchedSuppliers] = useState<typeof suppliers | null>(null);
-  const supplierOptions = fetchedSuppliers ?? suppliers;
+  const orderFormId = useId();
   const defaultPlantId = plants?.[0]?.id ?? materials[0]?.plantId;
 
   const initialPlantId = defaultPlantId;
@@ -216,7 +184,7 @@ export function PurchaseForm({
   }>({
     defaultValues: {
       plantId: initialPlantId,
-      supplierId: supplierOptions[0]?.id ?? suppliers[0]?.id ?? "",
+      supplierId: "",
       submit: false,
       lines: [
         {
@@ -225,6 +193,7 @@ export function PurchaseForm({
           uom: defaultLineUom(firstMaterialId, materials, units),
           rate: "",
           grade: "",
+          finish: "",
           thickness: "",
           width: "",
         },
@@ -240,78 +209,34 @@ export function PurchaseForm({
     return `${item.name}${codePart}`;
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/v1/purchasing/suppliers")
-      .then((response) => response.json())
-      .then((json) => {
-        if (cancelled || !json?.data || !Array.isArray(json.data)) return;
-        const rows = json.data as {
-          id: string;
-          name: string;
-          code: string;
-          plantId: string;
-          plantName?: string;
-          contact?: string;
-        }[];
-        setFetchedSuppliers(rows);
-        const current = form.getValues("supplierId");
-        if (!current && rows[0]?.id) {
-          form.setValue("supplierId", rows[0].id);
-        } else if (current && !rows.some((row) => row.id === current) && rows[0]?.id) {
-          form.setValue("supplierId", rows[0].id);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [form.getValues, form.setValue]);
-
-  function supplierLabel(item: (typeof supplierOptions)[number]) {
-    const suffix = item.contact?.trim();
-    if (suffix) {
-      return `${item.name} (${item.code}) · ${suffix}`;
-    }
-    return `${item.name} (${item.code})`;
-  }
+  const supplierId = useWatch({ control: form.control, name: "supplierId" });
   return (
-    <form
-      className="space-y-4"
-      onSubmit={form.handleSubmit((values) =>
-        post("/api/v1/purchasing/orders", values, "/purchase-orders"),
-      )}
-    >
-      <div className="grid gap-3 md:grid-cols-2">
-        {plants?.[0] ? (
-          <input type="hidden" {...form.register("plantId")} value={plants[0].id} />
-        ) : (
-          <input type="hidden" {...form.register("plantId")} />
-        )}
-        <Field label="Supplier" required>
-          {supplierOptions.length ? (
-            <select className={controlClass} {...form.register("supplierId")}>
-              {supplierOptions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {supplierLabel(item)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No suppliers yet. Create one under Suppliers, then refresh this page.
-            </p>
-          )}
-        </Field>
+    <div className="space-y-4">
+      <SupplierPicker
+        suppliers={suppliers}
+        value={supplierId}
+        disabled={pending}
+        onChange={id => form.setValue("supplierId", id, { shouldDirty: true })}
+      >
         <Field label="Expected date">
           <input
+            form={orderFormId}
             className={controlClass}
             type="date"
-            min={new Date().toISOString().split('T')[0]}
+            min={new Date().toISOString().split("T")[0]}
             {...form.register("expectedDate")}
           />
         </Field>
-      </div>
+      </SupplierPicker>
+      <form
+        id={orderFormId}
+        className="space-y-4"
+        onSubmit={form.handleSubmit((values) => {
+          if (!values.supplierId) return toast.error("Select or create a supplier first.");
+          return post("/api/v1/purchasing/orders", values, "/purchase-orders");
+        })}
+      >
+      <input type="hidden" {...form.register("plantId")} />
       {lines.fields.map((field, index) => {
         const materialRegister = form.register(`lines.${index}.materialId`);
         return (
@@ -375,10 +300,16 @@ export function PurchaseForm({
             />
           </Field>
           <Field label="Grade">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.grade`)}
-            />
+            <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
+              <option value="">Use existing grade</option>
+              {options.grades.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </Field>
+          <Field label="Finish">
+            <select className={controlClass} {...form.register(`lines.${index}.finish`)}>
+              <option value="">Use existing finish</option>
+              {options.finishes.map(name => <option key={name}>{name}</option>)}
+            </select>
           </Field>
           <Field label="Thickness">
             <input
@@ -405,6 +336,7 @@ export function PurchaseForm({
             uom: defaultLineUom(materialOptions[0]?.id ?? "", materials, units),
             rate: "",
             grade: "",
+            finish: "",
             thickness: "",
             width: "",
           })
@@ -417,19 +349,23 @@ export function PurchaseForm({
         Submit for approval immediately
       </label>
       <FormFeedback error={error} success={success} />
-      <Button pending={pending}>Save purchase order</Button>
-    </form>
+      <Button pending={pending} disabled={!supplierId}>Save purchase order</Button>
+      </form>
+    </div>
   );
 }
 
+
 export function ReceiptForm({
+  options,
   orderId,
   locations,
   lines,
 }: {
+  options: MaterialOptions;
   orderId: string;
   locations: { id: string; label: string }[];
-  lines: { id: string; label: string; uom: string }[];
+  lines: { id: string; label: string; uom: string; category: string }[];
 }) {
   const { post, error, success, pending } = usePost();
   const form = useForm({
@@ -437,6 +373,8 @@ export function ReceiptForm({
       orderId,
       locationId: locations[0]?.id ?? "",
       notes: "",
+      invoiceNo: "", challanNo: "", invoiceDate: "", inwardDate: "",
+      freight: "", handling: "", otherCharges: "",
       post: true,
       lines: lines.map((line) => ({
         orderItemId: line.id,
@@ -452,15 +390,18 @@ export function ReceiptForm({
         length: "",
         diameter: "",
         finish: "",
-        actualWeight: "",
+        actualWeight: "", internalBatchNo: "", weightUnit: "KG",
+        grossWeight: "", tareWeight: "", innerDiameter: "", outerDiameter: "",
       })),
     },
   });
+  const batches = useFieldArray({ control: form.control, name: "lines" });
   return (
     <form
       className="space-y-4"
-      onSubmit={form.handleSubmit((values) =>
-        post(
+      onSubmit={form.handleSubmit((values) => {
+        if (values.post && !window.confirm("Post this receipt to QC hold?")) return;
+        return post(
           "/api/v1/purchasing/receipts",
           {
             ...values,
@@ -472,8 +413,8 @@ export function ReceiptForm({
                 const acc =
                   line.acceptedQty !== "" && line.acceptedQty != null
                     ? line.acceptedQty
-                    : Number(rej) > 0 && Number(del) >= Number(rej)
-                      ? (Number(del) - Number(rej)).toString()
+                    : /^\d+(\.\d{1,3})?$/.test(del) && /^\d+(\.\d{1,3})?$/.test(rej)
+                      ? fromMilli(toMilli(del) - toMilli(rej))
                       : del;
                 return {
                   ...line,
@@ -484,10 +425,14 @@ export function ReceiptForm({
               }),
           },
           `/purchase-orders/${orderId}`,
-        ),
-      )}
+        );
+      })}
     >
-      <Field label="Location" required>
+      <div className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3">
+        {([["invoiceNo","Invoice / document no."],["invoiceDate","Invoice date"],["inwardDate","Inward date"],["challanNo","Delivery challan"],["freight","Freight"],["handling","Handling"],["otherCharges","Other charges"],["notes","Remarks"]] as const).map(([key,label]) => (
+          <Field key={key} label={label}><input className={controlClass} type={key.endsWith("Date") ? "date" : "text"} {...form.register(key)} /></Field>
+        ))}
+      <Field label="Warehouse / location" required>
         <select className={controlClass} {...form.register("locationId")}>
           {locations.map((item) => (
             <option key={item.id} value={item.id}>
@@ -496,16 +441,23 @@ export function ReceiptForm({
           ))}
         </select>
       </Field>
+      </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" defaultChecked {...form.register("post")} />
         Post to inventory immediately (otherwise save as draft GRN)
       </label>
-      {lines.map((line, index) => (
+      {batches.fields.map((line, index) => {
+        const source = lines.find(row => row.id === line.orderItemId)!;
+        const kind = source.category.toLowerCase();
+        return (
         <div
           key={line.id}
           className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3"
         >
-          <p className="md:col-span-3 font-medium">{line.label}</p>
+          <p className="md:col-span-3 font-medium">{source.label}</p>
+          <Field label="Batch no. (blank for automatic)">
+            <input className={controlClass} {...form.register(`lines.${index}.internalBatchNo`)} />
+          </Field>
           <input
             type="hidden"
             {...form.register(`lines.${index}.orderItemId`)}
@@ -542,30 +494,48 @@ export function ReceiptForm({
             />
           </Field>
           <Field label="Grade">
-            <input className={controlClass} {...form.register(`lines.${index}.grade`)} />
-          </Field>
-          <Field label="Thickness (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.thickness`)} />
-          </Field>
-          <Field label="Width (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.width`)} />
-          </Field>
-          <Field label="Length (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.length`)} />
-          </Field>
-          <Field label="Diameter (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.diameter`)} />
+            <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
+              <option value="">Use existing grade</option>
+              {options.grades.map(name => <option key={name}>{name}</option>)}
+            </select>
           </Field>
           <Field label="Finish">
-            <input className={controlClass} {...form.register(`lines.${index}.finish`)} />
+            <select className={controlClass} {...form.register(`lines.${index}.finish`)}>
+              <option value="">Use existing finish</option>
+              {options.finishes.map(name => <option key={name}>{name}</option>)}
+            </select>
           </Field>
-          <Field label="Actual weight (kg)">
+          {!/wire|rod/.test(kind) && <Field label="Thickness (mm)">
+            <input className={controlClass} {...form.register(`lines.${index}.thickness`)} />
+          </Field>}
+          {!/wire|circle|rod/.test(kind) && <Field label="Width (mm)">
+            <input className={controlClass} {...form.register(`lines.${index}.width`)} />
+          </Field>}
+          {!/coil|wire|circle/.test(kind) && <Field label="Length (mm)">
+            <input className={controlClass} {...form.register(`lines.${index}.length`)} />
+          </Field>}
+          {!/coil|sheet/.test(kind) && <Field label="Diameter (mm)">
+            <input className={controlClass} {...form.register(`lines.${index}.diameter`)} />
+          </Field>}
+          {kind.includes("coil") && (["innerDiameter","outerDiameter"] as const).map(key => (
+            <Field key={key} label={key === "innerDiameter" ? "Inner diameter (mm)" : "Outer diameter (mm)"}>
+              <input className={controlClass} {...form.register(`lines.${index}.${key}`)} />
+            </Field>
+          ))}
+          <Field label="Weight unit"><select className={controlClass} {...form.register(`lines.${index}.weightUnit`)}><option>KG</option><option>MT</option></select></Field>
+          <Field label="Gross weight"><input className={controlClass} {...form.register(`lines.${index}.grossWeight`)} /></Field>
+          <Field label="Tare weight"><input className={controlClass} {...form.register(`lines.${index}.tareWeight`)} /></Field>
+          <Field label="Net weight (optional with gross)">
             <input className={controlClass} {...form.register(`lines.${index}.actualWeight`)} />
           </Field>
+          <div className="flex gap-4 text-sm font-medium text-accent md:col-span-3">
+            <button type="button" onClick={() => batches.insert(index + 1, form.formState.defaultValues!.lines![lines.indexOf(source)] as Omit<typeof line, "id">)}>+ Add batch</button>
+            {batches.fields.filter(row => row.orderItemId === line.orderItemId).length > 1 && <button type="button" onClick={() => batches.remove(index)}>Remove batch</button>}
+          </div>
         </div>
-      ))}
+      );})}
       <FormFeedback error={error} success={success} />
-      <Button pending={pending}>Post receipt</Button>
+      <Button pending={pending}>Save receipt</Button>
     </form>
   );
 }
@@ -673,7 +643,7 @@ export function ProductionForm({
   const form = useForm({
     defaultValues: {
       productId: products[0]?.id ?? "",
-      sourceBatchId: batches[0]?.id ?? "",
+      sourceBatchId: batches.length ? batches[0].id + ":" + batches[0].locationId : "",
       locationId: batches[0]?.locationId ?? "",
       inputQty: "",
       targetQty: "",
@@ -684,10 +654,10 @@ export function ProductionForm({
     <form
       className="grid gap-3 md:grid-cols-2"
       onSubmit={form.handleSubmit((values) => {
-        const batch = batches.find((item) => item.id === values.sourceBatchId);
+        const batch = batches.find((item) => item.id + ":" + item.locationId === values.sourceBatchId);
         return post(
           "/api/v1/production/orders",
-          { ...values, locationId: batch?.locationId ?? values.locationId },
+          { ...values, sourceBatchId: batch?.id, locationId: batch?.locationId ?? values.locationId },
           "/production",
         );
       })}
@@ -704,16 +674,16 @@ export function ProductionForm({
       <Field label="Source batch" required>
         <select className={controlClass} {...form.register("sourceBatchId")}>
           {batches.map((item) => (
-            <option key={item.id} value={item.id}>
+            <option key={item.id + item.locationId} value={item.id + ":" + item.locationId}>
               {item.label}
             </option>
           ))}
         </select>
       </Field>
-      <Field label="Input kg" required>
+      <Field label="Input (batch unit)" required>
         <input className={controlClass} {...form.register("inputQty")} />
       </Field>
-      <Field label="Target kg" required>
+      <Field label="Target (product unit)" required>
         <input className={controlClass} {...form.register("targetQty")} />
       </Field>
       <div className="md:col-span-2 space-y-3">

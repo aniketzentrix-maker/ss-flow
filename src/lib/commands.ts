@@ -78,25 +78,11 @@ export async function createSupplier(
     route: "supplier.create",
     key,
     run: async (tx) => {
-      const code = await nextNumber(tx, plantId, "SUP");
-      const supplier = await tx.supplier.create({
-        data: {
-          id: uuidv7(),
-          plantId,
-          code,
-          name: input.name,
-          contact: input.contact,
-          phone: input.phone,
-          email: input.email,
-        },
-      });
-      await audit(tx, {
-        userId: session.userId,
-        action: "supplier.create",
-        resource: "supplier",
-        resourceId: supplier.id,
-      });
-      return { id: supplier.id, code: supplier.code };
+      const supplier = await createSupplierInTx(tx, plantId, input, session.userId);
+      return {
+        id: supplier.id, code: supplier.code, name: supplier.name, plantId,
+        contact: supplier.contact, phone: supplier.phone, email: supplier.email,
+      };
     },
   });
 }
@@ -493,10 +479,10 @@ export async function createProductionOrder(
     key,
     run: async (tx) => {
       const product = await tx.materialMaster.findFirst({
-        where: { id: input.productId, plantId },
+        where: { id: input.productId, plantId, active: true, manufacturingAllowed: true },
       });
       const batch = await tx.materialBatch.findFirst({
-        where: { id: input.sourceBatchId, plantId },
+        where: { id: input.sourceBatchId, plantId, qualityStatus: "pass" },
       });
       if (!product || !batch)
         throw new AppError(
@@ -522,6 +508,9 @@ export async function createProductionOrder(
           "The selected batch does not have enough available stock at this location.",
         );
       }
+      if (normalizeUom(product.uom) !== normalizeUom(balance.uom)) {
+        throw new AppError(409, "UOM_MISMATCH", "Choose a source batch in the product unit. This order requires one common unit.");
+      }
       const number = await nextNumber(tx, plantId, "MO");
       const order = await tx.productionOrder.create({
         data: {
@@ -535,7 +524,7 @@ export async function createProductionOrder(
           targetQty: input.targetQty,
           priority: input.priority ?? "normal",
           createdBy: session.userId,
-          uom: "KG",
+          uom: balance.uom,
         },
       });
       await audit(tx, {
@@ -572,6 +561,10 @@ export async function releaseProductionOrder(
           "INVALID_STATE",
           "Only a draft order can be released.",
         );
+      const claimed = await tx.productionOrder.updateMany({
+        where: { id: order.id, plantId, status: "draft" }, data: { status: "released" },
+      });
+      if (!claimed.count) throw new AppError(409, "INVALID_STATE", "This order has already been released.");
       await postMovement(tx, {
         plantId,
         batchId: order.sourceBatchId,
@@ -601,6 +594,7 @@ export async function releaseProductionOrder(
             productionOrderId: order.id,
             number,
             sequence: step.sequence,
+            routingId: routing?.id,
             name: step.name,
             status: "draft",
             locationId: order.locationId,
@@ -620,10 +614,7 @@ export async function releaseProductionOrder(
           },
         });
       }
-      await tx.productionOrder.update({
-        where: { id: order.id },
-        data: { status: "released" },
-      });
+
       const supervisors = await usersWithPermission(tx, plantId, "job.assign");
       await notifyUsers(tx, {
         userIds: supervisors,
@@ -1705,7 +1696,10 @@ export async function approveJob(
             grade: job.batch?.grade,
             thickness: job.batch?.thickness,
             width: job.batch?.width,
-            weight: submission.goodQty,
+            weight: convertQuantity(submission.goodQty.toString(), job.uom, "KG") ?? "0",
+            receivedQty: submission.goodQty,
+            receivedUom: job.uom,
+            actualWeightKg: convertQuantity(submission.goodQty.toString(), job.uom, "KG"),
             qualityStatus: "pending",
             specs: { jobId: job.id, sourceBatchId: job.batchId },
           },
@@ -1766,8 +1760,8 @@ export async function approveJob(
           tx,
           plantId,
           "0",
-          submission.goodQty.toString(),
-          submission.scrapQty.toString(),
+          convertQuantity(submission.goodQty.toString(), job.uom, "KG") ?? "0",
+          convertQuantity(submission.scrapQty.toString(), job.uom, "KG") ?? "0",
         );
       }
       if (job.dieId)

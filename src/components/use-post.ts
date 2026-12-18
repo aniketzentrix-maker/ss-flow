@@ -7,6 +7,8 @@ import { toast } from "@/components/toast";
 
 export type PostRedirectOptions = {
   redirectTo?: string;
+  /** Inline master creation can keep the parent transaction open. */
+  keepDialogOpen?: boolean;
   successMessage?: string;
   /** Delay before redirect so the success message is visible (ms). */
   delayMs?: number;
@@ -65,7 +67,7 @@ export function usePost() {
     setErrorCode(null);
     setErrorDetails(null);
     setSuccess(null);
-    const { redirectTo, successMessage, delayMs = 1600, silent = false } = resolveRedirect(redirect);
+    const { redirectTo, keepDialogOpen, successMessage, delayMs = 1600, silent = false } = resolveRedirect(redirect);
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -92,7 +94,7 @@ export function usePost() {
         return null;
       }
       key.current = crypto.randomUUID();
-      closeDialog?.();
+      if (!keepDialogOpen) closeDialog?.();
 
       // Hand data back immediately so callers can update local UI before the success delay / refresh.
       const data = (json?.data ?? null) as T | null;

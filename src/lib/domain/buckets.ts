@@ -28,6 +28,8 @@ export type MovementType =
   | "dispatch"
   | "dispatch_reserved"
   | "adjust"
+  | "split_in"
+  | "split_out"
   | "transfer_out"
   | "transfer_in"
   | "inter_factory_dispatch_out"
@@ -77,6 +79,7 @@ export function applyMovement(buckets: Buckets, type: MovementType, qty: bigint)
   const next = { ...buckets };
   switch (type) {
     case "receipt":
+    case "split_in":
     case "output":
       next.qcHold += qty;
       break;
@@ -126,6 +129,7 @@ export function applyMovement(buckets: Buckets, type: MovementType, qty: bigint)
     case "dispatch_reserved":
       take(next, "reserved", qty);
       break;
+    case "split_out":
     case "transfer_out":
       take(next, "available", qty);
       break;

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isAllowedDimensionSpecValue } from "@/lib/domain/product-spec-fields";
 import { isLostReasonCodeForStatus } from "@/modules/leads/lost-reason";
 
 const materialSpecKeySchema = z.enum(["grade", "thickness", "width", "length", "diameter", "weightPerPiece"]);
@@ -26,8 +25,8 @@ export const loginSchema = z.object({
 });
 
 export const supplierSchema = z.object({
-  name: z.string().min(2),
-  contact: z.string().optional(),
+  name: z.string().trim().min(2, "Enter a supplier name with at least two characters."),
+  contact: z.string().trim().optional(),
   phone: optionalMobileNumber,
   email: optionalEmail,
 });
@@ -64,6 +63,12 @@ export const receiptLineSchema = z.object({
   uom: z.string().optional(),
   heatNo: z.string().optional(),
   batchNo: z.string().max(64).optional(),
+  internalBatchNo: z.string().trim().max(64).optional(),
+  grossWeight: optionalQty,
+  tareWeight: optionalQty,
+  weightUnit: z.enum(["KG","MT"]).optional(),
+  innerDiameter: optionalQty,
+  outerDiameter: optionalQty,
   actualWeight: optionalQty,
   grade: z.string().optional(),
   thickness: optionalQty,
@@ -75,7 +80,15 @@ export const receiptLineSchema = z.object({
   rejectionReason: z.string().optional(),
 });
 
+const charge = z.string().regex(/^\d{1,16}(\.\d{1,2})?$/).or(z.literal("")).optional();
 export const receiptSchema = z.object({
+  invoiceNo: z.string().trim().max(100).optional(),
+  challanNo: z.string().trim().max(100).optional(),
+  invoiceDate: z.string().date().or(z.literal("")).optional(),
+  inwardDate: z.string().date().or(z.literal("")).optional(),
+  freight: charge,
+  handling: charge,
+  otherCharges: charge,
   orderId: z.string().uuid(),
   locationId: z.string().uuid(),
   notes: z.string().optional(),
@@ -152,8 +165,8 @@ export const productionSchema = z.object({
   productId: z.string().uuid(),
   sourceBatchId: z.string().uuid(),
   locationId: z.string().uuid(),
-  inputQty: qty,
-  targetQty: qty,
+  inputQty: qty.refine(v => /[1-9]/.test(v), "Input must be positive"),
+  targetQty: qty.refine(v => /[1-9]/.test(v), "Target must be positive"),
   priority: z.enum(["low", "normal", "high"]).default("normal"),
 });
 
@@ -371,93 +384,20 @@ export const materialSchema = z
     }
   });
 
-export const createProductSchema = z
-  .object({
-    sku: z
-      .string()
-      .max(32)
-      .regex(/^[A-Za-z0-9-]*$/, "Use letters, numbers, or hyphens")
-      .optional()
-      .or(z.literal("")),
-    name: z.string().min(2),
-    businessKind: z.enum(["trading", "manufactured"]),
-    baseUnitSymbol: z.string().optional().or(z.literal("")),
-    /** Allowed transaction UOMs for lead/order dropdowns (symbols). */
-    allowedUomSymbols: z.array(z.string().min(1).max(16)).min(1).max(20).optional(),
-    /** Product GST slab used on quotations. */
-    gstPercent: z.enum(["5", "18"]).optional(),
-    description: z.string().optional(),
-    productType: z.string().optional(),
-    specs: z.record(z.string(), z.unknown()).optional(),
-  })
-  .superRefine((value, context) => {
-    if (!value.baseUnitSymbol?.trim()) {
-      context.addIssue({
-        code: "custom",
-        path: ["baseUnitSymbol"],
-        message: "Choose a default unit.",
-      });
-    }
-    const allowed = (value.allowedUomSymbols ?? [])
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean);
-    if (allowed.length && value.baseUnitSymbol?.trim()) {
-      const base = value.baseUnitSymbol.trim().toUpperCase();
-      if (!allowed.includes(base)) {
-        context.addIssue({
-          code: "custom",
-          path: ["baseUnitSymbol"],
-          message: "Default UOM must be one of the allowed units.",
-        });
-      }
-    }
-    for (const [key, raw] of Object.entries(value.specs ?? {})) {
-      if (["thickness", "width", "length", "diameter", "netWeightKg", "innerDiameter", "outerDiameter", "height", "capacityLitres"].includes(key)) {
-        const valStr = typeof raw === "string" ? raw.trim() : typeof raw === "number" ? String(raw) : "";
-        // Semi-finish / made-to-order products store "configure per order" (etc.) instead of a fixed mm value.
-        if (valStr && !isAllowedDimensionSpecValue(valStr)) {
-          context.addIssue({ code: "custom", path: ["specs", key], message: "Enter a positive number." });
-        }
-      }
-    }
-  });
+export const createProductSchema = z.object({
+  sku: z.string().trim().max(32).regex(/^[A-Za-z0-9-]*$/).optional(),
+  name: z.string().trim().min(2).max(150),
+  businessKind: z.enum(["trading", "manufactured"]),
+  baseUnitSymbol: z.string().trim().max(16).optional(),
+  allowedUomSymbols: z.array(z.string().trim().min(1).max(16)).max(40).optional(),
+  gstPercent: z.enum(["5", "18"]).optional(),
+  description: z.string().trim().optional(),
+});
 
 /** @deprecated Use createProductSchema — kept for older clients. */
 export const catalogProductSchema = createProductSchema;
 
 export const productDeleteSchema = z.object({});
-
-export const productVariantSchema = z.object({
-  id: z.string().uuid().optional(),
-  displayName: z.string().max(120).optional(),
-  grade: z.string().max(80).optional(),
-  gradeId: z.string().uuid().optional(),
-  finish: z.string().max(80).optional(),
-  finishId: z.string().uuid().optional(),
-  thickness: z.string().max(24).optional(),
-  width: z.string().max(24).optional(),
-  length: z.string().max(24).optional(),
-  diameter: z.string().max(24).optional(),
-  uom: z.string().max(12).optional(),
-  /** List / selling rate for this specification combination (MaterialMaster.sellingPrice). */
-  sellingPrice: optionalRate,
-  attributes: z.record(z.string(), z.unknown()).optional(),
-  isActive: z.boolean().optional(),
-}).superRefine((variant, context) => {
-  const dimensions: Record<string, string | undefined> = {
-    thickness: variant.thickness, width: variant.width, length: variant.length, diameter: variant.diameter,
-  };
-  for (const [key, value] of Object.entries(dimensions)) {
-    if (value?.trim() && !isAllowedDimensionSpecValue(value)) {
-      context.addIssue({ code: "custom", path: [key], message: "Enter a positive number with up to three decimal places." });
-    }
-  }
-  for (const key of Object.keys(variant.attributes ?? {})) {
-    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(key) || ["productId", "productVariantId", "parentProductId", "categoryId"].includes(key)) {
-      context.addIssue({ code: "custom", path: ["attributes", key], message: "Use a valid specification field name." });
-    }
-  }
-});
 
 export const bomSchema = z.object({
   scrapRate: z.string().optional(),
@@ -1270,20 +1210,3 @@ export const specOptionUpdateSchema = z.object({
   description: z.string().trim().max(500).nullish(),
   isActive: z.boolean().optional(),
 });
-
-export const applyCatalogRateSchema = z.object({
-  productId: z.string().uuid(),
-  specifications: z.record(z.string(), z.string().max(120)),
-  unitRate: z
-    .string()
-    .trim()
-    .regex(/^\d+(\.\d{1,4})?$/, "Enter a valid unit rate"),
-  uom: z.string().max(12).optional(),
-  expectedPricingFingerprint: z.string().trim().min(1).max(2000),
-  leadId: z.string().uuid().optional(),
-  leadItemId: z.string().uuid().optional(),
-  applyExistingRate: z.boolean().optional(),
-  quantity: z.string().optional(),
-});
-
-

@@ -24,8 +24,7 @@ export type CreatableSpecSelectProps = {
   disabled?: boolean;
   canCreate?: boolean;
   /**
-   * When true, new Grade/Finish values stay local until Save & Apply Rate
-   * (no immediate POST to master tables).
+   * Keep custom values local to the transaction.
    */
   draftOnly?: boolean;
   permissionHint?: string;

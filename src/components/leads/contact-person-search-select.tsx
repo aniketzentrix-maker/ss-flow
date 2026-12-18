@@ -26,6 +26,7 @@ type ContactPersonSearchSelectProps = {
   className?: string;
   disabled?: boolean;
   inputClassName?: string;
+  onCreateSupplier?: () => void;
 };
 
 function normalize(value: string | undefined | null) {
@@ -49,7 +50,7 @@ function optionLabel(customer: ContactPersonOption) {
   return person;
 }
 
-function matchesContactQuery(customer: ContactPersonOption, query: string) {
+export function matchesContactQuery(customer: ContactPersonOption, query: string) {
   const q = normalize(query);
   if (!q) return true;
 
@@ -81,6 +82,7 @@ export function ContactPersonSearchSelect({
   className = "",
   disabled = false,
   inputClassName = "",
+  onCreateSupplier,
 }: ContactPersonSearchSelectProps) {
   const inputId = useId();
   const listId = useId();
@@ -121,9 +123,10 @@ export function ContactPersonSearchSelect({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen]);
 
-  useEffect(() => {
+  function openList() {
     setHighlightIndex(0);
-  }, [value, isOpen]);
+    setIsOpen(true);
+  }
 
   function selectCustomer(customer: ContactPersonOption) {
     onSelectCustomer(customer.id);
@@ -147,12 +150,13 @@ export function ContactPersonSearchSelect({
         else onSelectCustomer("");
       }
     }
-    setIsOpen(true);
+    openList();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (!isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-      setIsOpen(true);
+      event.preventDefault();
+      openList();
       return;
     }
     if (!isOpen) return;
@@ -172,13 +176,22 @@ export function ContactPersonSearchSelect({
       selectCustomer(filtered[highlightIndex]);
       return;
     }
+    if (event.key === "Enter" && onCreateSupplier) {
+      event.preventDefault();
+      setIsOpen(false);
+      onCreateSupplier();
+      return;
+    }
     if (event.key === "Escape") {
+      event.stopPropagation();
       setIsOpen(false);
     }
   }
 
   return (
-    <div ref={containerRef} className={`relative w-full ${className}`}>
+    <div ref={containerRef} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+    }} className={`relative w-full ${className}`}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
         <input
@@ -186,6 +199,7 @@ export function ContactPersonSearchSelect({
           id={inputId}
           type="text"
           role="combobox"
+          aria-label={onCreateSupplier ? "Supplier" : "Contact person"}
           aria-expanded={isOpen}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -199,7 +213,7 @@ export function ContactPersonSearchSelect({
           value={value}
           placeholder={placeholder}
           autoComplete="off"
-          onFocus={() => setIsOpen(true)}
+          onFocus={openList}
           onChange={(event) => handleInputChange(event.target.value)}
           onKeyDown={handleKeyDown}
           className={
@@ -210,7 +224,7 @@ export function ContactPersonSearchSelect({
         {(value || selectedCustomerId) && !disabled ? (
           <button
             type="button"
-            aria-label="Clear contact person"
+            aria-label={onCreateSupplier ? "Clear supplier" : "Clear contact person"}
             onClick={clearSelection}
             className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:bg-muted/40 hover:text-foreground"
           >
@@ -220,14 +234,14 @@ export function ContactPersonSearchSelect({
       </div>
 
       {isOpen ? (
-        <div className="absolute z-40 mt-1 w-full overflow-hidden rounded-[12px] border border-border bg-card shadow-lg">
+        <div onMouseDown={event => event.preventDefault()} className="absolute z-40 mt-1 w-full overflow-hidden rounded-[12px] border border-border bg-card shadow-lg">
           <p className="border-b border-border px-3 py-2 text-[11px] text-muted">
-            Search by contact name or company — select to autofill details
+            {onCreateSupplier ? "Search by supplier, code, contact, phone or email" : "Search by contact name or company to autofill details"}
           </p>
           <ul id={listId} role="listbox" aria-labelledby={inputId} className="max-h-64 overflow-y-auto py-1">
             {filtered.length === 0 ? (
               <li className="px-3 py-4 text-center text-sm text-muted">
-                {value.trim()
+                {onCreateSupplier ? "No matching suppliers" : value.trim()
                   ? `No matches for “${value.trim()}”. Keep typing for a new contact.`
                   : "Start typing a contact name…"}
               </li>
@@ -267,6 +281,12 @@ export function ContactPersonSearchSelect({
               })
             )}
           </ul>
+          {onCreateSupplier && (
+            <button type="button" className="block w-full truncate border-t border-border px-3 py-3 text-left text-sm font-semibold text-accent hover:bg-accent-soft"
+              onClick={() => { setIsOpen(false); onCreateSupplier(); }}>
+              + Create supplier{value.trim() ? " - " + value.trim() : ""}
+            </button>
+          )}
         </div>
       ) : null}
     </div>
