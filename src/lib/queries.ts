@@ -239,8 +239,7 @@ export async function listOrders(
     supplierId?: string;
     plantId?: string;
     status?: string;
-    categoryId?: string;
-    materialId?: string;
+    materialIds?: string[];
     from?: string;
     to?: string;
   },
@@ -255,23 +254,15 @@ export async function listOrders(
   const plantId = filters?.plantId?.trim() || undefined;
   const supplierId = filters?.supplierId?.trim() || undefined;
   const status = filters?.status?.trim() || undefined;
-  const materialId = filters?.materialId?.trim() || undefined;
-  const categoryId = filters?.categoryId?.trim() || undefined;
   return prisma.purchaseOrder.findMany({
     where: {
-      ...(plantId ? { plantId } : { plantId: { in: plantIds } }),
+      plantId: { in: plantIds, equals: plantId },
+      NOT: { status: "deleted" },
       ...(supplierId ? { supplierId } : {}),
       ...(status ? { status } : {}),
       ...(createdAt ? { createdAt } : {}),
-      ...(materialId || categoryId
-        ? {
-          items: {
-            some: {
-              ...(materialId ? { materialId } : {}),
-              ...(categoryId ? { material: { categoryId } } : {}),
-            },
-          },
-        }
+      ...(filters?.materialIds !== undefined
+        ? { items: { some: { materialId: { in: filters.materialIds } } } }
         : {}),
     },
     include: { supplier: true, plant: true, items: true },
@@ -282,7 +273,7 @@ export async function listOrders(
 
 export async function orderDetail(id: string, plantIds: string[]) {
   return prisma.purchaseOrder.findFirst({
-    where: { id, plantId: { in: plantIds } },
+    where: { id, plantId: { in: plantIds }, status: { not: "deleted" } },
     include: {
       supplier: true,
       plant: true,

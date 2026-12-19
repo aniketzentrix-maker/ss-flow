@@ -1,16 +1,17 @@
 import { prisma } from "@/db";
-import { purchaseProductOptions } from "@/modules/procurement/domain";
+import { purchaseMaterialIds, purchaseProductOptions } from "@/modules/procurement/domain";
 import { materialOptions } from "@/modules/masters/material-options";
+import { PurchaseOrderRowActions } from "@/components/purchase-order-row-actions";
 import { PurchaseForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { DataTable } from "@/components/desk";
+import { PageHeader } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { labelFor, money, toneFor, when } from "@/lib/format";
 import { ensurePortalSupplierRecords } from "@/lib/masters";
-import { listAllMaterials, listAllSuppliers, listOrders, listPlants } from "@/lib/queries";
-import { listAllProductCategories } from "@/modules/masters/categories";
-import { listAllUnits } from "@/modules/masters/product-catalog";
+import { listAllSuppliers, listOrders, listPlants } from "@/lib/queries";
+import { listAllUnits, listDistinctCatalogProducts } from "@/modules/masters/product-catalog";
 
 export default async function OrdersPage({
   searchParams,
@@ -29,29 +30,29 @@ export default async function OrdersPage({
   const plantIds = await plantIdsForSession(session);
   await ensurePortalSupplierRecords(session.plantIds, session.userId);
   const filters = await searchParams;
-  const [options, orders, suppliers, materials, plants, units, categories, products] = await Promise.all([
+  const [options, suppliers, materials, plants, units, products] = await Promise.all([
     materialOptions(plantIds),
-    listOrders(plantIds, {
-      supplierId: filters.supplier,
-      plantId: filters.plant,
-      status: filters.status,
-      categoryId: filters.category,
-      materialId: filters.material,
-      from: filters.from,
-      to: filters.to,
-    }),
     listAllSuppliers(),
-    listAllMaterials({ purchaseOnly: false }),
+    prisma.materialMaster.findMany({
+      where: { plantId: { in: plantIds } },
+      select: {
+        id: true, plantId: true, code: true, active: true, purchaseUom: true, uom: true,
+        productVariant: { select: { productId: true } },
+      },
+    }),
     listPlants(plantIds),
     listAllUnits(),
-    listAllProductCategories(),
-    prisma.product.findMany({
-      where: { isActive: true, plantId: { in: plantIds } },
-      select: { id: true, plantId: true, sku: true, name: true, baseUnit: { select: { symbol: true } } },
-      orderBy: [{ name: "asc" }, { sku: "asc" }],
-    }),
+    plantIds.length ? listDistinctCatalogProducts({ plantIds }) : [],
   ]);
-  const purchaseMaterials = purchaseProductOptions(products, materials);
+  const orders = await listOrders(plantIds, {
+    supplierId: filters.supplier,
+    plantId: filters.plant,
+    status: filters.status,
+    materialIds: purchaseMaterialIds(products, materials, filters.material, filters.category),
+    from: filters.from,
+    to: filters.to,
+  });
+  const purchaseMaterials = purchaseProductOptions(products, materials.filter(m => m.active));
   const unitSymbols = [...new Set(units.map((row) => row.symbol.toUpperCase()))].sort();
   const plantNameById = new Map(plants.map((row) => [row.id, row.name]));
   return (
@@ -99,17 +100,14 @@ export default async function OrdersPage({
         </select>
         <select name="category" defaultValue={filters.category ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
           <option value="">All categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
+          <option value="trading">Trading</option>
+          <option value="manufactured">Manufactured</option>
         </select>
         <select name="material" defaultValue={filters.material ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
           <option value="">All materials</option>
-          {materials.map((m) => (
+          {purchaseMaterials.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name} ({m.code})
+              {m.name}
             </option>
           ))}
         </select>
@@ -119,22 +117,33 @@ export default async function OrdersPage({
           Filter
         </button>
       </form>
-      <SimpleTable
+      <DataTable<(typeof orders)[number]>
         emptyTitle="No purchase orders"
         emptyDetail="Create an order for incoming steel. Receipts update inventory when posted."
-        columns={["Number", "Supplier", "Status", "Expected", "Value"]}
-        rowKeys={orders.map((order) => order.id)}
-        rowHrefs={orders.map((order) => `/purchase-orders/${order.id}`)}
-        rows={orders.map((order) => {
-          const value = order.items.reduce((sum, item) => sum + Number(item.qty) * Number(item.rate), 0);
-          return [
-            order.number,
-            order.supplier.name,
-            <StatusBadge key={`${order.id}-s`} label={labelFor(order.status)} tone={toneFor(order.status)} />,
-            when(order.expectedDate),
-            money(value),
-          ];
-        })}
+        rows={orders}
+        getRowKey={order => order.id}
+        getRowHref={order => "/purchase-orders/" + order.id}
+        columns={[
+          { id: "number", header: "Number", cell: order => order.number },
+          { id: "supplier", header: "Supplier", cell: order => order.supplier.name },
+          {
+            id: "status", header: "Status",
+            cell: order => <StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />,
+          },
+          { id: "expected", header: "Expected", cell: order => when(order.expectedDate) },
+          {
+            id: "value", header: "Value",
+            cell: order => money(order.items.reduce((sum, item) => sum + Number(item.qty) * Number(item.rate), 0)),
+          },
+          {
+            id: "actions", header: "Actions", stopRowClick: true,
+            headerClassName: "w-28 text-right",
+            cell: order => (
+              <PurchaseOrderRowActions id={order.id} number={order.number}
+                canDelete={session.permissions.has("purchase.cancel")} />
+            ),
+          },
+        ]}
       />
     </div>
   );

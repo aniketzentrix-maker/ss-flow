@@ -31,7 +31,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const { supplier, plantId } = order;
   const [history, products, stock, options, units] = await Promise.all([
     prisma.purchaseOrder.findMany({
-      where: { plantId, supplierId: supplier.id, id: { not: id } },
+      where: { plantId, supplierId: supplier.id, id: { not: id }, status: { not: "deleted" } },
       orderBy: { createdAt: "desc" }, include: { items: true },
     }),
     prisma.product.findMany({

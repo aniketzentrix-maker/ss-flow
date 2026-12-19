@@ -18,7 +18,7 @@ async function documentFor(request: Request, context: Context) {
   const session = await requirePermission("purchase.manage");
   const { id } = await context.params;
   const order = await prisma.purchaseOrder.findFirst({
-    where: { id, plantId: { in: await plantIdsForSession(session) } },
+    where: { id, plantId: { in: await plantIdsForSession(session) }, status: { not: "deleted" } },
     include: { supplier: true, plant: true, items: { orderBy: { id: "asc" } } },
   });
   if (!order) throw new AppError(404, "NOT_FOUND", "Purchase order not found.");

@@ -8,6 +8,7 @@ import { deskNavForSession } from "@/lib/permissions";
 import {
   canEditPo,
   validRevisedQuantity,
+  purchaseMaterialIds,
   purchaseProductOptions,
   assertSameUom,
   assertWithinOutstanding,
@@ -363,6 +364,7 @@ test("PO edits accept existing and additional lines without changing supplier or
   for (const status of ["draft", "pending_approval", "approved", "sent", "partial", "received"]) {
     assert.equal(canEditPo(status), true);
   }
+  assert.equal(canEditPo("deleted"), false);
   assert.equal(canEditPo("cancelled"), false);
   assert.equal(canEditPo("unknown"), false);
 });
@@ -373,6 +375,18 @@ test("received PO revisions preserve posted quantities and reopen outstanding li
   assert.equal(validRevisedQuantity("500", "500", "510"), true);
   assert.equal(validRevisedQuantity("0", "500", "0"), false);
   assert.equal(derivePoReceiptStatus([{ qty: "500", receivedQty: "500" }, { qty: "10", receivedQty: "0" }]), "partial");
+});
+
+test("PO filters match catalog categories and historical variants by parent", () => {
+  const sheet = { id: "s", plantId: "a", sku: "SHEET", name: "Sheet", productType: "raw_material", supplyMode: "purchased" };
+  const products = [sheet, { ...sheet, id: "b", sku: "BLANK", name: "Blank", productType: "finished", supplyMode: "manufactured" }];
+  const base = { id: "base", plantId: "a", code: "sheet", productVariant: null };
+  const stock = [base, { ...base, id: "old", code: "other", productVariant: { productId: "s" } },
+    { ...base, id: "blank", code: "BLANK" }, { ...base, plantId: "b", id: "outside" }];
+  assert.equal(purchaseMaterialIds(products, stock), undefined);
+  assert.deepEqual(purchaseMaterialIds(products, stock, "s", "trading"), ["base", "old"]);
+  assert.deepEqual(purchaseMaterialIds(products, stock, "", "manufactured"), ["blank"]);
+  assert.deepEqual(purchaseMaterialIds(products, stock, "s", "manufactured"), []);
 });
 
 test("PO picker includes manufactured and catalog-only products without listing variants", () => {

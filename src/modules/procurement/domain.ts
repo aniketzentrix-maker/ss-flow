@@ -1,3 +1,4 @@
+import { inferBusinessKindForProduct } from "@/lib/domain/business-categories";
 import { toMilli } from "@/lib/domain/qty";
 
 export const PO_STATUSES = {
@@ -117,6 +118,25 @@ const CANCELLABLE: PoStatus[] = [
 
 export function canCancelPo(status: string) {
   return CANCELLABLE.includes(status as PoStatus);
+}
+
+// Match old variant stock records to their catalog parent without listing variants.
+export function purchaseMaterialIds(
+  products: (Parameters<typeof inferBusinessKindForProduct>[0] & { id: string; plantId: string })[],
+  materials: { id: string; plantId: string; code: string; productVariant: { productId: string } | null }[],
+  productId?: string,
+  category?: string,
+) {
+  if (!productId && !category) return undefined;
+  const selected = products.filter(p =>
+    (!productId || p.id === productId) && (!category || inferBusinessKindForProduct(p) === category),
+  );
+  const parents = new Set(selected.map(p => p.plantId + ":" + p.id));
+  const codes = new Set(selected.map(p => p.plantId + ":" + p.sku.trim().toUpperCase()));
+  return materials.filter(m =>
+    codes.has(m.plantId + ":" + m.code.trim().toUpperCase()) ||
+    (m.productVariant && parents.has(m.plantId + ":" + m.productVariant.productId)),
+  ).map(m => m.id);
 }
 
 export function purchaseProductOptions(

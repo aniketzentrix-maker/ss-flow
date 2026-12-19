@@ -23,7 +23,7 @@ type Tx = Prisma.TransactionClient;
 async function findPurchaseOrder(tx: Tx, session: SessionUser, orderId: string, include?: Prisma.PurchaseOrderInclude) {
   const plantIds = await plantIdsForSession(session);
   const order = await tx.purchaseOrder.findFirst({
-    where: { id: orderId, plantId: { in: plantIds } },
+    where: { id: orderId, plantId: { in: plantIds }, status: { not: "deleted" } },
     ...(include ? { include } : {}),
   });
   if (!order) throw new AppError(404, "NOT_FOUND", "Purchase order was not found.");
@@ -318,7 +318,7 @@ export async function submitPurchaseOrder(session: SessionUser, orderId: string,
         throw new AppError(409, "INVALID_STATE", "This order cannot be submitted.");
       }
       await tx.purchaseOrder.update({
-        where: { id: order.id },
+        where: { id: order.id, status: order.status },
         data: { status: PO_STATUSES.pendingApproval, submittedAt: new Date() },
       });
       await audit(tx, {
@@ -395,6 +395,32 @@ export async function sendPurchaseOrder(session: SessionUser, orderId: string, k
   });
 }
 
+export async function deletePurchaseOrder(session: SessionUser, orderId: string, key: string | null) {
+  allow(session, "purchase.manage");
+  allow(session, "purchase.cancel");
+  return runCommand({
+    userId: session.userId,
+    route: "purchase.delete." + orderId,
+    key,
+    run: async tx => {
+      const order = await findPurchaseOrder(tx, session, orderId);
+      const result = await tx.purchaseOrder.updateMany({
+        where: { id: order.id, plantId: order.plantId, status: order.status },
+        data: { status: "deleted" },
+      });
+      if (!result.count) throw new AppError(409, "INVALID_STATE", "Order changed. Refresh and try again.");
+      await audit(tx, {
+        userId: session.userId,
+        action: "purchase.delete",
+        resource: "purchase_order",
+        resourceId: order.id,
+        payload: { previousStatus: order.status, number: order.number },
+      });
+      return { id: order.id };
+    },
+  });
+}
+
 export async function cancelPurchaseOrder(
   session: SessionUser,
   orderId: string,
@@ -418,7 +444,7 @@ export async function cancelPurchaseOrder(
         throw new AppError(409, "INVALID_STATE", "Posted receipts exist; cancel is not allowed.");
       }
       await tx.purchaseOrder.update({
-        where: { id: order.id },
+        where: { id: order.id, status: order.status },
         data: {
           status: PO_STATUSES.cancelled,
           cancelledAt: new Date(),

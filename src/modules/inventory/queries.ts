@@ -1027,7 +1027,7 @@ export async function materialInventoryDetail(id: string, plantIds: string[]) {
       take: 30,
     }),
     prisma.purchaseOrderItem.findMany({
-      where: { materialId: id, order: { plantId: { in: plantIds } } },
+      where: { materialId: id, order: { plantId: { in: plantIds }, status: { not: "deleted" } } },
       include: { order: { include: { supplier: true } }, receiptItems: { include: { receipt: true, batch: { select: { id: true, batchNo: true } } } } },
       orderBy: { order: { createdAt: "desc" } },
       take: 30,

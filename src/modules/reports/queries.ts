@@ -130,6 +130,7 @@ export async function reportPurchaseOrders(plantIds: string[], filters: Purchase
   const q = filters.q?.trim();
   const orders = await prisma.purchaseOrder.findMany({
     where: {
+      NOT: { status: "deleted" },
       plantId: { in: plantIds },
       ...(filters.supplierId ? { supplierId: filters.supplierId } : {}),
       ...(filters.status ? { status: filters.status } : {}),

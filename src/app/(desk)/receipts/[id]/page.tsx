@@ -60,7 +60,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           labelFor(item.inspectionStatus),
         ])}
       />
-      <div className="flex flex-wrap gap-3">
+      {receipt.order.status !== "deleted" && <div className="flex flex-wrap gap-3">
         <Link
           className="inline-flex h-11 items-center rounded-[10px] border border-border bg-card px-4 text-sm font-medium"
           href={`/purchase-orders/${receipt.orderId}`}
@@ -70,7 +70,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
         {receipt.status === "draft" && (session.permissions.has("inventory.receive") || session.permissions.has("purchase.manage")) ? (
           <IdAction url={`/api/v1/purchasing/receipts/${receipt.id}/post`} label="Post to inventory" />
         ) : null}
-      </div>
+      </div>}
     </div>
   );
 }
