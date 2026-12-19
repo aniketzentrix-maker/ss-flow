@@ -956,7 +956,7 @@ export async function finishedBatches(plantIds: string[]) {
 
 export async function listSalesOrders(plantIds: string[]) {
   return prisma.salesOrder.findMany({
-    where: { plantId: { in: plantIds } },
+    where: { status: { not: "deleted" }, plantId: { in: plantIds } },
     include: { customer: true, items: { include: { product: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
@@ -970,7 +970,7 @@ export async function listSalesOrdersForCustomer(
   take = 8,
 ) {
   return prisma.salesOrder.findMany({
-    where: { plantId: { in: plantIds }, customerId },
+    where: { status: { not: "deleted" }, plantId: { in: plantIds }, customerId },
     include: {
       items: {
         include: { product: { select: { id: true, name: true } } },
@@ -984,7 +984,7 @@ export async function listSalesOrdersForCustomer(
 
 export async function salesOrderDetail(id: string, plantIds: string[]) {
   return prisma.salesOrder.findFirst({
-    where: { id, plantId: { in: plantIds } },
+    where: { status: { not: "deleted" }, id, plantId: { in: plantIds } },
     include: {
       customer: {
         include: {

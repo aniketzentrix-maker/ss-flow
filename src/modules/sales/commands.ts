@@ -24,7 +24,7 @@ async function recordStatus(
   await tx.salesOrderStatusEvent.create({
     data: { id: uuidv7(), orderId, fromStatus, toStatus, remarks, customerNote: customerNote ?? null, userId },
   });
-  await tx.salesOrder.update({ where: { id: orderId }, data: { status: toStatus } });
+  await tx.salesOrder.update({ where: { id: orderId, status: fromStatus ?? undefined }, data: { status: toStatus } });
   if (customerNote?.trim()) {
     const { queueCustomerNotification } = await import("@/modules/leads/customer-notify");
     const order = await tx.salesOrder.findUnique({
@@ -185,7 +185,7 @@ export async function submitSalesOrder(session: SessionUser, orderId: string, ke
     route: "sales.submit",
     key,
     run: async (tx) => {
-      const order = await tx.salesOrder.findFirst({ where: { id: orderId, plantId } });
+      const order = await tx.salesOrder.findFirst({ where: { id: orderId, plantId, status: { not: "deleted" } } });
       if (!order) throw new AppError(404, "NOT_FOUND", "Order not found.");
       if (order.status !== "draft") throw new AppError(409, "INVALID_STATE", "Only draft orders can be submitted.");
       await recordStatus(tx, order.id, session.userId, order.status, "submitted");
@@ -203,7 +203,7 @@ export async function approveSalesOrder(session: SessionUser, orderId: string, k
     key,
     run: async (tx) => {
       const order = await tx.salesOrder.findFirst({
-        where: { id: orderId, plantId },
+        where: { id: orderId, plantId, status: { not: "deleted" } },
         include: { items: { include: { product: true } } },
       });
       if (!order) throw new AppError(404, "NOT_FOUND", "Order not found.");
@@ -380,11 +380,39 @@ export async function holdSalesOrder(session: SessionUser, orderId: string, reas
     route: "sales.hold",
     key,
     run: async (tx) => {
-      const order = await tx.salesOrder.findFirst({ where: { id: orderId, plantId } });
+      const order = await tx.salesOrder.findFirst({ where: { id: orderId, plantId, status: { not: "deleted" } } });
       if (!order) throw new AppError(404, "NOT_FOUND", "Order not found.");
       await tx.salesOrder.update({ where: { id: order.id }, data: { onHoldReason: reason } });
       await recordStatus(tx, order.id, session.userId, order.status, "on_hold", reason);
       return { id: order.id, status: "on_hold" };
+    },
+  });
+}
+
+export async function deleteSalesOrder(session: SessionUser, orderId: string, key: string | null) {
+  allow(session, "sales.cancel");
+  const plantId = primaryPlant(session);
+  return runCommand({
+    userId: session.userId,
+    route: "sales.delete." + orderId,
+    key,
+    run: async tx => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id: orderId, plantId, status: { not: "deleted" } },
+        select: { id: true, number: true, status: true, _count: { select: {
+          shipments: true, productionOrders: true, requirements: true, materialRequests: true, jobCards: true,
+        } } },
+      });
+      if (!order) throw new AppError(404, "NOT_FOUND", "Sales order not found.");
+      if (Object.values(order._count).some(count => count > 0)) {
+        throw new AppError(409, "INVALID_STATE", "This order has linked materials, production or shipments and cannot be deleted.");
+      }
+      await recordStatus(tx, order.id, session.userId, order.status, "deleted");
+      await audit(tx, {
+        userId: session.userId, action: "sales.delete", resource: "sales_order", resourceId: order.id,
+        payload: { previousStatus: order.status, number: order.number },
+      });
+      return { id: order.id };
     },
   });
 }
@@ -397,7 +425,7 @@ export async function cancelSalesOrder(session: SessionUser, orderId: string, re
     route: "sales.cancel",
     key,
     run: async (tx) => {
-      const order = await tx.salesOrder.findFirst({ where: { id: orderId, plantId } });
+      const order = await tx.salesOrder.findFirst({ where: { id: orderId, plantId, status: { not: "deleted" } } });
       if (!order) throw new AppError(404, "NOT_FOUND", "Order not found.");
       await recordStatus(tx, order.id, session.userId, order.status, "cancelled", reason);
       return { id: order.id, status: "cancelled" };
@@ -422,7 +450,7 @@ export async function updateSalesOrderDeliveryDates(
     run: async (tx) => {
       const plantId = primaryPlant(session);
       const order = await tx.salesOrder.findFirst({
-        where: { id: orderId, plantId },
+        where: { id: orderId, plantId, status: { not: "deleted" } },
       });
       if (!order) throw new AppError(404, "NOT_FOUND", "Sales order not found.");
 

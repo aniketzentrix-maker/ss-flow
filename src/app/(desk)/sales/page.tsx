@@ -1,7 +1,9 @@
 import { SalesOrderForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
 import { CustomerForm } from "@/components/master-forms";
-import { EmptyState, PageHeader, SimpleTable } from "@/components/ui";
+import { DataTable } from "@/components/desk";
+import { SalesOrderRowActions } from "@/components/sales-order-row-actions";
+import { EmptyState, PageHeader } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { labelFor, toneFor, when } from "@/lib/format";
@@ -38,20 +40,29 @@ export default async function SalesPage() {
           action={session.permissions.has("dispatch.manage") ? <CreateDialog label="Create customer" title="Create customer"><CustomerForm /></CreateDialog> : undefined}
         />
       ) : (
-        <SimpleTable
+        <DataTable<(typeof orders)[number]>
           emptyTitle="No sales orders yet"
           emptyDetail="Create a draft order, submit, then approve to run MRP."
-          columns={["Number", "Customer", "Status", "Required", "Promised", "Lines"]}
-          rowKeys={orders.map((order) => order.id)}
-          rowHrefs={orders.map((order) => `/sales/${order.id}`)}
-          rows={orders.map((order) => [
-            order.number,
-            order.customer.name,
-            <StatusBadge key={`${order.id}-s`} label={labelFor(order.status)} tone={toneFor(order.status)} />,
-            order.requiredDeliveryDate ? when(order.requiredDeliveryDate) : "—",
-            when(order.promisedDate),
-            String(order.items.length),
-          ])}
+          rows={orders}
+          getRowKey={order => order.id}
+          getRowHref={order => "/sales/" + order.id}
+          columns={[
+            { id: "number", header: "Number", cell: order => order.number },
+            { id: "customer", header: "Customer", cell: order => order.customer.name },
+            {
+              id: "status", header: "Status",
+              cell: order => <StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />,
+            },
+            { id: "required", header: "Required", cell: order => when(order.requiredDeliveryDate) },
+            { id: "promised", header: "Promised", cell: order => when(order.promisedDate) },
+            {
+              id: "actions", header: "Actions", headerClassName: "w-28 text-right", stopRowClick: true,
+              cell: order => (
+                <SalesOrderRowActions id={order.id} number={order.number}
+                  canDelete={session.permissions.has("sales.cancel")} />
+              ),
+            },
+          ]}
         />
       )}
     </div>
