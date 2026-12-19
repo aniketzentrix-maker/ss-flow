@@ -1,3 +1,6 @@
+import { ListingCards } from "@/components/listing-cards";
+import { ListingPagination } from "@/components/listing-pagination";
+import { listPage, pageRows } from "@/lib/listing";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryBarChart } from "@/components/inventory/qty-bars";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
@@ -9,7 +12,7 @@ import { inventoryFilterOptions, inventoryOverview, listFactoryStock, listReorde
 export default async function InventoryReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<InventorySearchParams>;
+  searchParams: Promise<InventorySearchParams & { qcPage?: string }>;
 }) {
   const session = await requirePage("inventory.view");
   const plantIds = await plantIdsForSession(session);
@@ -22,6 +25,8 @@ export default async function InventoryReportsPage({
     listReorderAlerts(filters),
     inventoryFilterOptions(plantIds),
   ]);
+  const qcPage = listPage(params.qcPage);
+  const qc = register.filter(row => Number(row.qcHold) > 0 || Number(row.rejected) > 0);
   const canExport = session.permissions.has("report.export");
   const exportQuery = new URLSearchParams(
     Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])),
@@ -44,7 +49,8 @@ export default async function InventoryReportsPage({
         ) : null
       }
     >
-      <InventoryFilterBar action="/inventory/reports" fields={["plant", "category", "material", "from", "to"]} options={options} />
+      <ListingCards cards={[["Factories", factories.length], ["Stock entries", register.length], ["QC hold or rejected", qc.length], ["Alerts", alerts.total]]} />
+      <InventoryFilterBar action="/inventory/reports" fields={["q", "plant", "category", "material", "from", "to"]} options={options} />
       <div className="grid gap-4 lg:grid-cols-2">
         <InventoryBarChart title="Quantity by factory" items={overview.byPlant} />
         <InventoryBarChart title="Quantity by category" items={overview.byCategory} />
@@ -74,11 +80,12 @@ export default async function InventoryReportsPage({
             { id: "hold", header: "QC hold", cell: (row) => formatQty(row.qcHold, row.uom) },
             { id: "rejected", header: "Rejected", cell: (row) => formatQty(row.rejected, row.uom) },
           ]}
-          rows={register.filter((row) => Number(row.qcHold) > 0 || Number(row.rejected) > 0)}
+          rows={pageRows(qc, qcPage, filters.pageSize)}
           getRowKey={(row) => `${row.plantId}-${row.materialId}`}
           getRowHref={(row) => `/inventory/materials/${row.materialId}`}
           emptyTitle="No QC-hold or rejected stock"
         />
+        <ListingPagination path="/inventory/reports" filters={params} pageKey="qcPage" page={qcPage} pageSize={filters.pageSize} total={qc.length} noun="QC entries" />
       </section>
       <section className="space-y-3">
         <h2 className="font-semibold">Reorder and shortage</h2>
@@ -93,6 +100,7 @@ export default async function InventoryReportsPage({
           getRowKey={(row) => `${row.plantId}-${row.materialId}`}
           emptyTitle="No shortages"
         />
+        <ListingPagination path="/inventory/reports" filters={params} page={filters.page} pageSize={filters.pageSize} total={alerts.total} noun="alerts" />
       </section>
     </DeskListShell>
   );

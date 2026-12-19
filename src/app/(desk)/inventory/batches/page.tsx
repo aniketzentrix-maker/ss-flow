@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
@@ -20,13 +21,14 @@ export default async function MaterialBatchesPage({
 
   return (
     <DeskListShell title="Material batches" detail="Supplier batches and heat numbers stay distinct even when grade and size match.">
+      <InventoryCards label="Batches" list={list} />
       <InventoryFilterBar
         action="/inventory/batches"
         fields={["q", "plant", "category", "material", "grade", "status"]}
+        statusOptions={["pending", "pass", "rejected"].map(value => ({ value, label: labelFor(value) }))}
         options={options}
         searchPlaceholder="Batch, heat, supplier batch, or SKU"
       />
-      <p className="text-sm text-muted">{list.total} batches</p>
       <DataTable
         columns={[
           { id: "batch", header: "Batch", cell: (row) => row.batchNo },

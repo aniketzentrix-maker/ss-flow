@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { CreateDialog } from "@/components/create-dialog";
 import { MoveForm } from "@/components/forms";
 import { DataTable, DeskListShell } from "@/components/desk";
@@ -42,6 +43,7 @@ export default async function TransferPage({
         </span>
       }
     >
+      <InventoryCards label="Transfers" list={list} />
       <InventoryFilterBar
         action="/inventory/transfer"
         fields={["q", "status"]}
@@ -53,7 +55,6 @@ export default async function TransferPage({
           { value: "cancelled", label: "Cancelled" },
         ]}
       />
-      <p className="text-sm text-muted">{list.total} inter-factory transfers</p>
       <DataTable
         columns={[
           { id: "when", header: "Created", cell: (row) => when(row.when) },

@@ -1,3 +1,4 @@
+import { listPage } from "@/lib/listing";
 import { STOCK_STATUSES, type StockStatus } from "@/modules/inventory/status";
 import { MOVEMENT_TYPES, REGISTER_SORTS, type RegisterSort } from "@/modules/inventory/constants";
 import type { MovementType } from "@/lib/domain/buckets";
@@ -79,7 +80,7 @@ export function parseInventoryFilters(params: InventorySearchParams, allowedPlan
   const movementType = trim(params.type);
   const sort = REGISTER_SORTS.includes(params.sort as RegisterSort) ? (params.sort as RegisterSort) : "name";
   const dir = params.dir === "desc" ? "desc" : params.dir === "asc" ? "asc" : sort === "name" || sort === "code" ? "asc" : "desc";
-  const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const page = listPage(params.page);
   const requestedSize = Number.parseInt(params.pageSize ?? "25", 10);
   const pageSize = PAGE_SIZES.includes(requestedSize) ? requestedSize : 25;
   return {

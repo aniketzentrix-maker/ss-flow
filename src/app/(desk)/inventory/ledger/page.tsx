@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
@@ -39,6 +40,7 @@ export default async function StockMovementsPage({
         ) : null
       }
     >
+      <InventoryCards label="Movements" list={list} />
       <InventoryFilterBar
         action="/inventory/ledger"
         fields={["q", "plant", "category", "material", "type", "from", "to", "ref"]}
@@ -46,7 +48,6 @@ export default async function StockMovementsPage({
         typeOptions={MOVEMENT_TYPES.map((type) => ({ value: type, label: MOVEMENT_TYPE_LABELS[type] }))}
         searchPlaceholder="Material, batch, or heat"
       />
-      <p className="text-sm text-muted">{list.total} movements</p>
       <DataTable
         columns={[
           { id: "when", header: "When", cell: (row) => when(row.when) },

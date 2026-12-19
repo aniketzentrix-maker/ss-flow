@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
@@ -24,6 +25,7 @@ export default async function InventoryQcPage({
       title="QC & inspection"
       detail="Incoming inspections opened by posted GRNs. QC-hold stock is not available to reserve or consume until an authorized release."
     >
+      <InventoryCards label="Inspections" list={list} />
       <InventoryFilterBar
         action="/inventory/qc"
         fields={["q", "plant", "category", "material", "status"]}
@@ -37,7 +39,6 @@ export default async function InventoryQcPage({
         ]}
         searchPlaceholder="Material, batch, or heat"
       />
-      <p className="text-sm text-muted">{list.total} inspections</p>
       <DataTable
         columns={[
           { id: "when", header: "Opened", cell: (row) => when(row.when) },

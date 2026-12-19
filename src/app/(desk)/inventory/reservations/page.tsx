@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
@@ -20,6 +21,7 @@ export default async function ReservationsPage({
 
   return (
     <DeskListShell title="Stock reservations" detail="Available quantity is reduced when stock is reserved for a sales order or job. QC-hold and rejected buckets cannot be reserved.">
+      <InventoryCards label="Reservations" list={list} />
       <InventoryFilterBar
         action="/inventory/reservations"
         fields={["q", "plant", "category", "material", "status"]}
@@ -29,7 +31,6 @@ export default async function ReservationsPage({
           { value: "issued", label: "Issued" },
         ]}
       />
-      <p className="text-sm text-muted">{list.total} reservations</p>
       <DataTable
         columns={[
           { id: "when", header: "When", cell: (row) => when(row.when) },

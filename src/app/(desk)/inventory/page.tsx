@@ -38,6 +38,7 @@ export default async function InventoryOverviewPage({
     category: filters.categoryId,
     material: filters.materialId,
     grade: filters.grade,
+    q: filters.q,
     status: filters.status,
     from: params.from,
     to: params.to,
@@ -83,7 +84,7 @@ export default async function InventoryOverviewPage({
     >
       <InventoryFilterBar
         action="/inventory"
-        fields={["plant", "category", "material", "grade", "status", "from", "to"]}
+        fields={["q", "plant", "category", "material", "grade", "status", "from", "to"]}
         options={options}
       />
       <section className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(168px,1fr))]">

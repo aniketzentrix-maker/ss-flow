@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { CreateDialog } from "@/components/create-dialog";
 import { MoveForm } from "@/components/forms";
 import { DataTable, DeskListShell } from "@/components/desk";
@@ -41,6 +42,7 @@ export default async function AdjustPage({
         </CreateDialog>
       }
     >
+      <InventoryCards label="Adjustments" list={list} />
       <InventoryFilterBar action="/inventory/adjust" fields={["q", "plant", "material", "from", "to"]} options={options} />
       <p className="text-sm text-muted">{list.total} posted adjustments. There is no separate approval queue — posting requires inventory.move.</p>
       <DataTable

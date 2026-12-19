@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { Suspense } from "react";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
@@ -41,6 +42,7 @@ export default async function StockRegisterPage({
       }
     >
       <Suspense>
+        <InventoryCards label="Stock entries" list={list} />
         <InventoryFilterBar
           action="/inventory/register"
           fields={["q", "plant", "category", "material", "grade", "form", "uom", "status", "thickness", "minAvailable", "maxAvailable"]}
@@ -48,7 +50,6 @@ export default async function StockRegisterPage({
           searchPlaceholder="Material name or SKU"
         />
       </Suspense>
-      <p className="text-sm text-muted">{list.total} matching materials</p>
       <DataTable
         columns={[
           { id: "code", header: <SortHeader action="/inventory/register" id="code" label="SKU" />, cell: (row) => row.code },

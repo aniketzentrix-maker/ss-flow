@@ -49,6 +49,7 @@ function materialWhere(filters: InventoryFilters): Prisma.MaterialMasterWhereInp
   if (filters.q) {
     and.push({
       OR: [
+        { batches: { some: { plantId: { in: filters.plantIds }, batchNo: { contains: filters.q, mode: "insensitive" } } } },
         { name: { contains: filters.q, mode: "insensitive" } },
         { code: { contains: filters.q, mode: "insensitive" } },
       ],
@@ -346,12 +347,19 @@ export function serializeRegisterRow(row: AggregatedSku) {
   };
 }
 
+function tally(values: string[]) {
+  const counts: Record<string, number> = {};
+  for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
+  return counts;
+}
+
 export async function listStockRegister(filters: InventoryFilters) {
   const rows = await aggregateStock(filters);
   const total = rows.length;
   const start = (filters.page - 1) * filters.pageSize;
   return {
     total,
+    counts: tally(rows.map(row => row.status)),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.slice(start, start + filters.pageSize).map(serializeRegisterRow),
@@ -527,7 +535,7 @@ export async function listFactoryStock(filters: InventoryFilters) {
       },
       skuCount: items.length,
       lowStock: items.filter((row) => row.status === "low_stock").length,
-      rows: items.slice(0, 25).map(serializeRegisterRow),
+      rows: items.slice((filters.page - 1) * filters.pageSize, filters.page * filters.pageSize).map(serializeRegisterRow),
     };
   });
 }
@@ -559,11 +567,12 @@ export async function listMaterialBatches(filters: InventoryFilters) {
     });
   }
   const where: Prisma.MaterialBatchWhereInput = {
+    qualityStatus: filters.rawStatus || undefined,
     plantId: { in: filters.plantIds },
     ...(and.length ? { AND: and } : {}),
   };
-  const [total, rows] = await Promise.all([
-    prisma.materialBatch.count({ where }),
+  const [groups, rows] = await Promise.all([
+    prisma.materialBatch.groupBy({ by: ["qualityStatus"], where, _count: true }),
     prisma.materialBatch.findMany({
       where,
       include: {
@@ -572,13 +581,14 @@ export async function listMaterialBatches(filters: InventoryFilters) {
         location: { include: { warehouse: true } },
         balances: true,
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (filters.page - 1) * filters.pageSize,
       take: filters.pageSize,
     }),
   ]);
   return {
-    total,
+    total: groups.reduce((sum, row) => sum + row._count, 0),
+    counts: Object.fromEntries(groups.map(row => [row.qualityStatus, row._count])),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.map((batch) => {
@@ -621,7 +631,7 @@ export async function listStockMovements(filters: InventoryFilters) {
       ? {
           OR: [
             { reason: { contains: filters.reference, mode: "insensitive" } },
-            { referenceId: filters.reference },
+            ...(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(filters.reference) ? [{ referenceId: filters.reference }] : []),
           ],
         }
       : {}),
@@ -639,13 +649,13 @@ export async function listStockMovements(filters: InventoryFilters) {
                   ],
                 }
               : {}),
-            material: filters.categoryId || filters.form || filters.uom ? materialWhere(filters) : undefined,
+            material: filters.categoryId || filters.form || filters.uom ? materialWhere({ ...filters, q: undefined }) : undefined,
           },
         }
       : {}),
   };
-  const [total, rows] = await Promise.all([
-    prisma.stockLedger.count({ where }),
+  const [groups, rows] = await Promise.all([
+    prisma.stockLedger.groupBy({ by: ["movementType"], where, _count: true }),
     prisma.stockLedger.findMany({
       where,
       include: {
@@ -658,7 +668,7 @@ export async function listStockMovements(filters: InventoryFilters) {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (filters.page - 1) * filters.pageSize,
       take: filters.pageSize,
     }),
@@ -679,7 +689,8 @@ export async function listStockMovements(filters: InventoryFilters) {
     locations.map((row) => [row.id, `${row.warehouse.plant.name} · ${row.warehouse.code} / ${row.code}`]),
   );
   return {
-    total,
+    total: groups.reduce((sum, row) => sum + row._count, 0),
+    counts: Object.fromEntries(groups.map(row => [row.movementType, row._count])),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.map((row) => ({
@@ -753,6 +764,14 @@ export async function stockMovementDetail(id: string, plantIds: string[]) {
   };
 }
 
+function batchFilter(filters: InventoryFilters): Prisma.MaterialBatchWhereInput {
+  const search = { contains: filters.q, mode: "insensitive" as const };
+  return {
+    material: materialWhere({ ...filters, q: undefined, status: undefined }),
+    OR: filters.q ? [{ batchNo: search }, { material: { name: search } }, { material: { code: search } }] : undefined,
+  };
+}
+
 export async function listInventoryQc(filters: InventoryFilters) {
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const where: Prisma.QcInspectionWhereInput = {
@@ -764,11 +783,11 @@ export async function listInventoryQc(filters: InventoryFilters) {
         : {}),
     kind: "incoming",
     ...(filters.materialId || filters.categoryId || filters.q
-      ? { batch: { material: materialWhere({ ...filters, status: undefined }) } }
+      ? { batch: batchFilter(filters) }
       : {}),
   };
-  const [total, rows] = await Promise.all([
-    prisma.qcInspection.count({ where }),
+  const [groups, rows] = await Promise.all([
+    prisma.qcInspection.groupBy({ by: ["status"], where, _count: true }),
     prisma.qcInspection.findMany({
       where,
       include: {
@@ -787,13 +806,14 @@ export async function listInventoryQc(filters: InventoryFilters) {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (filters.page - 1) * filters.pageSize,
       take: filters.pageSize,
     }),
   ]);
   return {
-    total,
+    total: groups.reduce((sum, row) => sum + row._count, 0),
+    counts: Object.fromEntries(groups.map(row => [row.status, row._count])),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.map((row) => {
@@ -837,11 +857,11 @@ export async function listReservations(filters: InventoryFilters) {
     plantId: { in: filters.plantIds },
     ...(filters.rawStatus && ["active", "issued"].includes(filters.rawStatus) ? { status: filters.rawStatus } : {}),
     ...(filters.materialId || filters.categoryId || filters.q
-      ? { batch: { material: materialWhere({ ...filters, status: undefined }) } }
+      ? { batch: batchFilter(filters) }
       : {}),
   };
-  const [total, rows] = await Promise.all([
-    prisma.stockReservation.count({ where }),
+  const [groups, rows] = await Promise.all([
+    prisma.stockReservation.groupBy({ by: ["status"], where, _count: true }),
     prisma.stockReservation.findMany({
       where,
       include: {
@@ -849,7 +869,7 @@ export async function listReservations(filters: InventoryFilters) {
         plant: { select: { name: true } },
         salesOrderItem: { include: { order: { select: { id: true, number: true } } } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (filters.page - 1) * filters.pageSize,
       take: filters.pageSize,
     }),
@@ -863,7 +883,8 @@ export async function listReservations(filters: InventoryFilters) {
     : [];
   const locationLabel = new Map(locations.map((row) => [row.id, `${row.warehouse.code} / ${row.code}`]));
   return {
-    total,
+    total: groups.reduce((sum, row) => sum + row._count, 0),
+    counts: Object.fromEntries(groups.map(row => [row.status, row._count])),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.map((row) => ({
@@ -889,7 +910,7 @@ export async function listReservations(filters: InventoryFilters) {
 export async function listInterFactoryTransfers(filters: InventoryFilters) {
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const where: Prisma.StockTransferWhereInput = {
-    OR: [{ sourcePlantId: { in: filters.plantIds } }, { destinationPlantId: { in: filters.plantIds } }],
+    AND: [{ OR: [{ sourcePlantId: { in: filters.plantIds } }, { destinationPlantId: { in: filters.plantIds } }] }],
     ...(filters.rawStatus && ["draft", "approved", "in_transit", "received", "cancelled"].includes(filters.rawStatus)
       ? { status: filters.rawStatus }
       : {}),
@@ -905,8 +926,8 @@ export async function listInterFactoryTransfers(filters: InventoryFilters) {
         }
       : {}),
   };
-  const [total, rows] = await Promise.all([
-    prisma.stockTransfer.count({ where }),
+  const [groups, rows] = await Promise.all([
+    prisma.stockTransfer.groupBy({ by: ["status"], where, _count: true }),
     prisma.stockTransfer.findMany({
       where,
       include: {
@@ -916,13 +937,14 @@ export async function listInterFactoryTransfers(filters: InventoryFilters) {
         sourceLocation: { include: { warehouse: true } },
         destLocation: { include: { warehouse: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (filters.page - 1) * filters.pageSize,
       take: filters.pageSize,
     }),
   ]);
   return {
-    total,
+    total: groups.reduce((sum, row) => sum + row._count, 0),
+    counts: Object.fromEntries(groups.map(row => [row.status, row._count])),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.map((row) => ({
@@ -995,7 +1017,7 @@ export async function listReorderAlerts(filters: InventoryFilters) {
     })
     .filter((row) => row.severity !== "ok" || filters.status);
   const start = (filters.page - 1) * filters.pageSize;
-  return { total: alerts.length, page: filters.page, pageSize: filters.pageSize, rows: alerts.slice(start, start + filters.pageSize) };
+  return { total: alerts.length, counts: tally(alerts.map(row => row.severity)), page: filters.page, pageSize: filters.pageSize, rows: alerts.slice(start, start + filters.pageSize) };
 }
 
 export async function materialInventoryDetail(id: string, plantIds: string[]) {

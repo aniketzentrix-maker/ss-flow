@@ -1,3 +1,5 @@
+import { InventoryPager } from "@/components/inventory/pager";
+import { ListingCards } from "@/components/listing-cards";
 import Link from "next/link";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
@@ -20,7 +22,9 @@ export default async function StockByFactoryPage({
 
   return (
     <DeskListShell title="Stock overview" detail="Totals are summed from posted stock rows for the active plant.">
-      <InventoryFilterBar action="/inventory/factories" fields={["category", "material", "grade", "status"]} options={options} />
+      <ListingCards cards={[["Factories", factories.length], ["Stock entries", factories.reduce((n, f) => n + f.skuCount, 0)],
+        ["Low stock", factories.reduce((n, f) => n + f.lowStock, 0)]]} />
+      <InventoryFilterBar action="/inventory/factories" fields={["q", "category", "material", "grade", "status"]} options={options} />
       <div className="space-y-8">
         {factories.map((factory) => (
           <section key={factory.id} className="space-y-3">
@@ -62,6 +66,7 @@ export default async function StockByFactoryPage({
               emptyTitle="No stock at this factory"
               emptyDetail="Posted receipts and production output appear here."
             />
+            <InventoryPager action="/inventory/factories" page={filters.page} pageSize={filters.pageSize} total={factory.skuCount} />
           </section>
         ))}
       </div>

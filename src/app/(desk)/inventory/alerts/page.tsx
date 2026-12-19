@@ -1,3 +1,4 @@
+import { InventoryCards } from "@/components/listing-cards";
 import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
@@ -24,6 +25,7 @@ export default async function ReorderAlertsPage({
       title="Reorder & shortage alerts"
       detail="Shortage uses available-to-promise against the material reorder or minimum stock level. Open PO remaining quantity is incoming only — it is not physical stock."
     >
+      <InventoryCards label="Alerts" list={list} />
       <InventoryFilterBar
         action="/inventory/alerts"
         fields={["q", "plant", "category", "material", "status"]}

@@ -11,7 +11,7 @@ function readFilters(form: HTMLFormElement, reset = false) {
   for (const [name, raw] of new FormData(form)) {
     const value = String(raw).trim();
     if (!value) continue;
-    const context = name === "view" || name === "tab";
+    const context = ["view", "tab", "pageSize", "sort", "dir"].includes(name);
     if (!context && reset) continue;
     if (!context) active = true;
     params.append(name, value);
