@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useRef } from "react";
+import { AutoFilters } from "@/components/auto-filters";
+import { useSearchParams } from "next/navigation";
 import { controlClass } from "@/components/ui";
 import { STOCK_STATUSES } from "@/modules/inventory/status";
 import { PRODUCT_FORMS } from "@/lib/domain/master-entities";
@@ -51,29 +50,7 @@ export function InventoryFilterBar({
   typeOptions?: { value: string; label: string }[];
   searchPlaceholder?: string;
 }) {
-  const router = useRouter();
   const params = useSearchParams();
-  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const urlQuery = params.get("q") ?? "";
-
-  function push(next: URLSearchParams) {
-    next.delete("page");
-    const qs = next.toString();
-    router.push(qs ? `${action}?${qs}` : action);
-  }
-
-  function update(key: string, value: string) {
-    const next = new URLSearchParams(params.toString());
-    if (value) next.set(key, value);
-    else next.delete(key);
-    push(next);
-  }
-
-  function onSearch(value: string) {
-    if (debounce.current) clearTimeout(debounce.current);
-    debounce.current = setTimeout(() => update("q", value.trim()), 300);
-  }
-
   const active = fields
     .map((field) => {
       const value = params.get(field);
@@ -85,17 +62,17 @@ export function InventoryFilterBar({
   const selectClass = `${controlClass} h-10`;
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <AutoFilters action={action} className="space-y-3 rounded-xl border border-border bg-card p-4">
       <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         {fields.includes("q") ? (
           <label className={`${fieldClass} md:col-span-2`}>
             <span className="font-medium">Search</span>
             <input
-              key={urlQuery}
+              name="q"
               className={selectClass}
-              defaultValue={urlQuery}
+              defaultValue={params.get("q") ?? ""}
               placeholder={searchPlaceholder}
-              onChange={(event) => onSearch(event.target.value)}
+
             />
           </label>
         ) : null}
@@ -103,7 +80,7 @@ export function InventoryFilterBar({
         {fields.includes("category") ? (
           <label className={fieldClass}>
             <span className="font-medium">Category</span>
-            <select className={selectClass} value={params.get("category") ?? ""} onChange={(e) => update("category", e.target.value)}>
+            <select className={selectClass} name="category" defaultValue={params.get("category") ?? ""}>
               <option value="">All categories</option>
               {options.categories.map((category) => (
                 <option key={category.id} value={category.id}>
@@ -116,7 +93,7 @@ export function InventoryFilterBar({
         {fields.includes("material") ? (
           <label className={fieldClass}>
             <span className="font-medium">Material</span>
-            <select className={selectClass} value={params.get("material") ?? ""} onChange={(e) => update("material", e.target.value)}>
+            <select className={selectClass} name="material" defaultValue={params.get("material") ?? ""}>
               <option value="">All materials</option>
               {options.materials.map((material) => (
                 <option key={material.id} value={material.id}>
@@ -129,7 +106,7 @@ export function InventoryFilterBar({
         {fields.includes("grade") ? (
           <label className={fieldClass}>
             <span className="font-medium">Grade</span>
-            <select className={selectClass} value={params.get("grade") ?? ""} onChange={(e) => update("grade", e.target.value)}>
+            <select className={selectClass} name="grade" defaultValue={params.get("grade") ?? ""}>
               <option value="">All grades</option>
               {options.grades.map((grade) => (
                 <option key={grade} value={grade}>
@@ -142,7 +119,7 @@ export function InventoryFilterBar({
         {fields.includes("form") ? (
           <label className={fieldClass}>
             <span className="font-medium">Product form</span>
-            <select className={selectClass} value={params.get("form") ?? ""} onChange={(e) => update("form", e.target.value)}>
+            <select className={selectClass} name="form" defaultValue={params.get("form") ?? ""}>
               <option value="">All forms</option>
               {(options.forms?.length ? options.forms : PRODUCT_FORMS).map((form) => (
                 <option key={form} value={form}>
@@ -155,7 +132,7 @@ export function InventoryFilterBar({
         {fields.includes("uom") ? (
           <label className={fieldClass}>
             <span className="font-medium">Unit</span>
-            <select className={selectClass} value={params.get("uom") ?? ""} onChange={(e) => update("uom", e.target.value)}>
+            <select className={selectClass} name="uom" defaultValue={params.get("uom") ?? ""}>
               <option value="">All units</option>
               {options.uoms.map((uom) => (
                 <option key={uom} value={uom}>
@@ -168,7 +145,7 @@ export function InventoryFilterBar({
         {fields.includes("status") ? (
           <label className={fieldClass}>
             <span className="font-medium">Status</span>
-            <select className={selectClass} value={params.get("status") ?? ""} onChange={(e) => update("status", e.target.value)}>
+            <select className={selectClass} name="status" defaultValue={params.get("status") ?? ""}>
               <option value="">All statuses</option>
               {statusOptions.map((status) => (
                 <option key={status.value} value={status.value}>
@@ -181,7 +158,7 @@ export function InventoryFilterBar({
         {fields.includes("type") ? (
           <label className={fieldClass}>
             <span className="font-medium">Movement type</span>
-            <select className={selectClass} value={params.get("type") ?? ""} onChange={(e) => update("type", e.target.value)}>
+            <select className={selectClass} name="type" defaultValue={params.get("type") ?? ""}>
               <option value="">All types</option>
               {typeOptions.map((type) => (
                 <option key={type.value} value={type.value}>
@@ -194,37 +171,37 @@ export function InventoryFilterBar({
         {fields.includes("from") ? (
           <label className={fieldClass}>
             <span className="font-medium">From</span>
-            <input type="date" className={selectClass} value={params.get("from") ?? ""} onChange={(e) => update("from", e.target.value)} />
+            <input type="date" className={selectClass} name="from" defaultValue={params.get("from") ?? ""} />
           </label>
         ) : null}
         {fields.includes("to") ? (
           <label className={fieldClass}>
             <span className="font-medium">To</span>
-            <input type="date" className={selectClass} value={params.get("to") ?? ""} onChange={(e) => update("to", e.target.value)} />
+            <input type="date" className={selectClass} name="to" defaultValue={params.get("to") ?? ""} />
           </label>
         ) : null}
         {fields.includes("minAvailable") ? (
           <label className={fieldClass}>
             <span className="font-medium">Min available</span>
-            <input className={selectClass} defaultValue={params.get("minAvailable") ?? ""} onBlur={(e) => update("minAvailable", e.target.value.trim())} inputMode="decimal" />
+            <input className={selectClass} name="minAvailable" defaultValue={params.get("minAvailable") ?? ""} inputMode="decimal" />
           </label>
         ) : null}
         {fields.includes("maxAvailable") ? (
           <label className={fieldClass}>
             <span className="font-medium">Max available</span>
-            <input className={selectClass} defaultValue={params.get("maxAvailable") ?? ""} onBlur={(e) => update("maxAvailable", e.target.value.trim())} inputMode="decimal" />
+            <input className={selectClass} name="maxAvailable" defaultValue={params.get("maxAvailable") ?? ""} inputMode="decimal" />
           </label>
         ) : null}
         {fields.includes("thickness") ? (
           <label className={fieldClass}>
             <span className="font-medium">Thickness</span>
-            <input className={selectClass} defaultValue={params.get("thickness") ?? ""} onBlur={(e) => update("thickness", e.target.value.trim())} inputMode="decimal" />
+            <input className={selectClass} name="thickness" defaultValue={params.get("thickness") ?? ""} inputMode="decimal" />
           </label>
         ) : null}
         {fields.includes("ref") ? (
           <label className={fieldClass}>
             <span className="font-medium">Reference</span>
-            <input className={selectClass} defaultValue={params.get("ref") ?? ""} onBlur={(e) => update("ref", e.target.value.trim())} />
+            <input className={selectClass} name="ref" defaultValue={params.get("ref") ?? ""} />
           </label>
         ) : null}
       </div>
@@ -236,10 +213,7 @@ export function InventoryFilterBar({
         ) : (
           <p className="text-sm text-muted">No filters applied</p>
         )}
-        <Link href={action} className="text-sm font-medium text-accent underline">
-          Clear filters
-        </Link>
       </div>
-    </div>
+    </AutoFilters>
   );
 }

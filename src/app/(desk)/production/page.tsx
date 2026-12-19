@@ -1,3 +1,4 @@
+import { AutoFilters } from "@/components/auto-filters";
 import Link from "next/link";
 import { prisma } from "@/db";
 import type { Prisma } from "@prisma/client";
@@ -59,7 +60,7 @@ export default async function ProductionPage({ searchParams }: {
           </CreateDialog>
         }
       />
-      <form className="my-4 flex flex-wrap items-center gap-3 text-sm">
+      <AutoFilters className="my-4 flex flex-wrap items-center gap-3 text-sm">
         <input className="rounded-lg border border-border bg-card p-2" name="q" aria-label="Order or product" placeholder="Order or product" defaultValue={q} />
         <input className="rounded-lg border border-border bg-card p-2" name="stage" aria-label="Stage name" placeholder="Stage name" defaultValue={stage} />
         <select className="rounded-lg border border-border bg-card p-2" name="status" aria-label="Order status" defaultValue={status}>
@@ -67,9 +68,7 @@ export default async function ProductionPage({ searchParams }: {
           {statuses.map(row => <option key={row.status} value={row.status}>{labelFor(row.status)}</option>)}
         </select>
         <label><input type="checkbox" name="overdue" defaultChecked={overdue} value="1" /> Overdue</label>
-        <button className="font-medium text-accent">Apply filters</button>
-        <Link href="/production">Clear</Link>
-      </form>
+      </AutoFilters>
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           ["Total orders",totals.reduce((sum,row) => sum + row._count, 0)],

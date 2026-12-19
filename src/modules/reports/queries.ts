@@ -23,6 +23,7 @@ export async function reportAuditTrail(plantIds: string[], filters: AuditTrailFi
     select: { userId: true },
   });
   const scopedUserIds = memberships.map((row) => row.userId);
+  if (filters.employeeId && !scopedUserIds.includes(filters.employeeId)) return [];
   const rows = await prisma.auditEvent.findMany({
     where: {
       OR: [{ userId: { in: scopedUserIds } }, { userId: null }],

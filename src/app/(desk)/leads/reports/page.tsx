@@ -1,3 +1,4 @@
+import { AutoFilters } from "@/components/auto-filters";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { labelFor, when } from "@/lib/format";
@@ -40,7 +41,7 @@ export default async function LeadReportsPage({
         detail="Pipeline funnel, quote conversion, and win/loss analytics."
       />
 
-      <form method="get" className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
+      <AutoFilters className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
         <label className="text-sm">
           <span className="mb-1 block font-medium">From</span>
           <input type="date" name="from" defaultValue={params.from ?? ""} className="rounded-lg border border-border px-3 py-2" />
@@ -62,13 +63,10 @@ export default async function LeadReportsPage({
             </select>
           </label>
         ) : null}
-        <button type="submit" className="rounded-lg bg-info px-4 py-2 text-sm font-medium text-white">
-          Apply
-        </button>
         {scope.scopedToSelf ? (
           <p className="text-xs text-muted w-full">Showing your assigned leads only.</p>
         ) : null}
-      </form>
+      </AutoFilters>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="Total leads" value={String(report.totals.leads)} />

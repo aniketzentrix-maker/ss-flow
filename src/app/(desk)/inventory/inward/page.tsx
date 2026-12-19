@@ -1,3 +1,4 @@
+import { AutoFilters } from "@/components/auto-filters";
 import Link from "next/link";
 import { prisma } from "@/db";
 import { primaryPlant, requirePage } from "@/lib/access";
@@ -32,11 +33,10 @@ export default async function Inward({ searchParams }: {
   return <div className="space-y-5">
     <PageHeader title="Stock inward / GRN" detail="Receive purchase orders and trace batches back to supplier invoices."
       action={<Link className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white" href={orders ? "/inventory/inward" : "?view=orders"}>{orders ? "View receipts" : "New receipt"}</Link>} />
-    <form className="flex gap-2">
+    <AutoFilters className="flex gap-2">
       <input type="hidden" name="view" value={view} />
       <input name="q" aria-label="Search" defaultValue={q} placeholder={orders ? "PO or supplier" : "GRN, PO, supplier, invoice, challan or batch"} className="min-w-0 flex-1 rounded-lg border border-border bg-card p-2 text-sm" />
-      <button className="px-3 text-accent">Search</button>
-    </form>
+    </AutoFilters>
     <SimpleTable columns={orders ? ["PO", "Supplier", "Status", "Action"] : ["GRN", "Received", "Supplier", "PO", "Invoice", "Status"]}
       rows={rows.slice(0,25).map(row => row.cells)} rowHrefs={rows.slice(0,25).map(row => row.href)}
       emptyTitle={orders ? "No matching open purchase orders" : "No matching receipts"} />

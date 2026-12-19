@@ -597,6 +597,35 @@ export async function listAllEmployeesForReporting() {
   });
 }
 
+export async function listDirectoryContacts(plantIds: string[]) {
+  const scope = { plantId: { in: plantIds }, isDemo: false };
+  const select = { id: true, name: true, code: true, phone: true };
+  const [suppliers, customers] = await Promise.all([
+    prisma.supplier.findMany({
+      where: { ...scope, archivedAt: null },
+      select: { ...select, email: true, createdAt: true },
+    }),
+    prisma.customer.findMany({
+      where: scope,
+      select: {
+        ...select,
+        leads: {
+          where: { plantId: scope.plantId, deletedAt: null },
+          orderBy: { createdAt: "desc" }, take: 1,
+          select: { phone: true, email: true, contactPerson: true },
+        },
+      },
+    }),
+  ]);
+  return [
+    ...suppliers.map(row => ({ ...row, role: "supplier" as const, contact: null })),
+    ...customers.map(({ leads, ...row }) => ({
+      ...row, createdAt: null, role: "customer" as const, email: leads[0]?.email ?? null,
+      phone: row.phone || leads[0]?.phone || null, contact: leads[0]?.contactPerson ?? null,
+    })),
+  ];
+}
+
 export async function listDeskUsers(plantIds: string[]) {
   return prisma.user.findMany({
     where: {

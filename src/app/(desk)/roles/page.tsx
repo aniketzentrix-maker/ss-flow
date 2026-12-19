@@ -1,3 +1,4 @@
+import { AutoFilters } from "@/components/auto-filters";
 import { Plus } from "lucide-react";
 import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
@@ -24,17 +25,14 @@ export default async function RolesPage({
         </DeskPrimaryCta>
       }
     >
-      <form className="mb-4 flex flex-wrap gap-2" method="get">
+      <AutoFilters className="mb-4 flex flex-wrap gap-2">
         <input
           name="q"
           defaultValue={q ?? ""}
           placeholder="Search roles"
           className="h-11 min-w-[200px] flex-1 rounded-[10px] border border-border px-3 text-sm"
         />
-        <button type="submit" className="btn-ghost">
-          Search
-        </button>
-      </form>
+      </AutoFilters>
       <DataTable
         columns={[
           { id: "code", header: "Code", cell: (row) => row.code },

@@ -1,3 +1,4 @@
+import { AutoFilters } from "@/components/auto-filters";
 import { canRequestPoApproval } from "@/modules/procurement/order-approval";
 import { prisma } from "@/db";
 import { purchaseMaterialIds, purchaseProductOptions } from "@/modules/procurement/domain";
@@ -83,7 +84,7 @@ export default async function OrdersPage({
           </CreateDialog>
         }
       />
-      <form method="get" action="/purchase-orders" className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3 lg:grid-cols-6">
+      <AutoFilters action="/purchase-orders" className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3 lg:grid-cols-6">
         <select name="supplier" defaultValue={filters.supplier ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
           <option value="">All suppliers</option>
           {suppliers.map((s) => (
@@ -115,10 +116,7 @@ export default async function OrdersPage({
         </select>
         <input type="date" name="from" defaultValue={filters.from ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm" />
         <input type="date" name="to" defaultValue={filters.to ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm" />
-        <button type="submit" className="cursor-pointer h-10 rounded-lg bg-steel text-sm font-medium text-white md:col-span-2 lg:col-span-1">
-          Filter
-        </button>
-      </form>
+      </AutoFilters>
       <DataTable<(typeof orders)[number]>
         emptyTitle="No purchase orders"
         emptyDetail="Create an order for incoming steel. Receipts update inventory when posted."

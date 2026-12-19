@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { resetFilterClass } from "@/components/auto-filters";
 import { Plus } from "lucide-react";
 import { DataTable, DeskPrimaryCta } from "@/components/desk";
 import { UserRowActions } from "@/components/masters/user-row-actions";
@@ -11,13 +12,13 @@ import { ROLE_LABELS } from "@/lib/permissions";
 export type DeskUserTableRow = {
   id: string;
   name: string;
-  email: string;
+  account: boolean;
+  subtitle?: string;
+  email: string | null;
   phone: string | null;
   createdAt: string;
-  updatedAt: string;
+  updatedAt: string | null;
   userRoles: { role: { code: string; name: string } }[];
-  customer: { code: string; name: string } | null;
-  supplier: { code: string; name: string } | null;
 };
 
 export function UsersTable({
@@ -54,16 +55,21 @@ export function UsersTable({
             ))}
           </select>
         </label>
+        {roleFilter && <button type="button" className={resetFilterClass} onClick={() => setRoleFilter("")}>Reset</button>}
         {roleFilter ? (
           <p className="pb-2 text-sm text-[var(--ink-muted)]">
-            Showing {filtered.length} of {users.length} users
+            Showing {filtered.length} of {users.length} entries
           </p>
         ) : null}
       </div>
       <DataTable
         columns={[
-          { id: "name", header: "Name", cell: (row) => row.name },
-          { id: "email", header: "Email", cell: (row) => row.email },
+          { id: "name", header: "Name", cell: (row) => (
+            <div>{row.name}
+              {row.subtitle && <div className="text-xs text-muted">{row.subtitle}</div>}
+            </div>
+          ) },
+          { id: "email", header: "Email", cell: (row) => row.email || "\u2014" },
           { id: "phone", header: "Phone", cell: (row) => row.phone ?? "—" },
           {
             id: "roles",
@@ -91,12 +97,12 @@ export function UsersTable({
             headerClassName: "w-[120px] text-right",
             cellClassName: "text-right",
             stopRowClick: true,
-            cell: (row) => <UserRowActions id={row.id} self={row.id === sessionUserId} />,
+            cell: (row) => row.account ? <UserRowActions id={row.id} self={row.id === sessionUserId} /> : <span className="text-xs text-muted">No login</span>,
           },
         ]}
         rows={filtered}
         getRowKey={(row) => row.id}
-        getRowHref={(row) => `/users/${row.id}`}
+        getRowHref={(row) => row.account ? `/users/${row.id}` : undefined}
         emptyTitle={roleFilter ? "No users with this role" : "No users yet"}
         emptyDetail={
           roleFilter
