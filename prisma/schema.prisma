@@ -450,6 +450,7 @@ model ProductCategoryUom {
 }
 
 model Supplier {
+  archivedAt DateTime?      @map("archived_at") @db.Timestamptz(6)
   id        String          @id @db.Uuid
   plantId   String          @map("plant_id") @db.Uuid
   code      String

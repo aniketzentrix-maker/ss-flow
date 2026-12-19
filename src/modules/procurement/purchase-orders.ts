@@ -174,7 +174,7 @@ export async function createPurchaseOrder(
     route: "purchase.order",
     key,
     run: async (tx) => {
-      const supplier = await tx.supplier.findFirst({ where: { id: input.supplierId } });
+      const supplier = await tx.supplier.findFirst({ where: { id: input.supplierId, archivedAt: null, isDemo: false } });
       if (!supplier) throw new AppError(404, "NOT_FOUND", "Supplier was not found.");
       const materials = await loadMaterials(tx, input.lines, plantId);
       const number = await nextNumber(tx, plantId, "PO");

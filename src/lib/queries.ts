@@ -187,7 +187,7 @@ export async function batchDetail(id: string, plantIds: string[]) {
 
 export async function listSuppliers(plantIds: string[]) {
   return prisma.supplier.findMany({
-    where: { plantId: { in: plantIds } },
+    where: { plantId: { in: plantIds }, archivedAt: null, isDemo: false },
     orderBy: [{ name: "asc" }, { createdAt: "desc" }],
   });
 }
@@ -195,6 +195,7 @@ export async function listSuppliers(plantIds: string[]) {
 /** All suppliers in the company — used for PO and supplier master lists (not scoped to one factory). */
 export async function listAllSuppliers() {
   return prisma.supplier.findMany({
+    where: { archivedAt: null, isDemo: false },
     orderBy: [{ name: "asc" }, { createdAt: "desc" }],
     include: { plant: { select: { id: true, name: true } } },
   });
