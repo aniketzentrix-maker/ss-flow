@@ -88,7 +88,12 @@ export function derivePoReceiptStatus(
 }
 
 export function canEditPo(status: string) {
-  return status === PO_STATUSES.draft;
+  return Object.values(PO_STATUSES).some(value => value === status && value !== PO_STATUSES.cancelled);
+}
+
+export function validRevisedQuantity(qty: string, previous: string, received: string) {
+  const next = toMilli(qty);
+  return next > 0n && (next === toMilli(previous) || next >= toMilli(received));
 }
 
 export function canSubmitPo(status: string) {

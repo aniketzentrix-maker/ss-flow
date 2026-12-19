@@ -33,6 +33,7 @@ const nextConfig: NextConfig = {
   ],
   // PDFKit ESM + brand assets for the quotation PDF serverless function.
   outputFileTracingIncludes: {
+    "/api/v1/purchasing/orders/[id]/pdf": ["./node_modules/pdfkit/**/*", "./node_modules/fontkit/**/*"],
     "/api/v1/quotations/[id]/pdf": ["./node_modules/pdfkit/**/*", "./node_modules/fontkit/**/*", "./public/brand/**/*"],
   },
   turbopack: {

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { weighReceipt } from "./weighing";
 import { splitSchema } from "../inventory/split";
-import { receiptSchema, supplierSchema, purchaseOrderSchema } from "@/lib/schemas";
+import { receiptSchema, supplierSchema, purchaseOrderSchema, purchaseEditSchema } from "@/lib/schemas";
 import { SIDEBAR_BLOCKS } from "@/lib/desk-nav-ui";
 import { deskNavForSession } from "@/lib/permissions";
 import {
+  canEditPo,
+  validRevisedQuantity,
   purchaseProductOptions,
   assertSameUom,
   assertWithinOutstanding,
@@ -347,6 +349,30 @@ test("inline supplier save returns a reusable purchase order selection and retri
   assert.equal(purchaseOrderSchema.safeParse({ ...order, lines: [{ ...productLine, materialId: randomUUID() }] }).success, false);
   assert.equal(purchaseOrderSchema.safeParse({ ...order, lines: [{ ...productLine, productId: undefined }] }).success, false);
   assert.equal(purchaseOrderSchema.safeParse({...order, supplierId: ""}).success, false);
+});
+
+test("PO edits accept existing and additional lines without changing supplier or status", () => {
+  const line = { productId: "00000000-0000-4000-8000-000000000001", qty: "1", rate: "10", uom: "KG" };
+  const input = {
+    updatedAt: "2026-12-19T10:00:00.000Z", supplierId: "other", submit: true,
+    lines: [{ ...line, lineId: "00000000-0000-4000-8000-000000000002" }, line],
+  };
+  assert.deepEqual(purchaseEditSchema.parse(input), { updatedAt: input.updatedAt, lines: input.lines });
+  assert.equal(purchaseEditSchema.safeParse({ ...input, lines: [] }).success, false);
+  assert.equal(purchaseEditSchema.safeParse({ ...input, updatedAt: undefined }).success, false);
+  for (const status of ["draft", "pending_approval", "approved", "sent", "partial", "received"]) {
+    assert.equal(canEditPo(status), true);
+  }
+  assert.equal(canEditPo("cancelled"), false);
+  assert.equal(canEditPo("unknown"), false);
+});
+
+test("received PO revisions preserve posted quantities and reopen outstanding lines after approval", () => {
+  assert.equal(validRevisedQuantity("499", "500", "500"), false);
+  assert.equal(validRevisedQuantity("550", "500", "500"), true);
+  assert.equal(validRevisedQuantity("500", "500", "510"), true);
+  assert.equal(validRevisedQuantity("0", "500", "0"), false);
+  assert.equal(derivePoReceiptStatus([{ qty: "500", receivedQty: "500" }, { qty: "10", receivedQty: "0" }]), "partial");
 });
 
 test("PO picker includes manufactured and catalog-only products without listing variants", () => {

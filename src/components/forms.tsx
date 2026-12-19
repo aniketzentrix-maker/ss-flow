@@ -120,6 +120,12 @@ export function LoginForm() {
 type MaterialOptions = { grades: string[]; finishes: string[] };
 
 type Line = {
+  lineId?: string;
+  legacyName?: string;
+  receiptLabel?: string;
+  length?: string;
+  diameter?: string;
+  taxPct?: string;
   productId: string;
   qty: string;
   uom: string;
@@ -157,7 +163,9 @@ export function PurchaseForm({
   suppliers,
   materials,
   units,
+  source,
 }: {
+  source?: { editId: string; updatedAt: string; supplierId: string; supplierName: string; lines: Line[] };
   options: MaterialOptions;
   plants?: { id: string; name: string }[];
   suppliers: SupplierOption[];
@@ -187,9 +195,9 @@ export function PurchaseForm({
   }>({
     defaultValues: {
       plantId: initialPlantId,
-      supplierId: "",
+      supplierId: source?.supplierId ?? "",
       submit: false,
-      lines: [
+      lines: source?.lines.length ? source.lines : [
         {
           productId: firstMaterialId,
           qty: "",
@@ -209,7 +217,7 @@ export function PurchaseForm({
   const supplierId = useWatch({ control: form.control, name: "supplierId" });
   return (
     <div className="space-y-4">
-      <SupplierPicker
+      {source ? <p className="text-sm font-semibold">{source.supplierName}</p> : <SupplierPicker
         suppliers={suppliers}
         value={supplierId}
         disabled={pending}
@@ -224,20 +232,22 @@ export function PurchaseForm({
             {...form.register("expectedDate")}
           />
         </Field>
-      </SupplierPicker>
+      </SupplierPicker>}
       <form
         id={orderFormId}
         className="space-y-4"
-        onSubmit={form.handleSubmit((values) => {
+        onSubmit={form.handleSubmit(async (values) => {
           if (!values.supplierId) return toast.error("Select or create a supplier first.");
-          return post("/api/v1/purchasing/orders", {
-            ...values,
-            lines: values.lines.map(({ thickness, width, ...line }) => ({
-              ...line,
-              thickness: thickness.thickness ?? "",
-              width: width.width ?? "",
-            })),
-          }, "/purchase-orders");
+          const payload = values.lines.map(({ thickness, width, productId, ...line }) => ({
+            ...line,
+            ...(productId.startsWith("stock:") ? { materialId: productId.slice(6) } : { productId }),
+            thickness: thickness.thickness ?? "",
+            width: width.width ?? "",
+          }));
+          if (source?.editId) {
+            return post(`/api/v1/purchasing/orders/${source.editId}/edit`, { updatedAt: source.updatedAt, lines: payload });
+          }
+          return post("/api/v1/purchasing/orders", { ...values, lines: payload }, "/purchase-orders");
         })}
       >
       <input type="hidden" {...form.register("plantId")} />
@@ -248,6 +258,12 @@ export function PurchaseForm({
           key={field.id}
           className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3"
         >
+          {field.receiptLabel ? (
+            <div className="md:col-span-3">
+              <p className="text-sm font-semibold">{field.receiptLabel}</p>
+              <p className="text-xs text-muted">Receipt linked. Material, unit and specifications are fixed. Posted stock stays unchanged.</p>
+            </div>
+          ) : (
           <Field label="Material" required>
             <select
               className={controlClass}
@@ -256,13 +272,17 @@ export function PurchaseForm({
               onBlur={materialRegister.onBlur}
               onChange={(event) => {
                 materialRegister.onChange(event);
+                form.setValue(`lines.${index}.length`, undefined);
+                form.setValue(`lines.${index}.diameter`, undefined);
+                form.setValue(`lines.${index}.taxPct`, undefined);
                 form.setValue(
                   `lines.${index}.uom`,
                   defaultLineUom(event.target.value, materials, units),
                 );
               }}
             >
-              {!materialOptions.length ? (
+              {field.legacyName && <option value={field.productId}>{field.legacyName}</option>}
+              {!materialOptions.length && !field.legacyName ? (
                 <option value="">No active catalog products available</option>
               ) : null}
               {materialOptions.map((item) => (
@@ -271,15 +291,15 @@ export function PurchaseForm({
                 </option>
               ))}
             </select>
-          </Field>
-          <Field label="Quantity" required>
+          </Field>)}
+          <Field label={field.receiptLabel ? `Quantity (${field.uom})` : "Quantity"} required>
             <input
               className={controlClass}
               inputMode="decimal"
               {...form.register(`lines.${index}.qty`)}
             />
           </Field>
-          <Field label="Unit" required>
+          {!field.receiptLabel && <Field label="Unit" required>
             <select className={controlClass} {...form.register(`lines.${index}.uom`)}>
               {purchaseUomOptions(
                 watchedLines?.[index]?.productId ?? field.productId,
@@ -291,7 +311,7 @@ export function PurchaseForm({
                 </option>
               ))}
             </select>
-          </Field>
+          </Field>}
           <Field
             label={`Purchase rate (${formatRatePerUom(
               watchedLines?.[index]?.uom ?? field.uom ?? "KG",
@@ -303,6 +323,7 @@ export function PurchaseForm({
               {...form.register(`lines.${index}.rate`)}
             />
           </Field>
+          {!field.receiptLabel && <>
           <Field label="Grade">
             <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
               <option value="">Use existing grade</option>
@@ -348,10 +369,15 @@ export function PurchaseForm({
               );
             })}
           </div>
+          </>}
+          {!field.lineId && lines.fields.length > 1 && (
+            <button type="button" className="text-left text-sm text-danger" onClick={() => lines.remove(index)}>Remove line</button>
+          )}
         </div>
         );
       })}
       <button
+        disabled={!materials.length}
         type="button"
         className="cursor-pointer text-sm font-medium text-steel"
         onClick={() =>
@@ -367,14 +393,14 @@ export function PurchaseForm({
           })
         }
       >
-        Add line
+        Add material
       </button>
-      <label className="flex items-center gap-2 text-sm">
+      {!source && <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" {...form.register("submit")} />
         Submit for approval immediately
-      </label>
+      </label>}
       <FormFeedback error={error} success={success} />
-      <Button pending={pending} disabled={!supplierId || !materials.length}>Save purchase order</Button>
+      <Button pending={pending} disabled={!supplierId || (source ? !form.formState.isDirty : !materials.length)}>{source ? "Save changes" : "Save purchase order"}</Button>
       </form>
     </div>
   );

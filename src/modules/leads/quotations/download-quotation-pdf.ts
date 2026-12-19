@@ -19,7 +19,11 @@ function filenameFromDisposition(header: string | null, fallback: string) {
  * Avoids the browser naming failed JSON responses as `pdf.json`.
  */
 export async function downloadQuotationPdfFile(quotationId: string): Promise<string> {
-  const response = await fetch(quotationDocumentUrl(quotationId, true), {
+  return downloadPdfFile(quotationDocumentUrl(quotationId, true), `quotation-${quotationId}.pdf`);
+}
+
+export async function downloadPdfFile(url: string, fallback: string): Promise<string> {
+  const response = await fetch(url, {
     method: "GET",
     credentials: "same-origin",
     headers: { Accept: "application/pdf" },
@@ -27,7 +31,7 @@ export async function downloadQuotationPdfFile(quotationId: string): Promise<str
 
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.ok || !contentType.includes("application/pdf")) {
-    let message = "Could not download quotation PDF.";
+    let message = "Could not download PDF.";
     try {
       const json = (await response.json()) as { error?: { message?: string } };
       if (json?.error?.message) message = json.error.message;
@@ -44,7 +48,7 @@ export async function downloadQuotationPdfFile(quotationId: string): Promise<str
 
   const filename = filenameFromDisposition(
     response.headers.get("content-disposition"),
-    `quotation-${quotationId}.pdf`,
+    fallback,
   );
 
   const objectUrl = URL.createObjectURL(blob);

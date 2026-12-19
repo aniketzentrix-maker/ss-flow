@@ -12,6 +12,8 @@ import {
   canApprovePo,
   canCancelPo,
   canEditPo,
+  derivePoReceiptStatus,
+  validRevisedQuantity,
   canSendPo,
   canSubmitPo,
 } from "./domain";
@@ -29,6 +31,7 @@ async function findPurchaseOrder(tx: Tx, session: SessionUser, orderId: string, 
 }
 
 type PoLineInput = {
+  lineId?: string;
   materialId?: string;
   productId?: string;
   qty: string;
@@ -204,8 +207,7 @@ export async function updatePurchaseOrder(
   session: SessionUser,
   orderId: string,
   input: {
-    expectedDate?: string;
-    notes?: string;
+    updatedAt: string;
     lines: PoLineInput[];
   },
   key: string | null,
@@ -218,23 +220,78 @@ export async function updatePurchaseOrder(
     run: async (tx) => {
       const order = await findPurchaseOrder(tx, session, orderId, { items: true });
       if (!canEditPo(order.status)) {
-        throw new AppError(409, "INVALID_STATE", "Only draft orders can be edited.");
+        throw new AppError(409, "INVALID_STATE", "This order cannot be edited.");
       }
-      const materials = await loadMaterials(tx, input.lines, order.plantId);
-      await tx.purchaseOrderItem.deleteMany({ where: { orderId: order.id } });
-      await tx.purchaseOrder.update({
-        where: { id: order.id },
+      const review = order.status !== PO_STATUSES.draft;
+      // PostgreSQL stores microseconds, but the browser receives millisecond precision.
+      const version = new Date(input.updatedAt);
+      const locked = await tx.purchaseOrder.updateMany({
+        where: {
+          id: order.id, status: order.status,
+          updatedAt: { gte: version, lt: new Date(version.getTime() + 1) },
+        },
         data: {
-          expectedDate: input.expectedDate ? new Date(input.expectedDate) : null,
-          notes: input.notes?.trim() || null,
-          items: {
-            create: input.lines.map((line, index) => snapshotLine(materials[index], line)),
-          },
+          updatedAt: new Date(),
+          ...(review ? {
+            status: PO_STATUSES.pendingApproval, submittedAt: new Date(),
+            approvedAt: null, approvedBy: null, sentAt: null,
+          } : {}),
         },
       });
+      if (!locked.count) throw new AppError(409, "INVALID_STATE", "Order changed. Refresh before editing.");
+      const current = await tx.purchaseOrderItem.findMany({
+        where: { orderId },
+        include: { receiptItems: { where: { receipt: { status: { not: "cancelled" } } }, select: { id: true }, take: 1 } },
+      });
+      const remaining = new Map(current.map(item => [item.id, item]));
+      const editable: PoLineInput[] = [];
+      for (const line of input.lines) {
+        const previous = line.lineId && remaining.get(line.lineId);
+        if (!previous || (!previous.receiptItems.length && previous.receivedQty.isZero() && previous.rejectedQty.isZero())) {
+          editable.push(line);
+          continue;
+        }
+        // Only change the commercial requirement. Receipt and stock snapshots stay intact.
+        if (!validRevisedQuantity(line.qty, previous.qty.toString(), previous.receivedQty.toString())) {
+          throw new AppError(400, "VALIDATION", "Quantity must be positive and cannot be reduced below received quantity.");
+        }
+        remaining.delete(previous.id);
+        await tx.purchaseOrderItem.update({
+          where: { id: previous.id }, data: { qty: line.qty, rate: line.rate },
+        });
+      }
+      const materials = await loadMaterials(tx, editable, order.plantId);
+      for (const [index, line] of editable.entries()) {
+        const material = materials[index];
+        const data = snapshotLine(material, line);
+        if (!line.lineId) {
+          await tx.purchaseOrderItem.create({ data: { ...data, orderId } });
+          continue;
+        }
+        const previous = remaining.get(line.lineId);
+        if (!previous) throw new AppError(409, "INVALID_STATE", "Order line changed. Refresh before editing.");
+        remaining.delete(line.lineId);
+        const same = previous.materialId === material.id;
+        if (!same && previous.linkedRequirementId) {
+          throw new AppError(409, "INVALID_STATE", "A linked requirement cannot change material.");
+        }
+        await tx.purchaseOrderItem.update({
+          where: { id: previous.id },
+          data: {
+            ...data, id: previous.id,
+            ...(same ? {
+              specs: previous.specs as Prisma.InputJsonValue, description: previous.description,
+              length: previous.length, diameter: previous.diameter, taxPct: previous.taxPct,
+              grade: line.grade?.trim() || null, thickness: line.thickness || null, width: line.width || null,
+            } : {}),
+          },
+        });
+      }
+      if (remaining.size) throw new AppError(409, "INVALID_STATE", "Refresh to include all current materials.");
       await audit(tx, {
         userId: session.userId,
         action: "purchase.update",
+        payload: { previousStatus: order.status, previousApprover: order.approvedBy, lineCount: input.lines.length },
         resource: "purchase_order",
         resourceId: order.id,
       });
@@ -280,10 +337,17 @@ export async function approvePurchaseOrder(session: SessionUser, orderId: string
       if (!canApprovePo(order.status)) {
         throw new AppError(409, "INVALID_STATE", "This order is not waiting for approval.");
       }
+      const items = await tx.purchaseOrderItem.findMany({ where: { orderId }, select: { qty: true, receivedQty: true } });
+      const status = items.some(item => item.receivedQty.gt(0))
+        ? derivePoReceiptStatus(items.map(item => ({ qty: item.qty.toString(), receivedQty: item.receivedQty.toString() })))
+        : PO_STATUSES.approved;
       await tx.purchaseOrder.update({
-        where: { id: order.id },
+        where: {
+          id: order.id, status: PO_STATUSES.pendingApproval,
+          updatedAt: { gte: order.updatedAt, lt: new Date(order.updatedAt.getTime() + 1) },
+        },
         data: {
-          status: PO_STATUSES.approved,
+          status,
           approvedBy: session.userId,
           approvedAt: new Date(),
         },
@@ -294,7 +358,7 @@ export async function approvePurchaseOrder(session: SessionUser, orderId: string
         resource: "purchase_order",
         resourceId: order.id,
       });
-      return { id: order.id, status: PO_STATUSES.approved };
+      return { id: order.id, status };
     },
   });
 }
@@ -311,7 +375,7 @@ export async function sendPurchaseOrder(session: SessionUser, orderId: string, k
         throw new AppError(409, "INVALID_STATE", "Only approved orders can be sent to the supplier.");
       }
       await tx.purchaseOrder.update({
-        where: { id: order.id },
+        where: { id: order.id, status: PO_STATUSES.approved },
         data: { status: PO_STATUSES.sent, sentAt: new Date() },
       });
       await audit(tx, {

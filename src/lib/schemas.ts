@@ -32,6 +32,7 @@ export const supplierSchema = z.object({
 });
 
 export const orderLineSchema = z.object({
+  lineId: z.string().uuid().optional(),
   materialId: z.string().uuid().optional(),
   productId: z.string().uuid().optional(),
   qty,
@@ -53,6 +54,10 @@ export const purchaseOrderSchema = z.object({
   notes: z.string().optional(),
   submit: z.coerce.boolean().optional(),
   lines: z.array(orderLineSchema).min(1, "Add at least one line"),
+});
+
+export const purchaseEditSchema = purchaseOrderSchema.pick({ lines: true }).extend({
+  updatedAt: z.string().datetime(),
 });
 
 export const receiptLineSchema = z.object({

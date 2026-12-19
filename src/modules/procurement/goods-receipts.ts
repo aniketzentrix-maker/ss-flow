@@ -282,6 +282,10 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
     throw new AppError(409, "INVALID_STATE", "Only draft receipts can be posted.");
   }
   await lockPurchaseOrder(tx, receipt.orderId);
+  const currentOrder = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: receipt.orderId }, select: { status: true } });
+  if (!RECEIVABLE_PO_STATUSES.some(status => status === currentOrder.status)) {
+    throw new AppError(409, "INVALID_STATE", "This order must be approved and open before posting goods.");
+  }
   const existingLedger = await tx.stockLedger.findFirst({
     where: { referenceId: receipt.id, referenceType: "goods_receipt" },
   });

@@ -107,7 +107,7 @@ export default async function LeadsPage({
         <>
           <Suspense fallback={null}>
             <LeadListFilters
-              employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))}
+              employees={employees.map(({ id, name }: { id: string; name: string }) => ({ id, name }))}
             />
           </Suspense>
 
@@ -121,6 +121,7 @@ export default async function LeadsPage({
                 cell: (row) => row.leadNumber,
               },
               { id: "customer", header: "Customer", cell: (row) => row.customerName },
+              { id: "companyName", header: "Company Name", cell: (row) => row.companyName?.trim() || "\u2014" },
               { id: "phone", header: "Phone", cell: (row) => row.phone },
               {
                 id: "status",
