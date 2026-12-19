@@ -1,3 +1,4 @@
+import { saveStockIn } from "./stock-in";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prisma } from "@/db";
@@ -53,6 +54,35 @@ test("procurement integration suite", { skip: skip ? "Set PROCUREMENT_INTEGRATIO
   const session = testSession(ids.plantId, ids.userId);
   try {
     // -----------------------------------------------------------------------
+    await t.test("Stock In posts mixed batches atomically and replays a retry once", async () => {
+      const orderId = await readyOrder(session, ids);
+      const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { orderId } });
+      const line = { orderItemId: item.id, uom: item.uom };
+      const input = {
+        post: true, orderId, locationId: ids.locationId, invoiceNo: "INV-1",
+        lines: [
+          { ...line, deliveredQty: "60", acceptedQty: "55", rejectedQty: "5", rejectionReason: "Damage" },
+          { ...line, deliveredQty: "40", acceptedQty: "40", rejectedQty: "0", internalBatchNo: runId },
+        ],
+      };
+      const token = key();
+      const [one, two] = await Promise.all([saveStockIn(session, input, token), saveStockIn(session, input, token)]);
+      assert.equal(one.id, two.id);
+      const saved = await prisma.goodsReceipt.findUniqueOrThrow({
+        where: { id: one.id }, include: { order: true, items: { include: { batch: { include: { balances: true, ledger: true } } } } },
+      });
+      assert.equal(saved.status, "posted");
+      assert.equal(saved.order.status, "partial");
+      assert.equal(saved.items.length, 2);
+      const damaged = saved.items.find(row => row.rejectionReason === "Damage")!;
+      assert.equal(Number(damaged.batch!.balances[0].availableQty), 55);
+      assert.equal(Number(damaged.batch!.balances[0].rejectedQty), 5);
+      assert.equal(damaged.batch!.ledger.length, 2);
+      assert.equal(saved.items.some(row => row.batch?.batchNo === runId), true);
+      await assert.rejects(saveStockIn(session, input, key()), (e: unknown) => e instanceof AppError && e.code === "OVER_RECEIPT");
+      assert.equal(await prisma.goodsReceipt.count({ where: { orderId } }), 1);
+    });
+
     // Scenario A + B: Partial receipt then full receipt updates PO status
     // -----------------------------------------------------------------------
     await t.test("Scenario A/B: partial receipt then full receipt updates PO status", async () => {
@@ -154,7 +184,7 @@ test("procurement integration suite", { skip: skip ? "Set PROCUREMENT_INTEGRATIO
       const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } });
       assert.equal(po.status, "partial");
 
-      // Stock: accepted goes to qcHold, rejected stays in rejected bucket
+      // Stock: accepted becomes available, rejected stays in rejected bucket
       const batch = await prisma.materialBatch.findFirst({
         where: { plantId: ids.plantId },
         orderBy: { createdAt: "desc" },
@@ -164,10 +194,11 @@ test("procurement integration suite", { skip: skip ? "Set PROCUREMENT_INTEGRATIO
         where: { batchId: batch!.id, locationId: ids.locationId },
       });
       assert.ok(balance, "stock balance should exist");
-      // accepted 580 → qcHold; rejected 20 → rejected bucket
-      // (accepted goes to qcHold, not available, until QC clears it)
-      const qcHoldPlusRejected = Number(balance!.qcHoldQty) + Number(balance!.rejectedQty);
-      assert.ok(qcHoldPlusRejected > 0, "either qcHold or rejected bucket should be nonzero");
+      assert.equal(Number(balance!.availableQty), 580);
+      assert.equal(Number(balance!.rejectedQty), 20);
+      assert.equal(Number(balance!.qcHoldQty), 0);
+      assert.equal(batch.qualityStatus, "pass");
+      assert.equal(await prisma.qcInspection.count({ where: { batchId: batch.id } }), 0);
 
       // Deliver remaining 420 (to close the PO)
       const second = await receiveAndPostGoods(

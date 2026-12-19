@@ -1,62 +1,101 @@
+import { stockDestination } from "@/lib/stock-destination";
+import { Decimal } from "@prisma/client/runtime/library";
+import Link from "next/link";
+import { AutoFilters } from "@/components/auto-filters";
 import { InventoryCards } from "@/components/listing-cards";
 import { ListingPagination } from "@/components/listing-pagination";
-import { listPage } from "@/lib/listing";
-import { AutoFilters } from "@/components/auto-filters";
-import Link from "next/link";
+import { PageHeader, SimpleTable, controlClass } from "@/components/ui";
 import { prisma } from "@/db";
 import { primaryPlant, requirePage } from "@/lib/access";
-import { PageHeader, SimpleTable } from "@/components/ui";
-import { when, labelFor } from "@/lib/format";
-import { RECEIVABLE_PO_STATUSES, RECEIPT_STATUSES } from "@/modules/procurement/domain";
+import { formatQty, labelFor, money, when } from "@/lib/format";
+import { listPage } from "@/lib/listing";
+import { RECEIPT_STATUSES } from "@/modules/procurement/domain";
+
+const pageSize = 10;
 
 export default async function Inward({ searchParams }: {
-  searchParams: Promise<{ q?: string; page?: string; view?: string; status?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; status?: string }>;
 }) {
   const plantId = primaryPlant(await requirePage("purchase.manage"));
   const params = await searchParams;
-  const orders = params.view === "orders";
-  const q = params.q?.trim().slice(0, 100) || "";
+  const q = String(params.q ?? "").trim().slice(0, 100);
   const page = listPage(params.page);
   const search = { contains: q, mode: "insensitive" as const };
-  const paging = { take: 25, skip: (page - 1) * 25 };
-  const view = orders ? "orders" : "receipts";
-  const statuses: string[] = orders ? RECEIVABLE_PO_STATUSES : Object.values(RECEIPT_STATUSES);
+  const statuses: string[] = Object.values(RECEIPT_STATUSES);
   const status = params.status && statuses.includes(params.status) ? params.status : undefined;
-  const orderWhere = { plantId, status: { in: status ? [status] : RECEIVABLE_PO_STATUSES },
-    OR: [{ number: search }, { supplier: { name: search } }] };
-  const receiptWhere = { plantId, status, OR: [{ number: search }, { invoiceNo: search }, { challanNo: search },
-          { order: { number: search } }, { order: { supplier: { name: search } } },
-          { items: { some: { batch: { batchNo: search } } } }] };
-  const groups = orders
-    ? await prisma.purchaseOrder.groupBy({ by: ["status"], where: orderWhere, _count: true })
-    : await prisma.goodsReceipt.groupBy({ by: ["status"], where: receiptWhere, _count: true });
+  const where = {
+    plantId, status,
+    OR: q ? [
+      { number: search }, { invoiceNo: search }, { challanNo: search },
+      { order: { number: search } }, { order: { supplier: { name: search } } },
+      { items: { some: { OR: [{ batchNo: search }, { internalBatchNo: search }, { batch: { batchNo: search } }] } } },
+    ] : undefined,
+  };
+  const [groups, receipts] = await Promise.all([
+    prisma.goodsReceipt.groupBy({ by: ["status"], where, _count: true }),
+    prisma.goodsReceipt.findMany({
+      where,
+      select: {
+        id: true, number: true, receivedBy: true, receivedAt: true, invoiceNo: true, status: true,
+        order: { select: { number: true, supplier: { select: { name: true } } } },
+        items: { select: { locationId: true, acceptedQty: true, uom: true, orderItem: { select: { rate: true } } } },
+      },
+      orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+      take: pageSize, skip: (page - 1) * pageSize,
+    }),
+  ]);
   const total = groups.reduce((n, group) => n + group._count, 0);
   const counts = Object.fromEntries(groups.map(group => [group.status, group._count]));
-  const rows = orders
-    ? (await prisma.purchaseOrder.findMany({
-        where: orderWhere,
-        include: { supplier: true }, orderBy: { number: "desc" }, ...paging,
-      })).map(row => ({ href: "/receipts/new?order=" + row.id, cells: [row.number, row.supplier.name, labelFor(row.status), "Receive material"] }))
-    : (await prisma.goodsReceipt.findMany({
-        where: receiptWhere,
-        include: { order: { include: { supplier: true } } },
-        orderBy: [{ receivedAt: "desc" }, { id: "desc" }], ...paging,
-      })).map(row => ({ href: "/receipts/" + row.id, cells: [row.number, when(row.receivedAt), row.order.supplier.name, row.order.number, row.invoiceNo || "-", labelFor(row.status)] }));
-  return <div className="space-y-5">
-    <PageHeader title="Stock inward / GRN" detail="Receive purchase orders and trace batches back to supplier invoices."
-      action={<Link className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white" href={orders ? "/inventory/inward" : "?view=orders"}>{orders ? "View receipts" : "New receipt"}</Link>} />
-    <InventoryCards label={orders ? "Open orders" : "Receipts"} list={{ total, counts }} />
-    <AutoFilters key={view} className="flex flex-wrap gap-3 rounded-xl border border-border bg-card p-4">
-      <select name="status" aria-label="Status" defaultValue={status} className="rounded-lg border border-border bg-card p-2 text-sm">
-        <option value="">All statuses</option>
-        {statuses.map(value => <option key={value} value={value}>{labelFor(value)}</option>)}
-      </select>
-      <input type="hidden" name="view" value={view} />
-      <input name="q" aria-label="Search" defaultValue={q} placeholder={orders ? "PO or supplier" : "GRN, PO, supplier, invoice, challan or batch"} className="min-w-0 flex-1 rounded-lg border border-border bg-card p-2 text-sm" />
-    </AutoFilters>
-    <SimpleTable columns={orders ? ["PO", "Supplier", "Status", "Action"] : ["GRN", "Received", "Supplier", "PO", "Invoice", "Status"]}
-      rows={rows.map(row => row.cells)} rowHrefs={rows.map(row => row.href)}
-      emptyTitle={orders ? "No matching open purchase orders" : "No matching receipts"} />
-    <ListingPagination path="/inventory/inward" filters={params} page={page} pageSize={25} total={total} noun={orders ? "orders" : "receipts"} />
-  </div>;
+  const locationIds = receipts.flatMap(row => row.items.flatMap(item => item.locationId ? [item.locationId] : []));
+  const [users, locations] = await Promise.all([
+    prisma.user.findMany({
+      where: { id: { in: receipts.map(row => row.receivedBy) } }, select: { id: true, name: true },
+    }),
+    prisma.storageLocation.findMany({
+      where: { id: { in: locationIds }, warehouse: { plantId } },
+      select: { id: true, warehouse: { select: { name: true } } },
+    }),
+  ]);
+  const names = new Map(users.map(user => [user.id, user.name]));
+  const destinations = new Map(locations.map(loc => [loc.id, stockDestination(loc.warehouse.name)]));
+  const rows = receipts.map(row => {
+    const quantities = new Map<string, Decimal>();
+    const warehouses = new Set<string>();
+    let value = new Decimal(0);
+    for (const line of row.items) {
+      quantities.set(line.uom, (quantities.get(line.uom) ?? new Decimal(0)).plus(line.acceptedQty));
+      value = value.plus(line.acceptedQty.mul(line.orderItem.rate));
+      const destination = line.locationId && destinations.get(line.locationId);
+      if (destination) warehouses.add(destination);
+    }
+    return [
+      row.number, names.get(row.receivedBy) || row.receivedBy, when(row.receivedAt), row.invoiceNo || "-",
+      row.order.supplier.name, row.order.number, [...warehouses].join(", ") || "-",
+      [...quantities].map(([unit, qty]) => formatQty(qty, unit)).join(", ") || "-",
+      money(value), labelFor(row.status),
+    ];
+  });
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Stock In" detail="Warehouse receipts, newest first. Material value uses accepted quantity at the PO rate."
+        action={<Link className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white" href="/receipts/new">Add Stock</Link>} />
+      <InventoryCards label="Stock In records" list={{ total, counts }} />
+      <AutoFilters className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
+        <label className="grid min-w-48 flex-1 gap-1 text-sm">Search
+          <input name="q" type="search" defaultValue={q} maxLength={100} placeholder="Stock ID, GRN, PO, supplier, invoice, challan or batch" className={controlClass} />
+        </label>
+        <label className="grid gap-1 text-sm">Status
+          <select name="status" defaultValue={status} className={controlClass}>
+            <option value="">All statuses</option>
+            {statuses.map(value => <option key={value} value={value}>{labelFor(value)}</option>)}
+          </select>
+        </label>
+      </AutoFilters>
+      <SimpleTable columns={["Stock In ID", "Stock In By", "Stock In Date", "Invoice Number", "Supplier", "PO ID", "Destination", "Qty", "Material Value", "Status"]}
+        rows={rows} rowKeys={receipts.map(row => row.id)} rowHrefs={receipts.map(row => "/receipts/" + row.id)}
+        emptyTitle="No matching stock receipts" />
+      <ListingPagination path="/inventory/inward" filters={{ q, status }} page={page} pageSize={pageSize}
+        total={total} noun="receipts" showSinglePage={total >= pageSize} />
+    </div>
+  );
 }

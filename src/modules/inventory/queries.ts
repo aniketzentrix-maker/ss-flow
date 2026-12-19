@@ -1,3 +1,4 @@
+import { stockDestination } from "@/lib/stock-destination";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/db";
 import { physicalQty } from "@/lib/domain/buckets";
@@ -227,7 +228,7 @@ async function aggregateStock(filters: InventoryFilters) {
         inTransitQty: true,
         updatedAt: true,
         uom: true,
-        location: { select: { code: true, warehouse: { select: { code: true } } } },
+        location: { select: { warehouse: { select: { name: true } } } },
         batch: { select: { materialId: true } },
       },
     }),
@@ -290,7 +291,7 @@ async function aggregateStock(filters: InventoryFilters) {
     if (!item) continue;
     addBuckets(item.buckets, bucketsFromQty(row));
     if (!item.updatedAt || row.updatedAt > item.updatedAt) item.updatedAt = row.updatedAt;
-    const location = `${row.location.warehouse.code} / ${row.location.code}`;
+    const location = stockDestination(row.location.warehouse.name);
     if (!item.locations.includes(location)) item.locations.push(location);
   }
 
@@ -620,7 +621,7 @@ export async function listMaterialBatches(filters: InventoryFilters) {
   };
 }
 
-export async function listStockMovements(filters: InventoryFilters) {
+export async function listStockMovements(filters: InventoryFilters, groupByDestination = false) {
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const createdAt = createdAtFilter(filters);
   const where: Prisma.StockLedgerWhereInput = {
@@ -655,7 +656,7 @@ export async function listStockMovements(filters: InventoryFilters) {
       : {}),
   };
   const [groups, rows] = await Promise.all([
-    prisma.stockLedger.groupBy({ by: ["movementType"], where, _count: true }),
+    prisma.stockLedger.groupBy({ by: ["movementType", "referenceType"], where, _count: true }),
     prisma.stockLedger.findMany({
       where,
       include: {
@@ -690,7 +691,11 @@ export async function listStockMovements(filters: InventoryFilters) {
   );
   return {
     total: groups.reduce((sum, row) => sum + row._count, 0),
-    counts: Object.fromEntries(groups.map(row => [row.movementType, row._count])),
+    counts: groups.reduce<Record<string, number>>((counts, row) => {
+      const key = groupByDestination ? row.referenceType ?? "Other" : row.movementType;
+      counts[key] = (counts[key] ?? 0) + row._count;
+      return counts;
+    }, {}),
     page: filters.page,
     pageSize: filters.pageSize,
     rows: rows.map((row) => ({
@@ -709,7 +714,7 @@ export async function listStockMovements(filters: InventoryFilters) {
       material: row.batch.material.name,
       code: row.batch.material.code,
       source: locationLabel.get(row.locationId) ?? "—",
-      destination: row.destLocationId ? locationLabel.get(row.destLocationId) ?? "—" : "—",
+      destination: row.movementType === "stock_out" ? row.referenceType ?? "-" : row.destLocationId ? locationLabel.get(row.destLocationId) ?? "—" : "—",
       performedBy: userName.get(row.performedBy) ?? "—",
     })),
   };
@@ -759,7 +764,7 @@ export async function stockMovementDetail(id: string, plantIds: string[]) {
     category: row.batch.material.productCategory?.name ?? row.batch.material.category,
     plant: row.batch.plant.name,
     source: location ? `${location.warehouse.plant.name} · ${location.warehouse.code} / ${location.code}` : "—",
-    destination: dest ? `${dest.warehouse.plant.name} · ${dest.warehouse.code} / ${dest.code}` : "—",
+    destination: row.movementType === "stock_out" ? row.referenceType ?? "-" : dest ? `${dest.warehouse.plant.name} · ${dest.warehouse.code} / ${dest.code}` : "—",
     performedBy: user?.name ?? "—",
   };
 }

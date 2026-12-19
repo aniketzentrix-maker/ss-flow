@@ -42,6 +42,6 @@ test("namespace folders are skipped for back", () => {
 });
 
 test("orphan parents use module aliases", () => {
-  assert.equal(resolveDeskBackHref("/receipts/clxyz012345678901234567"), "/purchase-orders");
+  assert.equal(resolveDeskBackHref("/receipts/clxyz012345678901234567"), "/inventory/inward");
   assert.equal(resolveDeskBackHref("/categories/clxyz012345678901234567"), "/products");
 });

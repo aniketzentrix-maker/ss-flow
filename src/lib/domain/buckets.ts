@@ -12,6 +12,8 @@ export type Buckets = {
 };
 
 export type MovementType =
+  | "stock_in"
+  | "stock_out"
   | "receipt"
   | "receipt_reject"
   | "qc_release"
@@ -78,6 +80,12 @@ export function applyMovement(buckets: Buckets, type: MovementType, qty: bigint)
   }
   const next = { ...buckets };
   switch (type) {
+    case "stock_in":
+      next.available += qty;
+      break;
+    case "stock_out":
+      take(next, "available", qty);
+      break;
     case "receipt":
     case "split_in":
     case "output":

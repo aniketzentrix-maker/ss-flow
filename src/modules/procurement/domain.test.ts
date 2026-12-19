@@ -274,6 +274,9 @@ test("split requires reconciled outputs, scrap and processing loss", () => {
 
 test("inventory precedes the catalog and receipt access follows purchasing permission", () => {
   const index = SIDEBAR_BLOCKS.findIndex(row => row.type === "group" && row.id === "inventory");
+  const section = SIDEBAR_BLOCKS[index];
+  assert.ok(section?.type === "group");
+  assert.deepEqual(section.hrefs, ["/inventory/inward", "/inventory/register", "/inventory/outward", "/inventory/ledger"]);
   assert.ok(index >= 0);
   assert.deepEqual(SIDEBAR_BLOCKS[index + 1], { type: "link", href: "/products" });
   const canReceive = (permission: string) => deskNavForSession(new Set([permission]), new Set(["manager"]))

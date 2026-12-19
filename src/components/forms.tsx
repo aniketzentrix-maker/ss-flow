@@ -2,6 +2,7 @@
 
 import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
+import { money } from "@/lib/format";
 import { fromMilli, toMilli } from "@/lib/domain/qty";
 import { useId, useState } from "react";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
@@ -422,186 +423,183 @@ export function PurchaseForm({
 }
 
 
-export function ReceiptForm({
-  options,
-  orderId,
-  locations,
-  lines,
-}: {
-  options: MaterialOptions;
+function receiptQuantity(value: string) {
+  return /^\d+(\.\d{0,3})?$/.test(value) ? toMilli(value) : 0n;
+}
+
+type ReceiptFormProps = {
+  supplier: string;
   orderId: string;
   locations: { id: string; label: string }[];
-  lines: { id: string; label: string; uom: string; category: string }[];
+  lines: {
+    id: string; product: string; grade: string; finish: string; thickness: string; width: string;
+    uom: string; rate: string; ordered: string; received: string; remainingQty: string; open: string;
+  }[];
+};
+
+export function ReceiptForm(props: ReceiptFormProps) {
+  const [header, setHeader] = useState({
+    locationId: props.locations[0]?.id ?? "", invoiceNo: "", notes: "",
+  });
+  return <ReceiptEntry key={props.orderId} {...props} header={header} updateHeader={setHeader} />;
+}
+
+type ReceiptHeader = { locationId: string; invoiceNo: string; notes: string };
+
+function ReceiptEntry({ supplier, orderId, locations, lines, header, updateHeader }: ReceiptFormProps & {
+  header: ReceiptHeader;
+  updateHeader: (header: ReceiptHeader) => void;
 }) {
+  const ready = Boolean(orderId && lines.length && locations.length);
+  const displayLines = lines.length ? lines : [{
+    id: "", product: "", grade: "", finish: "", thickness: "", width: "", uom: "", rate: "0",
+    ordered: "", received: "", open: "", remainingQty: "0",
+  }];
   const { post, error, success, pending } = usePost();
+  const emptyBatch = (orderItemId: string) => ({
+    orderItemId, deliveredQty: "", rejectedQty: "", rejectionReason: "", internalBatchNo: "",
+  });
   const form = useForm({
     defaultValues: {
-      orderId,
-      locationId: locations[0]?.id ?? "",
-      notes: "",
-      invoiceNo: "", challanNo: "", invoiceDate: "", inwardDate: "",
-      freight: "", handling: "", otherCharges: "",
-      post: true,
-      lines: lines.map((line) => ({
-        orderItemId: line.id,
-        uom: line.uom,
-        deliveredQty: "",
-        acceptedQty: "",
-        rejectedQty: "",
-        batchNo: "",
-        heatNo: "",
-        grade: "",
-        thickness: "",
-        width: "",
-        length: "",
-        diameter: "",
-        finish: "",
-        actualWeight: "", internalBatchNo: "", weightUnit: "KG",
-        grossWeight: "", tareWeight: "", innerDiameter: "", outerDiameter: "",
-      })),
+      ...header,
+      lines: displayLines.map(line => emptyBatch(line.id)),
     },
   });
   const batches = useFieldArray({ control: form.control, name: "lines" });
+  const values = useWatch({ control: form.control, name: "lines" });
+  const materials = new Map(displayLines.map(line => [line.id, line]));
+  const deliveredByItem = new Map<string, bigint>();
+  const acceptedByItem = new Map<string, bigint>();
+  const total = values.reduce((sum, line) => {
+    const delivered = receiptQuantity(line.deliveredQty);
+    deliveredByItem.set(line.orderItemId, (deliveredByItem.get(line.orderItemId) ?? 0n) + delivered);
+    const accepted = delivered - receiptQuantity(line.rejectedQty);
+    if (accepted > 0n) {
+      acceptedByItem.set(line.orderItemId, (acceptedByItem.get(line.orderItemId) ?? 0n) + accepted);
+    }
+    return accepted > 0n ? sum + accepted * toMilli(materials.get(line.orderItemId)!.rate) : sum;
+  }, 0n);
   return (
-    <form
-      className="space-y-4"
-      onSubmit={form.handleSubmit((values) => {
-        if (values.post && !window.confirm("Post this receipt to QC hold?")) return;
-        return post(
-          "/api/v1/purchasing/receipts",
-          {
-            ...values,
-            lines: values.lines
-              .filter((line) => line.deliveredQty || line.acceptedQty)
-              .map((line) => {
-                const del = line.deliveredQty || "0";
-                const rej = line.rejectedQty || "0";
-                const acc =
-                  line.acceptedQty !== "" && line.acceptedQty != null
-                    ? line.acceptedQty
-                    : /^\d+(\.\d{1,3})?$/.test(del) && /^\d+(\.\d{1,3})?$/.test(rej)
-                      ? fromMilli(toMilli(del) - toMilli(rej))
-                      : del;
-                return {
-                  ...line,
-                  deliveredQty: del,
-                  acceptedQty: acc,
-                  rejectedQty: rej,
-                };
-              }),
-          },
-          `/purchase-orders/${orderId}`,
+    <form className="space-y-4" onSubmit={form.handleSubmit(data => {
+      if (!ready) return;
+      const entries = data.lines.filter(line => line.deliveredQty || line.rejectedQty);
+      if (entries.some(line => receiptQuantity(line.rejectedQty) > receiptQuantity(line.deliveredQty))) {
+        toast.error("Rejected quantity cannot exceed received quantity.");
+        return;
+      }
+      const received = entries.filter(line => receiptQuantity(line.deliveredQty) > 0n);
+      if (!received.length) {
+        toast.error("Enter the quantity received for at least one material.");
+        return;
+      }
+      return post("/api/v1/purchasing/receipts", {
+        ...data, orderId, post: true,
+        lines: received.map(line => {
+          const rejected = receiptQuantity(line.rejectedQty);
+          return {
+            ...line, uom: materials.get(line.orderItemId)!.uom,
+            acceptedQty: fromMilli(receiptQuantity(line.deliveredQty) - rejected),
+            rejectedQty: fromMilli(rejected),
+            rejectionReason: rejected > 0n ? line.rejectionReason?.trim() || undefined : undefined,
+          };
+        }),
+      }, { redirectTo: "/inventory/inward", delayMs: 0 });
+    })}>
+      <div className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3">
+        <Field label="Supplier Name"><input className={controlClass} readOnly placeholder="Auto-filled from PO" value={supplier} /></Field>
+        <Field label="Invoice Number"><input className={controlClass} maxLength={100} {...form.register("invoiceNo", { onChange: e => updateHeader({ ...header, invoiceNo: e.target.value }) })} /></Field>
+        <Field label="Location" required>
+          <select className={controlClass} {...form.register("locationId", { onChange: e => updateHeader({ ...header, locationId: e.target.value }) })}>
+            {locations.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </Field>
+      </div>
+      {batches.fields.map((batch, index) => {
+        const source = materials.get(batch.orderItemId)!;
+        const current = values[index];
+        const rejected = receiptQuantity(current?.rejectedQty ?? "");
+        const accepted = receiptQuantity(current?.deliveredQty ?? "") - rejected;
+        const remaining = toMilli(source.remainingQty);
+        const delivered = receiptQuantity(current?.deliveredQty ?? "");
+        const maxReceived = remaining - (deliveredByItem.get(source.id) ?? 0n) + delivered;
+        const fullyAccepted = (acceptedByItem.get(source.id) ?? 0n) === remaining;
+        const unit = source.uom ? " (" + source.uom + ")" : "";
+        const lockRejection = ready && fullyAccepted && rejected === 0n;
+        function quantityInput(field: "deliveredQty" | "rejectedQty", limit: bigint) {
+          const registration = form.register(`lines.${index}.${field}` as const);
+          return {
+            ...registration,
+            onChange(event: React.ChangeEvent<HTMLInputElement>) {
+              const input = event.currentTarget;
+              const raw = input.value;
+              if (raw && (!/^\d{1,15}(?:\.\d{0,3})?$/.test(raw) || toMilli(raw) > limit)) {
+                input.value = form.getValues(registration.name) ?? "";
+                toast.error((field === "deliveredQty" ? "Received" : "Rejected") +
+                  " quantity must be between 0 and " + fromMilli(limit) + " " + source.uom + " (up to 3 decimals).");
+                return;
+              }
+              if (field === "deliveredQty" && rejected > receiptQuantity(raw)) {
+                form.setValue(`lines.${index}.rejectedQty`, "");
+                form.setValue(`lines.${index}.rejectionReason`, "");
+              }
+              void registration.onChange(event);
+            },
+          };
+        }
+        return (
+          <fieldset key={batch.id} disabled={!ready} className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3">
+            <div className="grid gap-3 md:col-span-3 md:grid-cols-3 xl:grid-cols-5">
+              <Field label="Product Name"><input className={controlClass} readOnly value={source.product} placeholder="Select a PO" /></Field>
+              <Field label="Grade"><input className={controlClass} readOnly value={source.grade} /></Field>
+              <Field label="Finish"><input className={controlClass} readOnly value={source.finish} /></Field>
+              <Field label="Thickness (mm)"><input className={controlClass} readOnly value={source.thickness} /></Field>
+              <Field label="Width (mm)"><input className={controlClass} readOnly value={source.width} /></Field>
+            </div>
+            <Field label="Ordered Quantity"><input className={controlClass} readOnly value={source.ordered} /></Field>
+            <Field label="Previously Received"><input className={controlClass} readOnly value={source.received} /></Field>
+            <Field label="Remaining Quantity"><input className={controlClass} readOnly value={source.open} /></Field>
+            <p className="text-xs text-muted md:col-span-3">Previously received includes rejected material. Remaining quantity is the open PO balance before this entry.</p>
+            <input type="hidden" {...form.register(`lines.${index}.orderItemId`)} />
+            <Field label="Batch Number">
+              <input className={controlClass} placeholder="Auto if blank" maxLength={64} {...form.register(`lines.${index}.internalBatchNo`)} />
+            </Field>
+            <Field label={"Received Quantity" + unit}>
+              <input className={controlClass} inputMode="decimal" pattern="[0-9]+([.][0-9]{1,3})?" {...quantityInput("deliveredQty", maxReceived)} />
+            </Field>
+            <Field label={"Rejected Quantity" + unit}>
+              <input className={controlClass + " disabled:cursor-not-allowed disabled:bg-accent-soft"} disabled={lockRejection}
+                placeholder={lockRejection ? "0" : undefined} inputMode="decimal" pattern="[0-9]+([.][0-9]{1,3})?"
+                {...quantityInput("rejectedQty", delivered)} />
+              {lockRejection && <span className="text-xs text-muted">Full remaining quantity accepted.</span>}
+            </Field>
+            <Field label="Purchase Rate">
+              <input className={controlClass} readOnly value={ready ? money(source.rate) + " / " + source.uom : ""} />
+            </Field>
+            {rejected > 0n && <div className="md:col-span-3">
+              <Field label="Rejection Reason">
+                <input className={controlClass} placeholder="e.g. Surface damage or incorrect grade" {...form.register(`lines.${index}.rejectionReason`)} />
+              </Field>
+            </div>}
+            {accepted < 0n && <p role="alert" className="text-sm text-red-600 md:col-span-3">Rejected quantity cannot exceed received quantity.</p>}
+            <div className="flex gap-4 text-sm font-medium text-accent md:col-span-3">
+              <button type="button" onClick={() => batches.insert(index + 1, emptyBatch(source.id))}>+ Add batch</button>
+              {batches.fields.filter(row => row.orderItemId === source.id).length > 1 &&
+                <button type="button" onClick={() => batches.remove(index)}>Remove batch</button>}
+            </div>
+          </fieldset>
         );
       })}
-    >
       <div className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3">
-        {([["invoiceNo","Invoice / document no."],["invoiceDate","Invoice date"],["inwardDate","Inward date"],["challanNo","Delivery challan"],["freight","Freight"],["handling","Handling"],["otherCharges","Other charges"],["notes","Remarks"]] as const).map(([key,label]) => (
-          <Field key={key} label={label}><input className={controlClass} type={key.endsWith("Date") ? "date" : "text"} {...form.register(key)} /></Field>
-        ))}
-      <Field label="Warehouse / location" required>
-        <select className={controlClass} {...form.register("locationId")}>
-          {locations.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </Field>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" defaultChecked {...form.register("post")} />
-        Post to inventory immediately (otherwise save as draft GRN)
-      </label>
-      {batches.fields.map((line, index) => {
-        const source = lines.find(row => row.id === line.orderItemId)!;
-        const kind = source.category.toLowerCase();
-        return (
-        <div
-          key={line.id}
-          className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3"
-        >
-          <p className="md:col-span-3 font-medium">{source.label}</p>
-          <Field label="Batch no. (blank for automatic)">
-            <input className={controlClass} {...form.register(`lines.${index}.internalBatchNo`)} />
-          </Field>
-          <input
-            type="hidden"
-            {...form.register(`lines.${index}.orderItemId`)}
-          />
-          <input type="hidden" {...form.register(`lines.${index}.uom`)} />
-          <Field label="Delivered">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.deliveredQty`)}
-            />
-          </Field>
-          <Field label="Accepted">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.acceptedQty`)}
-            />
-          </Field>
-          <Field label="Rejected">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.rejectedQty`)}
-            />
-          </Field>
-          <Field label="Supplier batch no">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.batchNo`)}
-            />
-          </Field>
-          <Field label="Heat">
-            <input
-              className={controlClass}
-              {...form.register(`lines.${index}.heatNo`)}
-            />
-          </Field>
-          <Field label="Grade">
-            <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
-              <option value="">Select grade</option>
-              {options.grades.map(name => <option key={name}>{name}</option>)}
-            </select>
-          </Field>
-          <Field label="Finish">
-            <select className={controlClass} {...form.register(`lines.${index}.finish`)}>
-              <option value="">Select finish</option>
-              {options.finishes.map(name => <option key={name}>{name}</option>)}
-            </select>
-          </Field>
-          {!/wire|rod/.test(kind) && <Field label="Thickness (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.thickness`)} />
-          </Field>}
-          {!/wire|circle|rod/.test(kind) && <Field label="Width (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.width`)} />
-          </Field>}
-          {!/coil|wire|circle/.test(kind) && <Field label="Length (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.length`)} />
-          </Field>}
-          {!/coil|sheet/.test(kind) && <Field label="Diameter (mm)">
-            <input className={controlClass} {...form.register(`lines.${index}.diameter`)} />
-          </Field>}
-          {kind.includes("coil") && (["innerDiameter","outerDiameter"] as const).map(key => (
-            <Field key={key} label={key === "innerDiameter" ? "Inner diameter (mm)" : "Outer diameter (mm)"}>
-              <input className={controlClass} {...form.register(`lines.${index}.${key}`)} />
-            </Field>
-          ))}
-          <Field label="Weight unit"><select className={controlClass} {...form.register(`lines.${index}.weightUnit`)}><option>KG</option><option>MT</option></select></Field>
-          <Field label="Gross weight"><input className={controlClass} {...form.register(`lines.${index}.grossWeight`)} /></Field>
-          <Field label="Tare weight"><input className={controlClass} {...form.register(`lines.${index}.tareWeight`)} /></Field>
-          <Field label="Net weight (optional with gross)">
-            <input className={controlClass} {...form.register(`lines.${index}.actualWeight`)} />
-          </Field>
-          <div className="flex gap-4 text-sm font-medium text-accent md:col-span-3">
-            <button type="button" onClick={() => batches.insert(index + 1, form.formState.defaultValues!.lines![lines.indexOf(source)] as Omit<typeof line, "id">)}>+ Add batch</button>
-            {batches.fields.filter(row => row.orderItemId === line.orderItemId).length > 1 && <button type="button" onClick={() => batches.remove(index)}>Remove batch</button>}
-          </div>
+        <Field label="Total Amount">
+          <input className={controlClass} readOnly value={ready ? money(Number(total) / 1_000_000) : ""} />
+          <span className="text-xs text-muted">Accepted quantity x purchase rate across all batches</span>
+        </Field>
+        <div className="md:col-span-2">
+          <Field label="Remarks"><textarea className={controlClass} {...form.register("notes", { onChange: e => updateHeader({ ...header, notes: e.target.value }) })} /></Field>
         </div>
-      );})}
+      </div>
       <FormFeedback error={error} success={success} />
-      <Button pending={pending}>Save receipt</Button>
+      <Button disabled={!ready} pending={pending}>Add Stock</Button>
     </form>
   );
 }

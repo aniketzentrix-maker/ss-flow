@@ -29,7 +29,7 @@ export default async function StockRegisterPage({
   return (
     <DeskListShell
       title="Stock register"
-      detail="One row per material and factory. Available-to-promise is the available bucket. Physical stock is the sum of every posted bucket without double-counting stages."
+      detail="Available warehouse stock by material. Select a material for its batches and movement history."
       action={
         canExport ? (
           <a
@@ -58,18 +58,10 @@ export default async function StockRegisterPage({
           { id: "form", header: "Form", cell: (row) => row.productForm },
           { id: "grade", header: "Grade", cell: (row) => row.grade },
           { id: "dims", header: "Thickness", cell: (row) => row.thickness ?? "—" },
-          { id: "plant", header: <SortHeader action="/inventory/register" id="plant" label="Factory" />, cell: (row) => row.plant },
+          { id: "width", header: "Width", cell: (row) => row.width ?? "-" },
           { id: "location", header: "Location", cell: (row) => row.location },
-          { id: "uom", header: "UOM", cell: (row) => row.uom },
           { id: "available", header: <SortHeader action="/inventory/register" id="available" label="Available" />, cell: (row) => formatQty(row.available, row.uom) },
-          { id: "reserved", header: <SortHeader action="/inventory/register" id="reserved" label="Reserved" />, cell: (row) => formatQty(row.reserved, row.uom) },
-          { id: "qcHold", header: <SortHeader action="/inventory/register" id="qcHold" label="QC hold" />, cell: (row) => formatQty(row.qcHold, row.uom) },
           { id: "rejected", header: <SortHeader action="/inventory/register" id="rejected" label="Rejected" />, cell: (row) => formatQty(row.rejected, row.uom) },
-          { id: "wip", header: "WIP", cell: (row) => formatQty(row.wip, row.uom) },
-          { id: "finished", header: "Finished", cell: (row) => formatQty(row.finished, row.uom) },
-          { id: "scrap", header: "Scrap", cell: (row) => formatQty(row.scrap, row.uom) },
-          { id: "physical", header: <SortHeader action="/inventory/register" id="physical" label="Physical" />, cell: (row) => formatQty(row.physical, row.uom) },
-          { id: "reorder", header: "Reorder", cell: (row) => (row.reorderLevel ? formatQty(row.reorderLevel, row.uom) : "—") },
           { id: "moved", header: "Last movement", cell: (row) => when(row.lastMovementAt) },
           { id: "status", header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
         ]}

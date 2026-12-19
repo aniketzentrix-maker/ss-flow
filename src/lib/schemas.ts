@@ -92,7 +92,6 @@ export const receiptSchema = z.object({
   invoiceNo: z.string().trim().max(100).optional(),
   challanNo: z.string().trim().max(100).optional(),
   invoiceDate: z.string().date().or(z.literal("")).optional(),
-  inwardDate: z.string().date().or(z.literal("")).optional(),
   freight: charge,
   handling: charge,
   otherCharges: charge,

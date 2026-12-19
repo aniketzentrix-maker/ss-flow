@@ -20,10 +20,12 @@ const SEGMENT_LABELS: Record<string, string> = {
   production: "Production",
   dispatch: "Dispatch",
   inventory: "Inventory",
-  register: "Register stock",
+  inward: "Stock In",
+  register: "Stock Register",
   factories: "Factories",
   batches: "Batches",
-  ledger: "Movements",
+  ledger: "Stock History",
+  outward: "Stock Out",
   movements: "Movement",
   qc: "QC",
   reservations: "Reservations",
@@ -60,7 +62,7 @@ const NAMESPACE_SEGMENTS = new Set(["catalog", "orders", "materials", "batches",
 
 /** When the computed parent has no list page, map it to a sensible module home. */
 const PARENT_ALIASES: Record<string, string> = {
-  "/receipts": "/purchase-orders",
+  "/receipts": "/inventory/inward",
   "/categories": "/products",
 };
 

@@ -59,8 +59,8 @@ export async function loadProcurementFixture(runId: string): Promise<FixtureIds>
     data: {
       id: uuidv7(),
       plantId: plant.id,
-      code: `T-SUP-${runId.slice(0, 8)}`,
-      name: `Integration Supplier ${runId.slice(0, 8)}`,
+      code: `T-SUP-${runId.slice(-8)}`,
+      name: `Integration Supplier ${runId.slice(-8)}`,
     },
   });
   return {

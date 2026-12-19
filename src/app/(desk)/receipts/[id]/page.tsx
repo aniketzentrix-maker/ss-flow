@@ -1,3 +1,4 @@
+import { prisma } from "@/db";
 import { Decimal } from "@prisma/client/runtime/library";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,6 +16,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const receipt = await receiptDetail(id, session.plantIds);
   if (!receipt) notFound();
 
+  const receiver = await prisma.user.findUnique({ where: { id: receipt.receivedBy }, select: { name: true } });
   const value = receipt.items.reduce((sum, row) => sum.plus(row.acceptedQty.mul(row.orderItem.rate)), new Decimal(0));
   const landed = value.plus(receipt.freight ?? 0).plus(receipt.handling ?? 0).plus(receipt.otherCharges ?? 0);
   const hasFactoryMismatch = receipt.intendedPlantId && receipt.intendedPlantId !== receipt.plantId;
@@ -36,7 +38,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
         </AlertCallout>
       )}
       <p className="text-sm text-muted-foreground">
-        Received {when(receipt.receivedAt)}
+        Stock In By {receiver?.name || receipt.receivedBy} / Stock In Date {when(receipt.receivedAt)}
         {receipt.postedAt ? ` · Posted ${when(receipt.postedAt)}` : null}
       </p>
       <div className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm md:grid-cols-2">
@@ -48,12 +50,13 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
         <p>{receipt.notes}</p>
       </div>
       <SimpleTable
-        columns={["Material", "Delivered", "Accepted", "Rejected", "Batch", "Supplier batch / heat", "Gross / tare / net (kg)", "Inspection"]}
+        columns={["Material", "Delivered", "Accepted", "Rejected", "Rejection reason", "Batch", "Supplier batch / heat", "Gross / tare / net (kg)", "Inspection"]}
         rows={receipt.items.map((item) => [
           item.orderItem.description,
           formatQty(item.deliveredQty, item.uom),
           formatQty(item.acceptedQty, item.uom),
           formatQty(item.rejectedQty, item.uom),
+          item.rejectionReason || "-",
           item.batch ? <Link className="text-accent" href={"/inventory/batches/" + item.batch.id}>{item.batch.batchNo}</Link> : item.internalBatchNo || "Automatic",
           `${item.batchNo}${item.heatNo ? ` · ${item.heatNo}` : ""}`,
           [item.grossKg, item.tareKg, item.actualWeight ?? item.batch?.actualWeightKg].map(v => v?.toString() ?? "-").join(" / "),

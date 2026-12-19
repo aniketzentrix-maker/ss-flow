@@ -3,12 +3,12 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 type Filters = Record<string, string | undefined>;
 
-export function ListingPagination({ page, pageSize, total, filters, path, noun = "records", pageKey = "page", sizes }: {
-  page: number; pageSize: number; total: number; filters: Filters; path: string; noun?: string; pageKey?: string; sizes?: number[];
+export function ListingPagination({ page, pageSize, total, filters, path, noun = "records", pageKey = "page", sizes, showSinglePage = false }: {
+  page: number; pageSize: number; total: number; filters: Filters; path: string; noun?: string; pageKey?: string; sizes?: number[]; showSinglePage?: boolean;
 }) {
   const last = Math.ceil(total / pageSize);
   if (!total && page === 1) return null;
-  if (last <= 1 && !sizes && page === 1) return null;
+  if (last <= 1 && !showSinglePage && !sizes && page === 1) return null;
   const start = Math.max(2, Math.min(page - 1, last - 3));
   const numbers = Array.from(new Set([1, start, start + 1, start + 2, last]))
     .filter(n => n <= last);

@@ -27,8 +27,8 @@ export default async function StockMovementsPage({
 
   return (
     <DeskListShell
-      title="Stock movements"
-      detail="Append-only ledger. Historical rows are never edited; corrections go through reverse, transfer, or adjustment postings."
+      title="Stock History"
+      detail="Stock In, Stock Out and other inventory changes are recorded automatically."
       action={
         canExport ? (
           <a
@@ -64,7 +64,7 @@ export default async function StockMovementsPage({
         getRowKey={(row) => row.id}
         getRowHref={(row) => `/inventory/movements/${row.id}`}
         emptyTitle="No movements match these filters"
-        emptyDetail="Receipts, QC, issues, transfers, and adjustments each add an immutable ledger line."
+        emptyDetail="Try another search or clear the filters."
       />
       <InventoryPager action="/inventory/ledger" page={list.page} pageSize={list.pageSize} total={list.total} />
     </DeskListShell>

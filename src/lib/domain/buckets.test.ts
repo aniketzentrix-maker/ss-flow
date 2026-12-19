@@ -99,3 +99,16 @@ test("cutting draws only available stock and outputs wait for inspection", () =>
   assert.equal(child.available, 0n);
   assert.equal(child.qcHold, toMilli("58"));
 });
+
+test("direct stock in and out leave rejected and reserved quantities untouched", () => {
+  const received = applyMovement(emptyBuckets(), "stock_in", toMilli("10"));
+  assert.equal(received.qcHold, 0n);
+  const mixed = applyMovement(received, "receipt_reject", toMilli("2"));
+  const reserved = applyMovement(mixed, "reserve", toMilli("3"));
+  const issued = applyMovement(reserved, "stock_out", toMilli("6.125"));
+  assert.equal(issued.available, toMilli("0.875"));
+  assert.equal(issued.rejected, toMilli("2"));
+  assert.equal(issued.reserved, toMilli("3"));
+  assert.throws(() => applyMovement(issued, "stock_out", toMilli("1")), /INSUFFICIENT_STOCK/);
+  assert.throws(() => applyMovement(issued, "stock_out", 0n), /QTY_INVALID/);
+});

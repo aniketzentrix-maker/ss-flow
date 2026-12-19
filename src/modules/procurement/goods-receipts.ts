@@ -4,16 +4,14 @@ import { Decimal } from "@prisma/client/runtime/library";
 import { primaryPlant } from "@/lib/access";
 import { setLocalPgSchema } from "@/lib/db/pg-schema";
 import { fromMilli, toMilli } from "@/lib/domain/qty";
-import { convertQuantity, isMassUom } from "@/lib/domain/uom";
+import { convertQuantity, isMassUom, normalizeUom } from "@/lib/domain/uom";
+import { applyMovement, emptyBuckets } from "@/lib/domain/buckets";
 import { uuidv7 } from "@/lib/ids";
 import {
   addDaily,
   audit,
-  nextNumber,
-  notifyUsers,
-  postMovement,
+  COMMAND_TX_OPTS,
   runCommand,
-  usersWithPermission,
 } from "@/lib/inventory/post";
 import type { SessionUser } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/rbac/authz";
@@ -39,7 +37,6 @@ type Tx = Prisma.TransactionClient;
 type ReceiptHeader = {
   invoiceNo?: string;
   invoiceDate?: string;
-  inwardDate?: string;
   challanNo?: string;
   freight?: string;
   handling?: string;
@@ -119,9 +116,6 @@ async function createGoodsReceiptInTx(
     orderId: string;
     locationId: string;
     notes?: string;
-    allowOverReceipt?: boolean;
-    overReceiptReason?: string;
-    tolerancePct?: number;
     lines: ReceiptLineInput[];
   },
 ) {
@@ -139,7 +133,14 @@ async function createGoodsReceiptInTx(
   });
   if (!location) throw new AppError(404, "NOT_FOUND", "Location was not found.");
   const pending = await pendingAcceptedOnOrder(tx, order.id);
-  const number = await nextNumber(tx, plantId, "GRN");
+  // A single sequence per plant keeps the yearless stock ID unique across years.
+  const sequence = { plantId, prefix: "STK", year: 0 };
+  const counter = await tx.numberSequence.upsert({
+    where: { plantId_prefix_year: sequence },
+    create: { ...sequence, value: 1 },
+    update: { value: { increment: 1 } },
+  });
+  const number = "#STK-" + String(counter.value).padStart(4, "0");
   const receipt = await tx.goodsReceipt.create({
     data: {
       id: uuidv7(),
@@ -148,7 +149,7 @@ async function createGoodsReceiptInTx(
       orderId: order.id,
       number,
       status: RECEIPT_STATUSES.draft,
-      receivedAt: input.inwardDate ? new Date(input.inwardDate) : new Date(),
+      receivedAt: new Date(),
       invoiceNo: input.invoiceNo || null,
       invoiceDate: input.invoiceDate ? new Date(input.invoiceDate) : null,
       challanNo: input.challanNo || null,
@@ -176,6 +177,7 @@ async function createGoodsReceiptInTx(
       },
     });
   }
+  const lines: Prisma.GoodsReceiptItemCreateManyInput[] = [];
   for (const line of input.lines) {
     const totals = receiptLineTotals({
       delivered: line.deliveredQty,
@@ -201,69 +203,45 @@ async function createGoodsReceiptInTx(
     const outstanding = outstandingMilli(item.qty.toString(), item.receivedQty.toString());
     const reserved = pending.get(item.id) ?? 0n;
     const open = outstanding - reserved;
-    const over = assertWithinOutstanding(totals.accepted, open, {
-      allowOverReceipt: input.allowOverReceipt,
-      tolerancePct: input.tolerancePct,
-    });
-    if (over.error) {
-      throw new AppError(409, "OVER_RECEIPT", "Accepted quantity is above the open order quantity. Authorized manager approval required for excess.");
+    if (assertWithinOutstanding(totals.delivered, open).error) {
+      throw new AppError(409, "OVER_RECEIPT", "Received quantity across batches exceeds the remaining order quantity.");
     }
-    if (over.excess > 0n) {
-      if (!hasPermission(session, "purchase.approve") && !hasPermission(session, "purchase.manage")) {
-        throw new AppError(403, "FORBIDDEN", "Only purchase managers or approvers can authorize over-receipt.");
-      }
-      await audit(tx, {
-        userId: session.userId,
-        action: "grn.over_receipt_approved",
-        resource: "goods_receipt",
-        resourceId: receipt.id,
-        reason: input.overReceiptReason ?? "Authorized excess receipt",
-        payload: {
-          orderId: order.id,
-          orderNumber: order.number,
-          orderItemId: item.id,
-          orderedQty: item.qty.toString(),
-          deliveredQty: line.deliveredQty,
-          acceptedQty: line.acceptedQty,
-          excessQty: fromMilli(over.excess),
-          approvedBy: session.userId,
-        },
-      });
-    }
-    pending.set(item.id, reserved + totals.accepted);
-    await tx.goodsReceiptItem.create({
-      data: {
-        id: uuidv7(),
-        receiptId: receipt.id,
-        orderItemId: item.id,
-        locationId: location.id,
-        deliveredQty: line.deliveredQty,
-        acceptedQty: line.acceptedQty,
-        rejectedQty: line.rejectedQty ?? "0",
-        qty: line.acceptedQty,
-        uom,
-        ...weighReceipt(line),
-        internalBatchNo: line.internalBatchNo || null,
-        innerDiameter: line.innerDiameter || null,
-        outerDiameter: line.outerDiameter || null,
-        heatNo: line.heatNo,
-        batchNo: line.batchNo ?? "",
-        grade: nonEmpty(line.grade) ?? item.grade,
-        thickness: nonEmpty(line.thickness) ?? item.thickness,
-        width: nonEmpty(line.width) ?? item.width,
-        length: nonEmpty(line.length) ?? item.length,
-        diameter: nonEmpty(line.diameter) ?? item.diameter,
-        finish: nonEmpty(line.finish) ?? item.finish,
-        inspectionStatus: inspectionForLine(totals.accepted, totals.rejected, line.inspectionStatus),
-        rejectionReason: line.rejectionReason,
-      },
+    pending.set(item.id, reserved + totals.delivered);
+    lines.push({
+      id: uuidv7(),
+      receiptId: receipt.id,
+      orderItemId: item.id,
+      locationId: location.id,
+      deliveredQty: line.deliveredQty,
+      acceptedQty: line.acceptedQty,
+      rejectedQty: line.rejectedQty ?? "0",
+      qty: line.acceptedQty,
+      uom,
+      ...weighReceipt(line),
+      internalBatchNo: line.internalBatchNo || null,
+      innerDiameter: line.innerDiameter || null,
+      outerDiameter: line.outerDiameter || null,
+      heatNo: line.heatNo,
+      batchNo: line.batchNo ?? "",
+      grade: nonEmpty(line.grade) ?? item.grade,
+      thickness: nonEmpty(line.thickness) ?? item.thickness,
+      width: nonEmpty(line.width) ?? item.width,
+      length: nonEmpty(line.length) ?? item.length,
+      diameter: nonEmpty(line.diameter) ?? item.diameter,
+      finish: nonEmpty(line.finish) ?? item.finish,
+      inspectionStatus: inspectionForLine(totals.accepted, totals.rejected, line.inspectionStatus),
+      rejectionReason: line.rejectionReason,
     });
   }
-  const count = await tx.goodsReceiptItem.count({ where: { receiptId: receipt.id } });
-  if (!count) {
+  if (!lines.length) {
     throw new AppError(400, "VALIDATION", "Add at least one receipt line with delivered quantity.");
   }
-  return receipt;
+  const saved = await tx.goodsReceiptItem.createManyAndReturn({ data: lines });
+  const itemsById = new Map(order.items.map(item => [item.id, item]));
+  return {
+    ...receipt, order,
+    items: saved.map(line => ({ ...line, orderItem: itemsById.get(line.orderItemId)! })),
+  };
 }
 
 async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: string, receiptId: string) {
@@ -282,7 +260,7 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
     throw new AppError(409, "INVALID_STATE", "Only draft receipts can be posted.");
   }
   await lockPurchaseOrder(tx, receipt.orderId);
-  const currentOrder = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: receipt.orderId }, select: { status: true } });
+  const currentOrder = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: receipt.orderId }, select: { status: true, items: { select: { id: true, qty: true, receivedQty: true } } } });
   if (!RECEIVABLE_PO_STATUSES.some(status => status === currentOrder.status)) {
     throw new AppError(409, "INVALID_STATE", "This order must be approved and open before posting goods.");
   }
@@ -292,108 +270,132 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
   if (existingLedger) {
     throw new AppError(409, "ALREADY_POSTED", "Stock movements already exist for this receipt.");
   }
+  return postLockedReceipt(tx, session, plantId, receipt, currentOrder.items);
+}
+
+// Direct Stock In already holds the PO lock and owns a new, unposted receipt.
+// Only previously saved drafts need the additional reads and duplicate-post checks.
+async function postLockedReceipt(
+  tx: Tx, session: SessionUser, plantId: string,
+  receipt: Omit<Awaited<ReturnType<typeof createGoodsReceiptInTx>>, "order"> & { order: { supplierId: string } },
+  orderItems: { id: string; qty: Decimal; receivedQty: Decimal }[],
+) {
+  const remaining = new Map(orderItems.map(item => [
+    item.id, outstandingMilli(item.qty.toString(), item.receivedQty.toString()),
+  ]));
+  const autoCount = receipt.items.filter(line => !line.internalBatchNo).length;
+  const year = new Date().getFullYear();
+  let batchIndex = 0;
+  if (autoCount) {
+    const sequence = { plantId, prefix: "BATCH", year };
+    const counter = await tx.numberSequence.upsert({
+      where: { plantId_prefix_year: sequence },
+      create: { ...sequence, value: autoCount },
+      update: { value: { increment: autoCount } },
+    });
+    batchIndex = counter.value - autoCount;
+  }
+  const batches: Prisma.MaterialBatchCreateManyInput[] = [];
+  const balances: Prisma.StockBalanceCreateManyInput[] = [];
+  const movements: Prisma.StockLedgerCreateManyInput[] = [];
+  const links: { id: string; batchId: string; inspectionStatus: string }[] = [];
+  const increments = new Map<string, { accepted: bigint; rejected: bigint }>();
   let receivedKg = 0n;
   for (const line of receipt.items) {
     const item = line.orderItem;
     const acceptedQty = toMilli(line.acceptedQty.toString());
     const rejectedQty = toMilli(line.rejectedQty.toString());
     if (acceptedQty + rejectedQty <= 0n) continue;
-    const outstanding = outstandingMilli(item.qty.toString(), item.receivedQty.toString());
-    const over = assertWithinOutstanding(acceptedQty, outstanding);
-    if (over.error) {
-      const approvalAudit = await tx.auditEvent.findFirst({
-        where: { action: "grn.over_receipt_approved", resourceId: receipt.id },
-      });
-      if (!approvalAudit && !hasPermission(session, "purchase.approve") && !hasPermission(session, "purchase.manage")) {
-        throw new AppError(409, "OVER_RECEIPT", "Accepted quantity is above the open order quantity. Approval required before posting excess.");
-      }
+    const open = remaining.get(item.id) ?? 0n;
+    const delivered = acceptedQty + rejectedQty;
+    if (assertWithinOutstanding(delivered, open).error) {
+      throw new AppError(409, "OVER_RECEIPT", "Received quantity across batches exceeds the remaining order quantity.");
     }
+    remaining.set(item.id, open - delivered);
     const locationId = line.locationId;
     if (!locationId) throw new AppError(400, "VALIDATION", "Each line needs a storage location before posting.");
-    const batchNo = line.internalBatchNo || await nextNumber(tx, plantId, "BATCH");
+    const batchNo = line.internalBatchNo || "BATCH-" + year + "-" + String(++batchIndex).padStart(5, "0");
     const acceptedBase = convertQuantity(line.acceptedQty.toString(), line.uom, item.material.uom);
     const rejectedBase = convertQuantity(line.rejectedQty.toString(), line.uom, item.material.uom);
     if (acceptedBase === null || rejectedBase === null) {
       throw new AppError(409, "UOM_MISMATCH", `Receipt unit ${line.uom} cannot be converted to material unit ${item.material.uom}.`);
     }
     const actualWeightKg = nonEmpty(line.actualWeight) ?? (isMassUom(line.uom) ? convertQuantity(line.acceptedQty.toString(), line.uom, "KG") : null);
-    const batch = await tx.materialBatch.create({
-      data: {
-        id: uuidv7(),
-        plantId,
-        materialId: item.materialId,
-        locationId,
-        batchNo,
-        supplierBatchNo: line.batchNo || null,
-        heatNo: line.heatNo,
-        grade: nonEmpty(line.grade) ?? (item.grade ? item.grade.toString() : undefined),
-        thickness: nonEmpty(line.thickness) ?? (item.thickness ? item.thickness.toString() : undefined),
-        width: nonEmpty(line.width) ?? (item.width ? item.width.toString() : undefined),
-        length: nonEmpty(line.length) ?? (item.length ? item.length.toString() : undefined),
-        diameter: nonEmpty(line.diameter) ?? (item.diameter ? item.diameter.toString() : undefined),
-        finish: nonEmpty(line.finish) ?? undefined,
-        weight: actualWeightKg ?? "0",
-        receivedQty: line.deliveredQty,
-        receivedUom: line.uom,
-        actualWeightKg,
-        qualityStatus: acceptedQty > 0n ? "pending" : "rejected",
-        supplierId: receipt.order.supplierId,
-        specs: {
-          ...(item.specs as Prisma.InputJsonObject),
-          innerDiameter: line.innerDiameter?.toString(),
-          outerDiameter: line.outerDiameter?.toString(),
-        },
-      },
-    });
-    await tx.goodsReceiptItem.update({
-      where: { id: line.id },
-      data: { batchId: batch.id },
-    });
-    if (acceptedQty > 0n) await postMovement(tx, {
+    const batchId = uuidv7();
+    batches.push({
+      id: batchId,
       plantId,
-      batchId: batch.id,
+      materialId: item.materialId,
       locationId,
-      type: "receipt",
-      qty: acceptedBase,
-      uom: item.material.uom,
-      reason: receipt.number,
-      referenceType: "goods_receipt",
-      referenceId: receipt.id,
-      referenceLineId: line.id,
-      performedBy: session.userId,
-    });
-    if (rejectedQty > 0n) await postMovement(tx, {
-      plantId, batchId: batch.id, locationId, type: "receipt_reject", qty: rejectedBase,
-      uom: item.material.uom, reason: line.rejectionReason ?? receipt.number,
-      referenceType: "goods_receipt", referenceId: receipt.id, referenceLineId: line.id,
-      performedBy: session.userId,
-    });
-    if (acceptedQty > 0n) await tx.qcInspection.create({
-      data: {
-        id: uuidv7(),
-        plantId,
-        kind: "incoming",
-        batchId: batch.id,
-        status: "pending",
+      batchNo,
+      supplierBatchNo: line.batchNo || null,
+      heatNo: line.heatNo,
+      grade: nonEmpty(line.grade) ?? (item.grade ? item.grade.toString() : undefined),
+      thickness: nonEmpty(line.thickness) ?? (item.thickness ? item.thickness.toString() : undefined),
+      width: nonEmpty(line.width) ?? (item.width ? item.width.toString() : undefined),
+      length: nonEmpty(line.length) ?? (item.length ? item.length.toString() : undefined),
+      diameter: nonEmpty(line.diameter) ?? (item.diameter ? item.diameter.toString() : undefined),
+      finish: nonEmpty(line.finish) ?? undefined,
+      weight: actualWeightKg ?? "0",
+      receivedQty: line.deliveredQty,
+      receivedUom: line.uom,
+      actualWeightKg,
+      qualityStatus: acceptedQty > 0n ? "pass" : "rejected",
+      supplierId: receipt.order.supplierId,
+      specs: {
+        ...(item.specs as Prisma.InputJsonObject),
+        innerDiameter: line.innerDiameter?.toString(),
+        outerDiameter: line.outerDiameter?.toString(),
       },
     });
-    await tx.purchaseOrderItem.update({
-      where: { id: item.id },
-      data: {
-        receivedQty: { increment: line.acceptedQty },
-        rejectedQty: { increment: line.rejectedQty },
-      },
+    links.push({ id: line.id, batchId, inspectionStatus: inspectionForLine(acceptedQty, rejectedQty) });
+
+    // These batch IDs are new to this transaction. Initialize each balance once,
+    // using the same movement rules as the locked existing-balance path.
+    const uom = normalizeUom(item.material.uom);
+    let stock = emptyBuckets();
+    const record = (type: "stock_in" | "receipt_reject", qty: string, reason: string) => {
+      if (toMilli(qty) <= 0n) throw new AppError(400, "QTY_INVALID", "Quantity is too small for the stock unit.");
+      stock = applyMovement(stock, type, toMilli(qty));
+      movements.push({
+        id: uuidv7(), plantId, batchId, locationId, movementType: type, qty, uom, reason,
+        referenceType: "goods_receipt", referenceId: receipt.id, referenceLineId: line.id,
+        performedBy: session.userId,
+      });
+    };
+    if (acceptedQty > 0n) record("stock_in", acceptedBase, receipt.number);
+    if (rejectedQty > 0n) record("receipt_reject", rejectedBase, line.rejectionReason ?? receipt.number);
+    balances.push({
+      id: uuidv7(), plantId, batchId, locationId, uom,
+      availableQty: fromMilli(stock.available), rejectedQty: fromMilli(stock.rejected),
+    });
+    const prior = increments.get(item.id);
+    increments.set(item.id, {
+      accepted: (prior?.accepted ?? 0n) + acceptedQty,
+      rejected: (prior?.rejected ?? 0n) + rejectedQty,
     });
     const kg = convertQuantity(acceptedBase, item.material.uom, "KG") ?? (acceptedQty > 0n ? actualWeightKg : null);
     if (kg !== null) receivedKg += toMilli(kg);
   }
-  const freshItems = await tx.purchaseOrderItem.findMany({ where: { orderId: receipt.orderId } });
-  const nextStatus = derivePoReceiptStatus(
-    freshItems.map((row) => ({
-      qty: row.qty.toString(),
-      receivedQty: row.receivedQty.toString(),
-    })),
-  );
+  await tx.materialBatch.createMany({ data: batches });
+  await tx.stockBalance.createMany({ data: balances });
+  await tx.stockLedger.createMany({ data: movements });
+  for (const { id, ...data } of links) {
+    await tx.goodsReceiptItem.update({ where: { id }, data });
+  }
+  for (const [id, totals] of increments) {
+    await tx.purchaseOrderItem.update({
+      where: { id },
+      data: {
+        receivedQty: { increment: fromMilli(totals.accepted) },
+        rejectedQty: { increment: fromMilli(totals.rejected) },
+      },
+    });
+  }
+  const nextStatus = derivePoReceiptStatus(orderItems.map(item => ({
+    qty: item.qty.toString(),
+    receivedQty: fromMilli(toMilli(item.receivedQty.toString()) + (increments.get(item.id)?.accepted ?? 0n)),
+  })));
   await tx.purchaseOrder.update({
     where: { id: receipt.orderId },
     data: { status: nextStatus },
@@ -425,14 +427,6 @@ async function postGoodsReceiptInTx(tx: Tx, session: SessionUser, plantId: strin
       },
     });
   }
-  const inspectors = await usersWithPermission(tx, plantId, "qc.decide");
-  await notifyUsers(tx, {
-    userIds: inspectors,
-    type: "material.received",
-    title: "Incoming material",
-    body: `${receipt.number} is waiting for QC.`,
-    href: "/quality",
-  });
   await audit(tx, {
     userId: session.userId,
     action: "purchase.receipt.post",
@@ -454,9 +448,6 @@ export async function createGoodsReceipt(
     orderId: string;
     locationId: string;
     notes?: string;
-    allowOverReceipt?: boolean;
-    overReceiptReason?: string;
-    tolerancePct?: number;
     lines: ReceiptLineInput[];
   },
   key: string | null,
@@ -498,9 +489,6 @@ export async function receiveAndPostGoods(
     locationId: string;
     notes?: string;
     post?: boolean;
-    allowOverReceipt?: boolean;
-    overReceiptReason?: string;
-    tolerancePct?: number;
     lines: (BatchDetails & {
       orderItemId: string;
       qty?: string;
@@ -550,6 +538,7 @@ export async function receiveAndPostGoods(
   if (shouldPost) allowReceive(session);
   return runCommand({
     userId: session.userId,
+    txOpts: { ...COMMAND_TX_OPTS, timeout: 60_000 },
     route: shouldPost ? "purchase.receipt" : "purchase.receipt.create",
     key,
     run: async (tx) => {
@@ -558,9 +547,6 @@ export async function receiveAndPostGoods(
         orderId: input.orderId,
         locationId: input.locationId,
         notes: input.notes,
-        allowOverReceipt: input.allowOverReceipt,
-        overReceiptReason: input.overReceiptReason,
-        tolerancePct: input.tolerancePct,
         lines: mapped,
       });
       if (!shouldPost) {
@@ -572,7 +558,7 @@ export async function receiveAndPostGoods(
         });
         return { id: receipt.id, number: receipt.number, status: RECEIPT_STATUSES.draft };
       }
-      return postGoodsReceiptInTx(tx, session, plantId, receipt.id);
+      return postLockedReceipt(tx, session, plantId, receipt, receipt.order.items);
     },
   });
 }
