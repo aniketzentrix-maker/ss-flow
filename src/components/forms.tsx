@@ -224,7 +224,10 @@ export function PurchaseForm({
         suppliers={suppliers}
         value={supplierId}
         disabled={pending}
-        onChange={id => form.setValue("supplierId", id, { shouldDirty: true })}
+        onChange={id => {
+          form.setValue("supplierId", id, { shouldDirty: true });
+          if (id) requestAnimationFrame(() => form.setFocus("lines.0.productId"));
+        }}
       >
         <Field label="Expected date">
           <input
@@ -412,7 +415,7 @@ export function PurchaseForm({
         Submit for approval immediately
       </label>}
       <FormFeedback error={error} success={success} />
-      <Button pending={pending} disabled={!supplierId || (source ? !form.formState.isDirty : !materials.length)}>{source ? "Save changes" : "Save purchase order"}</Button>
+      <Button pending={pending} disabled={!supplierId || (source ? !form.formState.isDirty : !materials.length)}>{source ? "Save changes" : "Create PO"}</Button>
       </form>
     </div>
   );

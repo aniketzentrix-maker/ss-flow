@@ -68,6 +68,7 @@ async function loadMaterials(tx: Tx, lines: PoLineInput[], plantId: string) {
     if (!product) throw new AppError(400, "VALIDATION", "Catalog product is unavailable for this plant.");
     const existing = await tx.materialMaster.findFirst({
       where: { plantId, code: { equals: product.sku, mode: "insensitive" } },
+      orderBy: [{ active: "desc" }, { id: "asc" }],
       select: { id: true },
     });
     const base = existing ?? await tx.materialMaster.upsert({
@@ -94,16 +95,17 @@ async function loadMaterials(tx: Tx, lines: PoLineInput[], plantId: string) {
     where: {
       id: { in: materialIds },
       plantId,
-      active: true,
     },
     include: { productCategory: { select: { id: true, name: true, code: true, status: true, categoryType: true } } },
   });
-  if (materials.length !== materialIds.length) {
-    throw new AppError(400, "VALIDATION", "One of the materials is not available.");
-  }
   const byId = new Map(materials.map(material => [material.id, material]));
   return lines.map((line, index) => {
-    const material = byId.get(ids[index])!;
+    // An active catalog SKU may still reference an archived stock record.
+    // Check legacy selections per line even if they share a catalog line's stock ID.
+    const material = byId.get(ids[index]);
+    if (!material || (!line.productId && !material.active)) {
+      throw new AppError(400, "VALIDATION", `Material on line ${index + 1} is unavailable for this plant.`);
+    }
     if (!line.productId && !material.purchaseAllowed) {
       throw new AppError(400, "VALIDATION", `Material "${material.name}" is not eligible for purchase.`);
     }

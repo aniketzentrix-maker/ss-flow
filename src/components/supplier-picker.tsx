@@ -64,7 +64,7 @@ export function SupplierForm({ initialName = "", onCreated, onCancel, children }
       onSubmit={handleSubmit(async values => {
         const saved = await post<SupplierOption>(suppliersUrl, {
           ...values, roleCode: "supplier", name: values.name.trim(), contact: values.contact.trim(), email: values.email.trim(),
-        }, { keepDialogOpen: Boolean(onCreated), successMessage: "Supplier saved." });
+        }, { keepDialogOpen: Boolean(onCreated), skipRefresh: Boolean(onCreated), successMessage: "Supplier saved." });
         if (saved) onCreated?.(saved);
       })}
       onKeyDown={event => {

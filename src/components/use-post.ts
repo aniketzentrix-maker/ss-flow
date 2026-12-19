@@ -9,6 +9,8 @@ export type PostRedirectOptions = {
   redirectTo?: string;
   /** Inline master creation can keep the parent transaction open. */
   keepDialogOpen?: boolean;
+  /** The caller inserts the saved record locally while editing an unsaved form. */
+  skipRefresh?: boolean;
   successMessage?: string;
   /** Delay before redirect so the success message is visible (ms). */
   delayMs?: number;
@@ -67,7 +69,7 @@ export function usePost() {
     setErrorCode(null);
     setErrorDetails(null);
     setSuccess(null);
-    const { redirectTo, keepDialogOpen, successMessage, delayMs = 1600, silent = false } = resolveRedirect(redirect);
+    const { redirectTo, keepDialogOpen, skipRefresh, successMessage, delayMs = 1600, silent = false } = resolveRedirect(redirect);
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -112,7 +114,7 @@ export function usePost() {
       if (redirectTo && redirectTo !== window.location.pathname) {
         router.push(redirectTo);
       }
-      router.refresh();
+      if (!skipRefresh) router.refresh();
       return data;
     } catch {
       const errorMsg = "Could not reach the server. Check your connection and try again.";

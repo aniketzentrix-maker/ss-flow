@@ -302,6 +302,46 @@ test("supplier suggestion matches name, code, contact, phone and email", async (
   assert.equal(matchesContactQuery(supplier, "Different supplier"), false);
 });
 
+test("PO accepts active catalog Sheet with archived stock but rejects direct archived stock selections", async t => {
+  const { randomUUID } = await import("node:crypto");
+  const { createPurchaseOrder } = await import("./purchase-orders");
+  const { normalizeDatabaseUrl } = await import("@/db");
+  const plantId = randomUUID();
+  const productId = randomUUID();
+  const materialId = randomUUID();
+  const supplierId = randomUUID();
+  const session = testSession(plantId, randomUUID());
+  const stock = { id: materialId, plantId, active: false, purchaseAllowed: true, name: "Old Sheet" };
+  const tx = {
+    idempotencyKey: { findUnique: async () => null, create: async () => ({}) },
+    supplier: { findFirst: async () => ({ id: supplierId }) },
+    product: { findFirst: async () => ({ id: productId, sku: "SHEET", name: "Sheet" }) },
+    materialMaster: {
+      findFirst: async () => stock,
+      findMany: async ({ where }: { where: { active?: boolean; plantId: string } }) =>
+        where.plantId === plantId && !where.active ? [stock] : [],
+    },
+    purchaseOrder: { create: async ({ data }: { data: { items: { create: { materialId: string; description: string }[] } } }) => {
+      assert.equal(data.items.create[0].materialId, materialId);
+      assert.equal(data.items.create[0].description, "Sheet");
+      return { id: randomUUID() };
+    } },
+    numberSequence: { upsert: async () => ({ value: 1 }) },
+    auditEvent: { create: async () => ({}) },
+  };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  t.after(() => Object.assign(cache, previous));
+  cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+  cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+  const line = { productId, qty: "500", uom: "MT", rate: "100", grade: "202", width: "3", finish: "2B FINISH" };
+  const order = await createPurchaseOrder(session, { plantId, supplierId, lines: [line] }, randomUUID());
+  assert.equal(order.status, "approved");
+  await assert.rejects(createPurchaseOrder(session, {
+    plantId, supplierId, lines: [line, { materialId, qty: "1", rate: "100" }],
+  }, randomUUID()), /line 2 is unavailable/);
+});
+
 test("inline supplier save returns a reusable purchase order selection and retries only once", async t => {
   const { randomUUID } = await import("node:crypto");
   const { createSupplier } = await import("@/lib/commands");
