@@ -2,6 +2,8 @@ import { legacyCategoryFromProductType, type ProductType } from "@/lib/domain/ma
 import { resolveCatalogProductTypeValue } from "@/lib/domain/material-specifications";
 import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
+import { initialPoApproval } from "./order-approval";
+import { isAdminSession } from "@/lib/rbac/authz";
 import { assertPlant, plantIdsForSession } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
@@ -174,17 +176,17 @@ export async function createPurchaseOrder(
       if (!supplier) throw new AppError(404, "NOT_FOUND", "Supplier was not found.");
       const materials = await loadMaterials(tx, input.lines, plantId);
       const number = await nextNumber(tx, plantId, "PO");
-      const status = input.submit ? PO_STATUSES.pendingApproval : PO_STATUSES.draft;
+      const approval = initialPoApproval(session, input.submit);
+      const { status } = approval;
       const order = await tx.purchaseOrder.create({
         data: {
           id: uuidv7(),
           plantId,
           supplierId: supplier.id,
           number,
-          status,
+          ...approval,
           expectedDate: input.expectedDate ? new Date(input.expectedDate) : null,
           notes: input.notes?.trim() || null,
-          submittedAt: input.submit ? new Date() : null,
           createdBy: session.userId,
           items: {
             create: input.lines.map((line, index) => snapshotLine(materials[index], line)),
@@ -340,7 +342,8 @@ export async function approvePurchaseOrder(session: SessionUser, orderId: string
     key,
     run: async (tx) => {
       const order = await findPurchaseOrder(tx, session, orderId);
-      if (!canApprovePo(order.status)) {
+      const adminDraft = isAdminSession(session) && order.status === PO_STATUSES.draft;
+      if (!adminDraft && !canApprovePo(order.status)) {
         throw new AppError(409, "INVALID_STATE", "This order is not waiting for approval.");
       }
       const items = await tx.purchaseOrderItem.findMany({ where: { orderId }, select: { qty: true, receivedQty: true } });
@@ -349,11 +352,12 @@ export async function approvePurchaseOrder(session: SessionUser, orderId: string
         : PO_STATUSES.approved;
       await tx.purchaseOrder.update({
         where: {
-          id: order.id, status: PO_STATUSES.pendingApproval,
+          id: order.id, status: order.status,
           updatedAt: { gte: order.updatedAt, lt: new Date(order.updatedAt.getTime() + 1) },
         },
         data: {
           status,
+          ...(adminDraft ? { submittedAt: new Date() } : {}),
           approvedBy: session.userId,
           approvedAt: new Date(),
         },

@@ -37,7 +37,7 @@ async function readyOrder(session: ReturnType<typeof testSession>, ids: FixtureI
     key(),
   );
   ids.orderIds.push(created.id);
-  await approvePurchaseOrder(session, created.id, key());
+  assert.equal(created.status, "approved");
   await sendPurchaseOrder(session, created.id, key());
   return created.id;
 }
@@ -288,7 +288,7 @@ test("procurement integration suite", { skip: skip ? "Set PROCUREMENT_INTEGRATIO
     // -----------------------------------------------------------------------
     await t.test("cancel with reason on approved PO", async () => {
       const created = await createPurchaseOrder(
-        session,
+        { ...session, roles: new Set(["employee"]) },
         {
           plantId: ids.plantId,
           supplierId: ids.supplierId,

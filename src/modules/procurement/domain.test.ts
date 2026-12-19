@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { initialPoApproval, canRequestPoApproval } from "./order-approval";
+import { testSession } from "./integration-fixtures";
 import { weighReceipt } from "./weighing";
 import { splitSchema } from "../inventory/split";
 import { receiptSchema, supplierSchema, purchaseOrderSchema, purchaseEditSchema } from "@/lib/schemas";
@@ -312,6 +314,8 @@ test("inline supplier save returns a reusable purchase order selection and retri
   const input = supplierSchema.parse({
     name: " Demo Metals ", contact: " Pooja ", phone: "9876500001", email: "orders@example.test",
   });
+  assert.equal(input.roleCode, "supplier");
+  assert.equal(supplierSchema.safeParse({ ...input, roleCode: "admin" }).success, false);
   assert.equal(supplierSchema.safeParse({name: "  "}).success, false);
   assert.equal(supplierSchema.safeParse({...input, phone: "1234"}).success, false);
   assert.equal(supplierSchema.safeParse({...input, email: "bad"}).success, false);
@@ -350,6 +354,23 @@ test("inline supplier save returns a reusable purchase order selection and retri
   assert.equal(purchaseOrderSchema.safeParse({ ...order, lines: [{ ...productLine, materialId: randomUUID() }] }).success, false);
   assert.equal(purchaseOrderSchema.safeParse({ ...order, lines: [{ ...productLine, productId: undefined }] }).success, false);
   assert.equal(purchaseOrderSchema.safeParse({...order, supplierId: ""}).success, false);
+});
+
+test("admin POs are approved on save while employees choose draft or submission", () => {
+  const admin = testSession("plant", "admin-id");
+  const employee = { ...admin, roles: new Set(["employee"]) };
+  assert.equal(canRequestPoApproval(admin), false);
+  assert.equal(canRequestPoApproval(employee), true);
+  assert.equal(canRequestPoApproval({ ...admin, roles: new Set(["supplier"]) }), false);
+  for (const submit of [false, true]) {
+    const approval = initialPoApproval(admin, submit);
+    assert.equal(approval.status, "approved");
+    assert.equal(approval.approvedBy, admin.userId);
+    assert.ok(approval.approvedAt);
+  }
+  assert.equal(initialPoApproval(employee).status, "draft");
+  assert.equal(initialPoApproval(employee, true).status, "pending_approval");
+  assert.equal(initialPoApproval(employee, true).approvedBy, null);
 });
 
 test("PO edits accept existing and additional lines without changing supplier or status", () => {

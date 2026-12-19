@@ -1,3 +1,4 @@
+import { canRequestPoApproval } from "@/modules/procurement/order-approval";
 import { prisma } from "@/db";
 import { purchaseMaterialIds, purchaseProductOptions } from "@/modules/procurement/domain";
 import { materialOptions } from "@/modules/masters/material-options";
@@ -63,6 +64,7 @@ export default async function OrdersPage({
         action={
           <CreateDialog label="Create purchase order" title="Create purchase order">
             <PurchaseForm
+              showApproval={canRequestPoApproval(session)}
               options={options}
               plants={plants.map((row) => ({ id: row.id, name: row.name }))}
               suppliers={suppliers.map((row) => ({

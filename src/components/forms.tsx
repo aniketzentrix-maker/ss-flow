@@ -164,7 +164,9 @@ export function PurchaseForm({
   materials,
   units,
   source,
+  showApproval = false,
 }: {
+  showApproval?: boolean;
   source?: { editId: string; updatedAt: string; supplierId: string; supplierName: string; lines: Line[] };
   options: MaterialOptions;
   plants?: { id: string; name: string }[];
@@ -325,13 +327,13 @@ export function PurchaseForm({
           </Field>
           <Field label="Grade">
             <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
-              <option value="">{field.receiptLabel ? "No grade" : "Use existing grade"}</option>
+              <option value="">Select grade</option>
               {options.grades.map(name => <option key={name}>{name}</option>)}
             </select>
           </Field>
           {!field.receiptLabel && <Field label="Finish">
             <select className={controlClass} {...form.register(`lines.${index}.finish`)}>
-              <option value="">Use existing finish</option>
+              <option value="">Select finish</option>
               {options.finishes.map(name => <option key={name}>{name}</option>)}
             </select>
           </Field>}
@@ -394,7 +396,7 @@ export function PurchaseForm({
       >
         Add material
       </button>
-      {!source && <label className="flex items-center gap-2 text-sm">
+      {!source && showApproval && <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" {...form.register("submit")} />
         Submit for approval immediately
       </label>}
@@ -545,13 +547,13 @@ export function ReceiptForm({
           </Field>
           <Field label="Grade">
             <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
-              <option value="">Use existing grade</option>
+              <option value="">Select grade</option>
               {options.grades.map(name => <option key={name}>{name}</option>)}
             </select>
           </Field>
           <Field label="Finish">
             <select className={controlClass} {...form.register(`lines.${index}.finish`)}>
-              <option value="">Use existing finish</option>
+              <option value="">Select finish</option>
               {options.finishes.map(name => <option key={name}>{name}</option>)}
             </select>
           </Field>

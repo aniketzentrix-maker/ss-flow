@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type UseFormRegister } from "react-hook-form";
 import { ContactPersonSearchSelect } from "@/components/leads/contact-person-search-select";
 import { Button, Field, controlClass, emailInputProps, emailValidation, mobileInputProps, mobileValidation } from "@/components/form-controls";
 import { FormFeedback } from "@/components/form-feedback";
@@ -21,7 +21,35 @@ export type SupplierOption = {
 
 const suppliersUrl = "/api/v1/purchasing/suppliers";
 
-export function SupplierForm({ initialName = "", onCreated, onCancel }: {
+type SupplierFields = { name: string; contact: string; phone: string; email: string };
+
+function SupplierDetails({ supplier, register }: {
+  supplier?: SupplierOption;
+  register?: UseFormRegister<SupplierFields>;
+}) {
+  return (
+    <>
+      <Field label="Phone">
+        <input className={controlClass} {...mobileInputProps}
+          {...(register ? register("phone", mobileValidation) : { readOnly: true, value: supplier?.phone ?? "" })} />
+      </Field>
+      <Field label="Email">
+        <input className={controlClass} {...emailInputProps}
+          {...(register ? register("email", emailValidation) : { readOnly: true, value: supplier?.email ?? "" })} />
+      </Field>
+      <Field label="Address">
+        <input className={controlClass} autoComplete="street-address"
+          {...(register ? register("contact") : { readOnly: true, value: supplier?.contact ?? "" })} />
+      </Field>
+      <Field label="Role">
+        <input className={controlClass} value="Supplier" readOnly />
+      </Field>
+    </>
+  );
+}
+
+export function SupplierForm({ initialName = "", onCreated, onCancel, children }: {
+  children?: ReactNode;
   initialName?: string;
   onCreated?: (supplier: SupplierOption) => void;
   onCancel?: () => void;
@@ -35,7 +63,7 @@ export function SupplierForm({ initialName = "", onCreated, onCancel }: {
       className="grid gap-3 md:grid-cols-2"
       onSubmit={handleSubmit(async values => {
         const saved = await post<SupplierOption>(suppliersUrl, {
-          ...values, name: values.name.trim(), contact: values.contact.trim(), email: values.email.trim(),
+          ...values, roleCode: "supplier", name: values.name.trim(), contact: values.contact.trim(), email: values.email.trim(),
         }, { keepDialogOpen: Boolean(onCreated), successMessage: "Supplier saved." });
         if (saved) onCreated?.(saved);
       })}
@@ -51,15 +79,8 @@ export function SupplierForm({ initialName = "", onCreated, onCancel }: {
           validate: value => value.trim().length >= 2 || "Enter at least two characters for the supplier name.",
         })} />
       </Field>
-      <Field label="Contact person">
-        <input className={controlClass} {...register("contact")} />
-      </Field>
-      <Field label="Phone">
-        <input className={controlClass} {...mobileInputProps} {...register("phone", mobileValidation)} />
-      </Field>
-      <Field label="Email">
-        <input className={controlClass} {...emailInputProps} {...register("email", emailValidation)} />
-      </Field>
+      {children}
+      <SupplierDetails register={register} />
       <div className="space-y-3 md:col-span-2">
         <FormFeedback error={errors.name?.message ?? errors.phone?.message ?? errors.email?.message ?? error} success={success} />
         <div className="flex flex-wrap gap-2">
@@ -102,8 +123,27 @@ export function SupplierPicker({ suppliers, value, onChange, disabled, children 
   }));
 
   function startCreation() {
+    if (selected) setQuery("");
     onChange("");
     setCreating(true);
+  }
+
+  if (creating) {
+    return (
+      <SupplierForm
+        initialName={query.trim()}
+        onCancel={() => setCreating(false)}
+        onCreated={supplier => {
+          setCreated(rows => [supplier, ...rows]);
+          setQuery(supplier.name);
+          onChange(supplier.id);
+          setCreating(false);
+          toast.success("Supplier saved and selected.");
+        }}
+      >
+        {children}
+      </SupplierForm>
+    );
   }
 
   return (
@@ -111,7 +151,7 @@ export function SupplierPicker({ suppliers, value, onChange, disabled, children 
       <div className="min-w-0 text-sm">
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="font-medium">Supplier <RequiredAsterisk /></span>
-          {!creating && <button type="button" className="font-medium text-accent hover:underline" disabled={disabled} onClick={startCreation}>+ New supplier</button>}
+          <button type="button" className="font-medium text-accent hover:underline" disabled={disabled} onClick={startCreation}>+ New supplier</button>
         </div>
         <ContactPersonSearchSelect
           value={query}
@@ -125,30 +165,12 @@ export function SupplierPicker({ suppliers, value, onChange, disabled, children 
           }}
           onCreateSupplier={startCreation}
           placeholder="Type supplier name or phone"
-          disabled={creating || disabled}
+          disabled={disabled}
         />
-        {selected && <p className="mt-1 break-words text-xs text-muted">
-          {[selected.code, selected.contact, selected.phone, selected.email].filter(Boolean).join(" / ")}
-        </p>}
-        {!selected && !creating && query && <p className="mt-1 text-xs text-muted">Select a match or create a new supplier.</p>}
+        {!selected && query && <p className="mt-1 text-xs text-muted">Select a match or create a new supplier.</p>}
       </div>
       {children}
-      {creating && (
-        <section className="space-y-3 rounded-xl border border-border bg-muted/20 p-4 md:col-span-2">
-          <h3 className="text-sm font-semibold">New supplier</h3>
-          <SupplierForm
-            initialName={query.trim()}
-            onCancel={() => setCreating(false)}
-            onCreated={supplier => {
-              setCreated(rows => [supplier, ...rows]);
-              setQuery(supplier.name);
-              onChange(supplier.id);
-              setCreating(false);
-              toast.success("Supplier saved and selected.");
-            }}
-          />
-        </section>
-      )}
+      <SupplierDetails supplier={selected} />
     </div>
   );
 }

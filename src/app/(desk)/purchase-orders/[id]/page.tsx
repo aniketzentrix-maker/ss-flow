@@ -1,3 +1,5 @@
+import { isAdminSession } from "@/lib/rbac/authz";
+import { canRequestPoApproval } from "@/modules/procurement/order-approval";
 import { prisma } from "@/db";
 import { CreateDialog } from "@/components/create-dialog";
 import { FieldGrid, SectionCard } from "@/components/detail";
@@ -66,7 +68,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       item.length && item.length + " mm long", item.diameter && item.diameter + " mm diameter"].filter(Boolean).join(" / ");
   const review = ["draft", "pending_approval"].includes(order.status);
   const message = [
-    "Dear " + (supplier.contact || supplier.name) + ",",
+    "Dear " + supplier.name + ",",
     "",
     "Please find attached purchase order " + order.number + " dated " + formatDate(order.createdAt)
       + (review ? " for review only. Please wait for approval before dispatch." : "."),
@@ -89,7 +91,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       <SectionCard title="Supplier & contact">
         <FieldGrid fields={[
           { label: "Supplier / company", value: supplier.name },
-          { label: "Contact person", value: supplier.contact },
+          { label: "Address", value: supplier.contact },
           { label: "Phone", value: supplier.phone && <a href={"tel:" + supplier.phone}>{supplier.phone}</a> },
           { label: "Email", value: supplier.email && <a href={"mailto:" + supplier.email}>{supplier.email}</a> },
           { label: "Supplier code", value: supplier.code },
@@ -206,10 +208,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         >
           Printable PO
         </Link>
-        {order.status === "draft" && session.permissions.has("purchase.submit") ? (
+        {order.status === "draft" && canRequestPoApproval(session) && session.permissions.has("purchase.submit") ? (
           <IdAction url={`/api/v1/purchasing/orders/${order.id}/submit`} label="Submit for approval" />
         ) : null}
-        {order.status === "pending_approval" && session.permissions.has("purchase.approve") ? (
+        {(order.status === "pending_approval" || (order.status === "draft" && isAdminSession(session))) && session.permissions.has("purchase.approve") ? (
           <IdAction url={`/api/v1/purchasing/orders/${order.id}/approve`} label="Approve order" />
         ) : null}
         {order.status === "approved" && session.permissions.has("purchase.manage") ? (

@@ -25,6 +25,7 @@ export const loginSchema = z.object({
 });
 
 export const supplierSchema = z.object({
+  roleCode: z.literal("supplier").default("supplier"),
   name: z.string().trim().min(2, "Enter a supplier name with at least two characters."),
   contact: z.string().trim().optional(),
   phone: optionalMobileNumber,
