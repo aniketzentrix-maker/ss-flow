@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useId } from "react";
 import { ChevronDown, Plus, Search, Check, Loader2, X, AlertCircle } from "lucide-react";
 import { RequiredAsterisk } from "@/components/required-asterisk";
 import { toast } from "@/components/toast";
-import { isAllowedDimensionSpecValue } from "@/lib/domain/product-spec-fields";
+import { isAllowedDimensionSpecValue, isWidthMmSuggestion } from "@/lib/domain/product-spec-fields";
 
 export type SpecOption = {
   id?: string;
@@ -208,7 +208,8 @@ export function CreatableSpecSelect({
   // Load catalog-associated grade/finish (and other master spec options) for the selected product.
   // Grade/finish ignore categoryId — product auto-sets category and must not retrigger a slow refetch.
   // Fixed option lists (canCreate=false with provided options) never merge master/API values.
-  const hasFixedOptions = !canCreate && rawOptions.length > 0;
+  const widthMm = fieldName === "width" && unit === "mm";
+  const hasFixedOptions = !widthMm && !canCreate && rawOptions.length > 0;
   const hideSearch = CATALOG_MASTER_FIELDS.has(fieldName);
   const scopedCategoryId = CATALOG_MASTER_FIELDS.has(fieldName) ? undefined : categoryId;
   useEffect(() => {
@@ -309,9 +310,11 @@ export function CreatableSpecSelect({
   // Filter options based on search query
   const filteredOptions = useMemo(() => {
     const q = normalize(search);
-    if (!q) return formattedOptions;
-    return formattedOptions.filter((opt) => normalize(opt.value).includes(q) || normalize(opt.label || "").includes(q));
-  }, [formattedOptions, search]);
+    // Filter only suggestions so saved widths remain visible on existing records.
+    const choices = widthMm ? formattedOptions.filter(opt => isWidthMmSuggestion(opt.value)) : formattedOptions;
+    if (!q) return choices;
+    return choices.filter((opt) => normalize(opt.value).includes(q) || normalize(opt.label || "").includes(q));
+  }, [formattedOptions, search, widthMm]);
 
   const hasExactMatch = useMemo(() => {
     const q = normalize(search);

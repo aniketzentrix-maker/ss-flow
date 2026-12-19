@@ -644,6 +644,11 @@ export function isPositiveSpecNumber(value: string) {
   return /^\d+(\.\d{1,3})?$/.test(trimmed) && Number(trimmed) > 0;
 }
 
+export function isWidthMmSuggestion(value: string) {
+  const mm = Number(value.trim().replace(/\s*mm$/i, ""));
+  return Number.isFinite(mm) && mm >= 1000;
+}
+
 /**
  * Dimension-like product specs may be a positive number OR a configure-per-order placeholder.
  * Strips a trailing unit token (e.g. "mm") so UI labels like "configure per order mm" still pass.

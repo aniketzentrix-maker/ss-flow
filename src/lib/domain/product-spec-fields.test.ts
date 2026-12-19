@@ -10,6 +10,7 @@ import {
   invalidNumericSpecFields,
   isAllowedDesignFile,
   isAllowedDimensionSpecValue,
+  isWidthMmSuggestion,
   isConfigurableSpecPlaceholder,
   isProductComingSoon,
   missingRequiredSpecFields,
@@ -527,4 +528,10 @@ test("Farma mm inputs match inch prices and piece weight independently", () => {
     assert.equal(weight.totalWeightKg, "36.692");
   }
   for (const invalid of ["", "0", "-1", "abc", "Infinity"]) assert.equal(farmaInches(invalid), "");
+});
+
+test("width mm suggestions start at 1000 without changing dimension validation", () => {
+  const values = ["0.3", "6", "999.99", "1000", "1250 mm", "1500", "custom"];
+  assert.deepEqual(values.filter(isWidthMmSuggestion), ["1000", "1250 mm", "1500"]);
+  assert.equal(isAllowedDimensionSpecValue("0.3"), true);
 });

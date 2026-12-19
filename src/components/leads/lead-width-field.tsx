@@ -58,7 +58,7 @@ export function LeadWidthField({
     specs[THICKNESS_INPUT_UNIT_SPEC_KEY] === "gauge" ? "gauge" : "mm";
   const gaugeRaw = specs[WIDTH_GAUGE_SPEC_KEY] ?? "";
   const mmValue = specs.width ?? "";
-  const mmOptions = thicknessMmOptions(options);
+  const gaugeConversionOptions = thicknessMmOptions(options);
   const gaugeOptions = COMMON_GAUGES.map((gauge) => ({
     value: String(gauge),
     label: gaugeOptionLabel(gauge),
@@ -109,7 +109,7 @@ export function LeadWidthField({
       return;
     }
     const exactMm = formatThicknessMm(mm);
-    const catalog = snapThicknessToOptions(mm, mmOptions);
+    const catalog = snapThicknessToOptions(mm, gaugeConversionOptions);
     onSpecsChange({
       ...specs,
       [WIDTH_GAUGE_SPEC_KEY]: String(parseGaugeNumber(raw) ?? raw.trim()),
@@ -148,7 +148,7 @@ export function LeadWidthField({
             value={mmValue}
             disabled={disabled}
             onChange={(val) => applyMmWidth(val)}
-            options={mmOptions}
+            options={options}
             canCreate={canManageProducts || draftOnly} draftOnly={draftOnly}
             categoryId={categoryId}
             productId={parentProductId}
