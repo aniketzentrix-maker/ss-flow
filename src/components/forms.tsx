@@ -198,6 +198,7 @@ export function PurchaseForm({
     defaultValues: {
       plantId: initialPlantId,
       supplierId: source?.supplierId ?? "",
+      notes: "",
       submit: false,
       lines: source?.lines.length ? source.lines : [
         {
@@ -396,6 +397,16 @@ export function PurchaseForm({
       >
         Add material
       </button>
+      {!source && (
+        <Field label="Remarks" detail="Included in the supplier PDF.">
+          <textarea
+            rows={3}
+            className={controlClass + " min-h-24 resize-y py-2"}
+            placeholder="Enter remarks for this purchase order"
+            {...form.register("notes")}
+          />
+        </Field>
+      )}
       {!source && showApproval && <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" {...form.register("submit")} />
         Submit for approval immediately

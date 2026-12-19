@@ -122,7 +122,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         {order.paymentTerms ? <p>Payment terms: {order.paymentTerms}</p> : null}
         {order.deliveryTerms ? <p>Delivery terms: {order.deliveryTerms}</p> : null}
       </div>
-      {order.notes ? <p className="text-sm whitespace-pre-wrap">{order.notes}</p> : null}
+      {order.notes ? <p className="whitespace-pre-wrap break-words text-sm"><strong>Remarks</strong> {order.notes}</p> : null}
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">PO Line Reconciliation</h2>
         <SimpleTable
