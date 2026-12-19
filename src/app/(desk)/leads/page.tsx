@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { LeadRowActions } from "@/components/leads/lead-row-actions";
 import { LeadListFilters } from "@/components/leads/lead-list-filters";
-import { LeadListTabs, type LeadListTab } from "@/components/leads/lead-list-tabs";
+import { LeadPagination } from "@/components/leads/lead-pagination";
+import { redirect } from "next/navigation";
 import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -36,31 +37,42 @@ export default async function LeadsPage({
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
   const params = await searchParams;
-  const page = Number(params.page ?? "1");
+  const requested = Number(params.page);
+  const page = Number.isInteger(requested) && requested > 0 && requested <= 1000000 ? requested : 1;
   const canManage = session.permissions.has("lead.manage");
-  const activeTab: LeadListTab =
-    canManage && params.tab === "discarded" ? "discarded" : "all";
-  const showDiscardedTab = activeTab === "discarded";
+  const selectedStatus = params.status || (params.tab === "discarded" ? "DISCARDED"
+    : params.overdue === "1" ? "OVERDUE" : params.unconfirmed === "1" ? "UNCONFIRMED" : params.stale === "1" ? "STALE" : "");
+  const discarded = canManage && selectedStatus === "DISCARDED";
+  const special = ["OVERDUE", "UNCONFIRMED", "STALE"].includes(selectedStatus);
 
   const [stats, list, employees, drafts, discardedDrafts] = await Promise.all([
     leadDashboardStats(plantIds),
-    showDiscardedTab
+    discarded
       ? Promise.resolve({ rows: [] as LeadRow[], total: 0, page: 1, pageSize: 20 })
       : listLeads({
           plantIds,
           q: params.q,
-          status: params.status,
+          status: special ? undefined : selectedStatus,
           source: params.source,
           assigneeId: params.assigneeId,
-          overdueFollowUp: params.overdue === "1",
-          unconfirmedPromised: params.unconfirmed === "1",
-          stale: params.stale === "1",
+          overdueFollowUp: selectedStatus === "OVERDUE",
+          unconfirmedPromised: selectedStatus === "UNCONFIRMED",
+          stale: selectedStatus === "STALE",
           page,
         }),
     listEmployees(plantIds),
-    canManage && !showDiscardedTab ? listMyLeadDrafts(session).catch(() => []) : Promise.resolve([]),
-    canManage ? listMyDiscardedLeadDrafts(session).catch(() => []) : Promise.resolve([]),
+    canManage && !discarded ? listMyLeadDrafts(session).catch(() => []) : Promise.resolve([]),
+    discarded ? listMyDiscardedLeadDrafts(session, page, params) : null,
   ]);
+
+  const result = discardedDrafts ?? list;
+  const last = Math.max(1, Math.ceil(result.total / result.pageSize));
+  if (page > last) {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(params)) if (value) query.set(name, value);
+    query.set("page", String(last));
+    redirect("/leads?" + query);
+  }
 
   return (
     <DeskListShell
@@ -97,20 +109,17 @@ export default async function LeadsPage({
           ))}
       </section>
 
-      {canManage ? (
-        <LeadListTabs active={activeTab} discardedCount={discardedDrafts.length} />
-      ) : null}
-
-      {showDiscardedTab ? (
-        <LeadDiscardedDraftList drafts={discardedDrafts} />
+      <Suspense fallback={null}>
+        <LeadListFilters
+          selectedStatus={selectedStatus}
+          availableStatuses={Object.keys(stats.byStatus)}
+          employees={employees.map(({ id, name }: { id: string; name: string }) => ({ id, name }))}
+        />
+      </Suspense>
+      {discardedDrafts ? (
+        <LeadDiscardedDraftList drafts={discardedDrafts.rows} />
       ) : (
         <>
-          <Suspense fallback={null}>
-            <LeadListFilters
-              employees={employees.map(({ id, name }: { id: string; name: string }) => ({ id, name }))}
-            />
-          </Suspense>
-
           {canManage ? <LeadDraftRecoveryBanner drafts={drafts} /> : null}
 
           <DataTable<LeadRow>
@@ -192,17 +201,9 @@ export default async function LeadsPage({
             emptyDetail="Website enquiries and manual leads will appear here."
           />
 
-          {list.total > list.pageSize ? (
-            <p className="text-sm text-muted">
-              Page {list.page} · {list.total} total ·{" "}
-              {page > 1 ? <Link href={`/leads?page=${page - 1}`}>Previous</Link> : null}{" "}
-              {page * list.pageSize < list.total ? (
-                <Link href={`/leads?page=${page + 1}`}>Next</Link>
-              ) : null}
-            </p>
-          ) : null}
         </>
       )}
+      <LeadPagination page={result.page} pageSize={result.pageSize} total={result.total} filters={params} />
     </DeskListShell>
   );
 }

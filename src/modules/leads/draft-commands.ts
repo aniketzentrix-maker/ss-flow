@@ -260,13 +260,29 @@ export async function listMyLeadDrafts(session: SessionUser) {
   }));
 }
 
-export async function listMyDiscardedLeadDrafts(session: SessionUser) {
+export async function listMyDiscardedLeadDrafts(session: SessionUser, page: number, filters: {
+  q?: string; source?: string; assigneeId?: string;
+}) {
   allow(session, "lead.manage");
   const plantIds = await plantIdsForSession(session);
-  const rows = await prisma.lead.findMany({
-    where: { plantId: { in: plantIds }, deletedAt: null, status: "DISCARDED", createdById: session.userId },
-    orderBy: { updatedAt: "desc" },
-    take: 25,
+  const pageSize = 20;
+  const q = filters.q?.trim();
+  const where: Prisma.LeadWhereInput = {
+    plantId: { in: plantIds }, deletedAt: null, status: "DISCARDED", createdById: session.userId,
+    source: filters.source || undefined, assigneeId: filters.assigneeId || undefined,
+    OR: q ? [
+      { leadNumber: { contains: q, mode: "insensitive" } },
+      { customerName: { contains: q, mode: "insensitive" } },
+      { companyName: { contains: q, mode: "insensitive" } },
+      { phone: { contains: q } },
+      { email: { contains: q, mode: "insensitive" } },
+    ] : undefined,
+  };
+  const [total, rows] = await Promise.all([prisma.lead.count({ where }), prisma.lead.findMany({
+    where,
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * pageSize,
+    take: pageSize,
     select: {
       id: true, leadNumber: true, customerName: true, companyName: true, updatedAt: true,
       statusHistory: {
@@ -276,8 +292,8 @@ export async function listMyDiscardedLeadDrafts(session: SessionUser) {
         select: { createdAt: true, changedBy: { select: { name: true, email: true } } },
       },
     },
-  });
-  return rows.map((row) => {
+  })]);
+  const drafts = rows.map((row) => {
     const event = row.statusHistory[0];
     return {
       id: row.id,
@@ -288,6 +304,7 @@ export async function listMyDiscardedLeadDrafts(session: SessionUser) {
       discardedBy: event?.changedBy.name || event?.changedBy.email || "Unknown user",
     };
   });
+  return { page, pageSize, total, rows: drafts };
 }
 
 export async function getLeadDraft(session: SessionUser, draftId: string) {

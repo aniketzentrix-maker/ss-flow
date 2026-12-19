@@ -258,7 +258,7 @@ export async function leadDashboardStats(plantIds: string[]) {
         plantId: { in: plantIds },
         deletedAt: null,
         nextFollowUpAt: { lt: new Date() },
-        status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
+        status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
       },
     }),
   ]);
@@ -293,19 +293,19 @@ export async function listLeads(filters: LeadListFilters) {
     ...(filters.overdueFollowUp
       ? {
           nextFollowUpAt: { lt: new Date() },
-          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
         }
       : {}),
     ...(filters.unconfirmedPromised
       ? {
           promisedDeliveryDate: null,
           requiredDeliveryDate: { not: null },
-          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
         }
       : {}),
     ...(filters.stale
       ? {
-          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
+          status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
           lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) },
         }
       : {}),
@@ -341,7 +341,7 @@ export async function listLeads(filters: LeadListFilters) {
         customer: { select: { id: true, code: true, name: true } },
         _count: { select: { items: true } },
       },
-      orderBy,
+      orderBy: [orderBy, { id: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
