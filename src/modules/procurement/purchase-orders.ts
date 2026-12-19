@@ -257,7 +257,13 @@ export async function updatePurchaseOrder(
         }
         remaining.delete(previous.id);
         await tx.purchaseOrderItem.update({
-          where: { id: previous.id }, data: { qty: line.qty, rate: line.rate },
+          where: { id: previous.id },
+          data: {
+            qty: line.qty,
+            rate: line.rate,
+            grade: line.grade === undefined ? undefined : line.grade.trim() || null,
+            thickness: line.thickness === undefined ? undefined : line.thickness || null,
+          },
         });
       }
       const materials = await loadMaterials(tx, editable, order.plantId);

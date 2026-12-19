@@ -355,7 +355,7 @@ test("PO edits accept existing and additional lines without changing supplier or
   const line = { productId: "00000000-0000-4000-8000-000000000001", qty: "1", rate: "10", uom: "KG" };
   const input = {
     updatedAt: "2026-12-19T10:00:00.000Z", supplierId: "other", submit: true,
-    lines: [{ ...line, lineId: "00000000-0000-4000-8000-000000000002" }, line],
+    lines: [{ ...line, lineId: "00000000-0000-4000-8000-000000000002", grade: "304", thickness: "1.25" }, line],
   };
   assert.deepEqual(purchaseEditSchema.parse(input), { updatedAt: input.updatedAt, lines: input.lines });
   assert.equal(purchaseEditSchema.safeParse({ ...input, lines: [] }).success, false);

@@ -50,7 +50,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     return {
       lineId: item.id,
       receiptLabel: item.receiptItems.some(r => r.receipt.status !== "cancelled") || Number(item.receivedQty) > 0 || Number(item.rejectedQty) > 0
-        ? [item.description, item.grade, item.finish, item.thickness && item.thickness + " mm thick", item.width && item.width + " mm wide", "Received " + formatQty(item.receivedQty, item.uom)].filter(Boolean).join(" / ")
+        ? [item.description, item.finish, item.width && item.width + " mm wide", "Received " + formatQty(item.receivedQty, item.uom)].filter(Boolean).join(" / ")
         : undefined,
       productId: product?.id ?? "stock:" + item.materialId,
       legacyName: product ? undefined : item.description,

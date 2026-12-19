@@ -261,7 +261,7 @@ export function PurchaseForm({
           {field.receiptLabel ? (
             <div className="md:col-span-3">
               <p className="text-sm font-semibold">{field.receiptLabel}</p>
-              <p className="text-xs text-muted">Receipt linked. Material, unit and specifications are fixed. Posted stock stays unchanged.</p>
+              <p className="text-xs text-muted">You can revise quantity, rate, grade and thickness on this PO. Posted receipts and stock stay unchanged.</p>
             </div>
           ) : (
           <Field label="Material" required>
@@ -323,21 +323,21 @@ export function PurchaseForm({
               {...form.register(`lines.${index}.rate`)}
             />
           </Field>
-          {!field.receiptLabel && <>
           <Field label="Grade">
             <select className={controlClass} {...form.register(`lines.${index}.grade`)}>
-              <option value="">Use existing grade</option>
+              <option value="">{field.receiptLabel ? "No grade" : "Use existing grade"}</option>
               {options.grades.map(name => <option key={name}>{name}</option>)}
             </select>
           </Field>
-          <Field label="Finish">
+          {!field.receiptLabel && <Field label="Finish">
             <select className={controlClass} {...form.register(`lines.${index}.finish`)}>
               <option value="">Use existing finish</option>
               {options.finishes.map(name => <option key={name}>{name}</option>)}
             </select>
-          </Field>
+          </Field>}
           <div className="grid gap-3 sm:grid-cols-2 md:col-span-3">
             {(["thickness", "width"] as const).map((dimension) => {
+              if (field.receiptLabel && dimension === "width") return null;
               const DimensionField = dimension === "thickness" ? LeadThicknessField : LeadWidthField;
               return (
                 <Controller
@@ -369,7 +369,6 @@ export function PurchaseForm({
               );
             })}
           </div>
-          </>}
           {!field.lineId && lines.fields.length > 1 && (
             <button type="button" className="text-left text-sm text-danger" onClick={() => lines.remove(index)}>Remove line</button>
           )}
