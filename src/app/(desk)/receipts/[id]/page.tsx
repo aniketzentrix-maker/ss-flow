@@ -1,14 +1,22 @@
+import { FieldGrid, SectionCard } from "@/components/detail";
+import { DeskPageLabel } from "@/components/desk-page-label";
+import { catalogStock } from "@/modules/masters/catalog-stock";
+import { stockDestination } from "@/lib/stock-destination";
 import { prisma } from "@/db";
 import { Decimal } from "@prisma/client/runtime/library";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertCallout } from "@/components/alert-callout";
 import { IdAction } from "@/components/forms";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
-import { formatQty, labelFor, toneFor, when } from "@/lib/format";
+import { formatQty, money, labelFor, toneFor, when } from "@/lib/format";
 import { receiptDetail } from "@/lib/queries";
+
+function recorded(fields: { label: string; value: React.ReactNode }[]) {
+  return fields.filter(({ value }) => value != null && (typeof value !== "string" || (value.trim() && value.trim() !== "-")));
+}
 
 export default async function ReceiptDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePage("purchase.manage");
@@ -16,17 +24,29 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const receipt = await receiptDetail(id, session.plantIds);
   if (!receipt) notFound();
 
-  const receiver = await prisma.user.findUnique({ where: { id: receipt.receivedBy }, select: { name: true } });
+  const { order } = receipt;
+  const { supplier } = order;
+  const locationIds = receipt.items.flatMap(item => item.locationId ? [item.locationId] : []);
+  const [receiver, catalog, locations] = await Promise.all([
+    prisma.user.findUnique({ where: { id: receipt.receivedBy }, select: { name: true } }),
+    catalogStock([receipt.plantId]),
+    prisma.storageLocation.findMany({
+      where: { id: { in: locationIds }, warehouse: { plantId: receipt.plantId } },
+      select: { id: true, warehouse: { select: { name: true } } },
+    }),
+  ]);
+  const destinations = new Map(locations.map(loc => [loc.id, stockDestination(loc.warehouse.name)]));
   const value = receipt.items.reduce((sum, row) => sum.plus(row.acceptedQty.mul(row.orderItem.rate)), new Decimal(0));
   const landed = value.plus(receipt.freight ?? 0).plus(receipt.handling ?? 0).plus(receipt.otherCharges ?? 0);
   const hasFactoryMismatch = receipt.intendedPlantId && receipt.intendedPlantId !== receipt.plantId;
 
   return (
     <div className="space-y-5">
+      <DeskPageLabel label={receipt.number} />
       <PageHeader
         title={receipt.number}
-        detail={`${receipt.order.number} · ${receipt.order.supplier.name} · ${receipt.plant.name}`}
-        action={<StatusBadge label={labelFor(receipt.status)} tone={toneFor(receipt.status)} />}
+        detail={"Stock In / " + receipt.plant.name}
+        action={<StatusBadge label={receipt.status === "posted" ? "Confirmed" : labelFor(receipt.status)} tone={toneFor(receipt.status)} />}
       />
       {hasFactoryMismatch && (
         <AlertCallout className="p-4" role="alert">
@@ -37,32 +57,67 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           </p>
         </AlertCallout>
       )}
-      <p className="text-sm text-muted-foreground">
-        Stock In By {receiver?.name || receipt.receivedBy} / Stock In Date {when(receipt.receivedAt)}
-        {receipt.postedAt ? ` · Posted ${when(receipt.postedAt)}` : null}
-      </p>
-      <div className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm md:grid-cols-2">
-        <p>Invoice {receipt.invoiceNo || "-"} {receipt.invoiceDate?.toISOString().slice(0,10)}</p>
-        <p>Challan {receipt.challanNo || "-"}</p>
-        <p>Accepted value {value.toFixed(2)}</p>
-        <p>Landed cost before tax {landed.toFixed(2)}</p>
-        <p>Freight {receipt.freight?.toString() || "0"} / Handling {receipt.handling?.toString() || "0"} / Other {receipt.otherCharges?.toString() || "0"}</p>
-        <p>{receipt.notes}</p>
-      </div>
-      <SimpleTable
-        columns={["Material", "Delivered", "Accepted", "Rejected", "Rejection reason", "Batch", "Supplier batch / heat", "Gross / tare / net (kg)", "Inspection"]}
-        rows={receipt.items.map((item) => [
-          item.orderItem.description,
-          formatQty(item.deliveredQty, item.uom),
-          formatQty(item.acceptedQty, item.uom),
-          formatQty(item.rejectedQty, item.uom),
-          item.rejectionReason || "-",
-          item.batch ? <Link className="text-accent" href={"/inventory/batches/" + item.batch.id}>{item.batch.batchNo}</Link> : item.internalBatchNo || "Automatic",
-          `${item.batchNo}${item.heatNo ? ` · ${item.heatNo}` : ""}`,
-          [item.grossKg, item.tareKg, item.actualWeight ?? item.batch?.actualWeightKg].map(v => v?.toString() ?? "-").join(" / "),
-          labelFor(item.inspectionStatus),
-        ])}
-      />
+      <SectionCard title="Supplier & contact">
+        <FieldGrid fields={recorded([
+          { label: "Supplier / company", value: supplier.name },
+          { label: "Supplier code", value: supplier.code },
+          { label: "Phone", value: supplier.phone?.trim() && <a href={"tel:" + supplier.phone}>{supplier.phone}</a> },
+          { label: "Email", value: supplier.email?.trim() && <a href={"mailto:" + supplier.email}>{supplier.email}</a> },
+          { label: "Address", value: supplier.contact },
+          { label: "Supplier since", value: when(supplier.createdAt) },
+        ])} />
+      </SectionCard>
+      <SectionCard title="Stock In details">
+        <FieldGrid columns={3} fields={recorded([
+          { label: "Purchase Order ID", value: order.number },
+          { label: "PO created on", value: when(order.createdAt) },
+          { label: "Material received on", value: when(receipt.receivedAt) },
+          { label: "Stock In by", value: receiver?.name },
+          { label: "Invoice number", value: receipt.invoiceNo },
+          { label: "Invoice date", value: receipt.invoiceDate?.toISOString().slice(0, 10) },
+          { label: "Challan number", value: receipt.challanNo },
+          { label: "Material value", value: money(value) },
+          { label: "Freight", value: receipt.freight?.gt(0) ? money(receipt.freight) : null },
+          { label: "Handling", value: receipt.handling?.gt(0) ? money(receipt.handling) : null },
+          { label: "Other charges", value: receipt.otherCharges?.gt(0) ? money(receipt.otherCharges) : null },
+          { label: "Landed cost before tax", value: landed.eq(value) ? null : money(landed) },
+          { label: "Remarks", value: receipt.notes },
+        ])} />
+      </SectionCard>
+      <SectionCard title="Product details" count={receipt.items.length}>
+        <div className="space-y-3">
+          {receipt.items.map(item => {
+            const line = item.orderItem;
+            const rejected = item.rejectedQty.gt(0);
+            const thickness = item.thickness ?? line.thickness;
+            const width = item.width ?? line.width;
+            return (
+              <article key={item.id} className="rounded-xl border border-border p-4">
+                <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-lg font-semibold">{catalog.byMaterial.get(line.materialId)?.name ?? line.description}</h3>
+                  <span className="font-semibold">{money(item.acceptedQty.mul(line.rate))}</span>
+                </header>
+                <FieldGrid columns={3} fields={recorded([
+                  { label: "Batch number", value: item.batch
+                    ? <Link className="text-accent" href={"/inventory/batches/" + item.batch.id}>{item.batch.batchNo}</Link>
+                    : item.internalBatchNo },
+                  { label: "Destination", value: item.locationId && destinations.get(item.locationId) },
+                  { label: "Purchase rate", value: money(line.rate) + " / " + item.uom },
+                  { label: "Grade", value: item.grade || line.grade },
+                  { label: "Finish", value: item.finish || line.finish },
+                  { label: "Thickness", value: thickness && thickness.toString() + " mm" },
+                  { label: "Width", value: width && width.toString() + " mm" },
+                  { label: "PO line quantity", value: formatQty(line.qty, line.uom) },
+                  { label: "Received quantity", value: formatQty(item.deliveredQty, item.uom) },
+                  { label: "Accepted quantity", value: rejected ? formatQty(item.acceptedQty, item.uom) : null },
+                  { label: "Rejected quantity", value: rejected ? formatQty(item.rejectedQty, item.uom) : null },
+                  { label: "Rejection reason", value: rejected ? item.rejectionReason : null },
+                ])} />
+              </article>
+            );
+          })}
+        </div>
+      </SectionCard>
       {receipt.order.status !== "deleted" && <div className="flex flex-wrap gap-3">
         <Link
           className="inline-flex h-11 items-center rounded-[10px] border border-border bg-card px-4 text-sm font-medium"

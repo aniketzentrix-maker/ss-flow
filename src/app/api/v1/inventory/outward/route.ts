@@ -1,4 +1,5 @@
 import { catalogStock } from "@/modules/masters/catalog-stock";
+import { issueStockWhere } from "@/modules/inventory/issue-stock";
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { primaryPlant } from "@/lib/access";
@@ -20,8 +21,8 @@ export const POST = action("inventory.move", schema, async (session, input, key)
     run: async tx => {
       const balance = await tx.stockBalance.findFirst({
         where: {
-          id: input.balanceId, plantId, batch: { plantId, materialId: { in: catalog.ids() }, qualityStatus: "pass" },
-          location: { warehouse: { plantId } },
+          ...issueStockWhere(plantId, catalog.ids()),
+          id: input.balanceId,
         },
       });
       if (!balance) throw new AppError(404, "NOT_FOUND", "This batch is unavailable for issue.");

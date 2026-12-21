@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { stockDestination } from "@/lib/stock-destination";
 import { Decimal } from "@prisma/client/runtime/library";
 import Link from "next/link";
@@ -42,7 +43,7 @@ export default async function Inward({ searchParams }: {
       select: {
         id: true, number: true, receivedBy: true, receivedAt: true, invoiceNo: true, status: true,
         order: { select: { number: true, supplier: { select: { name: true } } } },
-        items: { select: { locationId: true, acceptedQty: true, uom: true, orderItem: { select: { rate: true } } } },
+        items: { select: { locationId: true, acceptedQty: true, uom: true, orderItem: { select: { rate: true, materialId: true, description: true } } } },
       },
       orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
       take: pageSize, skip: (page - 1) * pageSize,
@@ -51,7 +52,7 @@ export default async function Inward({ searchParams }: {
   const total = groups.reduce((n, group) => n + group._count, 0);
   const counts = Object.fromEntries(groups.map(group => [stockInStatusLabel(group.status), group._count]));
   const locationIds = receipts.flatMap(row => row.items.flatMap(item => item.locationId ? [item.locationId] : []));
-  const [users, locations] = await Promise.all([
+  const [users, locations, catalog] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: receipts.map(row => row.receivedBy) } }, select: { id: true, name: true },
     }),
@@ -59,14 +60,18 @@ export default async function Inward({ searchParams }: {
       where: { id: { in: locationIds }, warehouse: { plantId } },
       select: { id: true, warehouse: { select: { name: true } } },
     }),
+    catalogStock([plantId]),
   ]);
   const names = new Map(users.map(user => [user.id, user.name]));
   const destinations = new Map(locations.map(loc => [loc.id, stockDestination(loc.warehouse.name)]));
   const rows = receipts.map(row => {
     const quantities = new Map<string, Decimal>();
+    const products = new Set<string>();
     const warehouses = new Set<string>();
     let value = new Decimal(0);
     for (const line of row.items) {
+      const product = catalog.byMaterial.get(line.orderItem.materialId)?.name ?? line.orderItem.description;
+      if (product) products.add(product);
       quantities.set(line.uom, (quantities.get(line.uom) ?? new Decimal(0)).plus(line.acceptedQty));
       value = value.plus(line.acceptedQty.mul(line.orderItem.rate));
       const destination = line.locationId && destinations.get(line.locationId);
@@ -74,7 +79,7 @@ export default async function Inward({ searchParams }: {
     }
     return [
       row.number, names.get(row.receivedBy) || row.receivedBy, when(row.receivedAt), row.invoiceNo || "-",
-      row.order.supplier.name, row.order.number, [...warehouses].join(", ") || "-",
+      row.order.supplier.name, row.order.number, [...products].join(", ") || "-", [...warehouses].join(", ") || "-",
       [...quantities].map(([unit, qty]) => formatQty(qty, unit)).join(", ") || "-",
       money(value), stockInStatusLabel(row.status),
     ];
@@ -95,7 +100,7 @@ export default async function Inward({ searchParams }: {
           </select>
         </label>
       </AutoFilters>
-      <SimpleTable columns={["Stock In ID", "Stock In By", "Stock In Date", "Invoice Number", "Supplier", "PO ID", "Destination", "Qty", "Material Value", "Status"]}
+      <SimpleTable columns={["Stock In ID", "Stock In By", "Stock In Date", "Invoice Number", "Supplier", "PO ID", "Product Name", "Destination", "Qty", "Material Value", "Status"]}
         rows={rows} rowKeys={receipts.map(row => row.id)} rowHrefs={receipts.map(row => "/receipts/" + row.id)}
         emptyTitle="No matching stock receipts" />
       <ListingPagination path="/inventory/inward" filters={{ q, status }} page={page} pageSize={pageSize}

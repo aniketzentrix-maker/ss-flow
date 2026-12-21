@@ -1,4 +1,5 @@
 import { inventoryProductOptions } from "@/modules/inventory/product-options";
+import { issueStockWhere } from "@/modules/inventory/issue-stock";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { CreateDialog } from "@/components/create-dialog";
@@ -15,17 +16,17 @@ import { listStockMovements } from "@/modules/inventory/queries";
 export default async function StockOutPage({ searchParams }: { searchParams: Promise<InventorySearchParams> }) {
   const plantId = primaryPlant(await requirePage("inventory.move"));
   const filters = parseInventoryFilters({ ...await searchParams, type: "stock_out" }, [plantId]);
-  const [list, balances, catalog] = await Promise.all([
+  const catalog = await catalogStock([plantId]);
+  const [list, balances] = await Promise.all([
     listStockMovements(filters, true),
     prisma.stockBalance.findMany({
-      where: { plantId, availableQty: { gt: 0 }, batch: { plantId, qualityStatus: "pass" }, location: { warehouse: { plantId } } },
+      where: issueStockWhere(plantId, catalog.ids()),
       select: {
         id: true, availableQty: true, uom: true, location: { select: { name: true } },
         batch: { select: { materialId: true, batchNo: true, grade: true, thickness: true, width: true } },
       },
       orderBy: [{ batch: { material: { name: "asc" } } }, { batch: { batchNo: "asc" } }],
     }),
-    catalogStock([plantId]),
   ]);
   const catalogProducts = inventoryProductOptions(catalog.options);
   const allowed = new Set(catalogProducts.map(p => p.id));

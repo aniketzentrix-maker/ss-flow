@@ -17,7 +17,7 @@ export function StockOutForm({ choices }: { choices: Choice[] }) {
   const materials = new Map(choices.map(row => [row.materialId, row.name]));
   const batches = choices.filter(row => row.materialId === material);
   const selected = batches.find(row => row.id === balance);
-  if (!choices.length) return <p>No available warehouse stock to issue.</p>;
+  if (!choices.length) return <p>No stock is available from confirmed purchase order receipts.</p>;
   return (
     <form className="space-y-4" onSubmit={event => {
       event.preventDefault();
