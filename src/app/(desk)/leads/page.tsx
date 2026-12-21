@@ -1,3 +1,4 @@
+import { catalogOptions } from "@/modules/masters/catalog-stock";
 import { Suspense } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -26,6 +27,7 @@ export default async function LeadsPage({
     q?: string;
     status?: string;
     source?: string;
+    productId?: string;
     assigneeId?: string;
     overdue?: string;
     unconfirmed?: string;
@@ -45,12 +47,13 @@ export default async function LeadsPage({
   const discarded = canManage && selectedStatus === "DISCARDED";
   const special = ["OVERDUE", "UNCONFIRMED", "STALE"].includes(selectedStatus);
 
-  const [stats, list, employees, drafts, discardedDrafts] = await Promise.all([
-    leadDashboardStats(plantIds),
+  const [stats, list, employees, drafts, discardedDrafts, products] = await Promise.all([
+    leadDashboardStats(plantIds, params.productId),
     discarded
       ? Promise.resolve({ rows: [] as LeadRow[], total: 0, page: 1, pageSize: 20 })
       : listLeads({
           plantIds,
+          productId: params.productId,
           q: params.q,
           status: special ? undefined : selectedStatus,
           source: params.source,
@@ -63,6 +66,7 @@ export default async function LeadsPage({
     listEmployees(plantIds),
     canManage && !discarded ? listMyLeadDrafts(session).catch(() => []) : Promise.resolve([]),
     discarded ? listMyDiscardedLeadDrafts(session, page, params) : null,
+    catalogOptions(plantIds),
   ]);
 
   const result = discardedDrafts ?? list;
@@ -111,6 +115,7 @@ export default async function LeadsPage({
 
       <Suspense fallback={null}>
         <LeadListFilters
+          products={products.map(({ productId, name }) => ({ id: productId, name }))}
           selectedStatus={selectedStatus}
           availableStatuses={Object.keys(stats.byStatus)}
           employees={employees.map(({ id, name }: { id: string; name: string }) => ({ id, name }))}

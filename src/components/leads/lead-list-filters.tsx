@@ -5,7 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { controlClass } from "@/components/ui";
 import { LEAD_SOURCES, LEAD_STATUSES, leadSourceLabel, leadStatusLabel } from "@/modules/leads/status";
 
-export function LeadListFilters({ employees, selectedStatus, availableStatuses }: {
+export function LeadListFilters({ products, employees, selectedStatus, availableStatuses }: {
+  products: { id: string; name: string }[];
   employees: { id: string; name: string }[];
   selectedStatus: string;
   availableStatuses: string[];
@@ -16,7 +17,7 @@ export function LeadListFilters({ employees, selectedStatus, availableStatuses }
     (status !== "VERIFICATION_PENDING" && availableStatuses.includes(status)),
   );
   return (
-    <AutoFilters key={selectedStatus} className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-5">
+    <AutoFilters key={selectedStatus} className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2 xl:grid-cols-6">
       <label className="grid gap-1 text-sm md:col-span-2">
         <span className="font-medium">Search</span>
         <input
@@ -25,6 +26,13 @@ export function LeadListFilters({ employees, selectedStatus, availableStatuses }
           placeholder="Name, phone, lead #"
           name="q"
         />
+      </label>
+      <label className="grid gap-1 text-sm">
+        <span className="font-medium">Product</span>
+        <select className={controlClass} name="productId" defaultValue={params.get("productId") ?? ""}>
+          <option value="">All products</option>
+          {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
+        </select>
       </label>
       <label className="grid gap-1 text-sm">
         <span className="font-medium">Status</span>

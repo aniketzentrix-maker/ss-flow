@@ -1,3 +1,4 @@
+import { leadProductFilter } from "./product-filter";
 import { prisma } from "@/db";
 import { findDuplicateMatches } from "@/modules/leads/duplicates";
 import { LEAD_STALE_WARNING_DAYS, staleThresholdDate } from "@/modules/leads/follow-up";
@@ -222,6 +223,7 @@ export async function leadProductCatalog(plantIds: string[]) {
 }
 
 export type LeadListFilters = {
+  productId?: string;
   plantIds: string[];
   q?: string;
   status?: string;
@@ -236,26 +238,27 @@ export type LeadListFilters = {
   dir?: "asc" | "desc";
 };
 
-export async function leadDashboardStats(plantIds: string[]) {
+export async function leadDashboardStats(plantIds: string[], productId?: string) {
+  const productFilter = await leadProductFilter(plantIds, productId);
   const [byStatus, bySource, byAssignee, overdue] = await Promise.all([
     prisma.lead.groupBy({
       by: ["status"],
-      where: { plantId: { in: plantIds }, deletedAt: null },
+      where: { ...productFilter, plantId: { in: plantIds }, deletedAt: null },
       _count: true,
     }),
     prisma.lead.groupBy({
       by: ["source"],
-      where: { plantId: { in: plantIds }, deletedAt: null },
+      where: { ...productFilter, plantId: { in: plantIds }, deletedAt: null },
       _count: true,
     }),
     prisma.lead.groupBy({
       by: ["assigneeId"],
-      where: { plantId: { in: plantIds }, deletedAt: null, assigneeId: { not: null } },
+      where: { ...productFilter, plantId: { in: plantIds }, deletedAt: null, assigneeId: { not: null } },
       _count: true,
     }),
     prisma.lead.count({
       where: {
-        plantId: { in: plantIds },
+        ...productFilter, plantId: { in: plantIds },
         deletedAt: null,
         nextFollowUpAt: { lt: new Date() },
         status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
@@ -284,6 +287,7 @@ export async function listLeads(filters: LeadListFilters) {
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
   const where = {
+    ...await leadProductFilter(filters.plantIds, filters.productId),
     plantId: { in: filters.plantIds },
     deletedAt: null,
     // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.

@@ -1,3 +1,4 @@
+import { leadProductFilter } from "./product-filter";
 import { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession, primaryPlant } from "@/lib/access";
@@ -261,7 +262,7 @@ export async function listMyLeadDrafts(session: SessionUser) {
 }
 
 export async function listMyDiscardedLeadDrafts(session: SessionUser, page: number, filters: {
-  q?: string; source?: string; assigneeId?: string;
+  q?: string; source?: string; assigneeId?: string; productId?: string;
 }) {
   allow(session, "lead.manage");
   const plantIds = await plantIdsForSession(session);
@@ -269,6 +270,7 @@ export async function listMyDiscardedLeadDrafts(session: SessionUser, page: numb
   const q = filters.q?.trim();
   const where: Prisma.LeadWhereInput = {
     plantId: { in: plantIds }, deletedAt: null, status: "DISCARDED", createdById: session.userId,
+    ...await leadProductFilter(plantIds, filters.productId),
     source: filters.source || undefined, assigneeId: filters.assigneeId || undefined,
     OR: q ? [
       { leadNumber: { contains: q, mode: "insensitive" } },

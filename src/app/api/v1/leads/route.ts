@@ -12,6 +12,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const result = await listLeads({
       plantIds,
+      productId: searchParams.get("productId") ?? undefined,
       q: searchParams.get("q") ?? undefined,
       status: searchParams.get("status") ?? undefined,
       source: searchParams.get("source") ?? undefined,
