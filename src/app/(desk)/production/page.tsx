@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { AutoFilters } from "@/components/auto-filters";
 import Link from "next/link";
 import { prisma } from "@/db";
@@ -21,11 +22,12 @@ export default async function ProductionPage({ searchParams }: {
   const status = params.status || "";
   const overdue = params.overdue === "1";
   const query = { contains: q, mode: "insensitive" as const };
+  const catalog = await catalogStock(session.plantIds);
   const scope = { plantId: { in: session.plantIds } };
   const jobFilter = stage ? { name: { contains: stage, mode: "insensitive" as const } } : {};
   const late = { plannedEnd: { lt: new Date() }, status: { notIn: ["completed", "closed", "cancelled"] } };
   const where: Prisma.ProductionOrderWhereInput = {
-    ...scope,
+    ...scope, productId: { in: catalog.ids() },
     AND: [
       status ? { status } : {},
       stage ? { jobs: { some: jobFilter } } : {},
@@ -86,7 +88,7 @@ export default async function ProductionPage({ searchParams }: {
         rowHrefs={orders.slice(0,25).map((order) => `/production/${order.id}`)}
         rows={orders.slice(0,25).map((order) => [
           order.number,
-          order.product.name,
+          catalog.byMaterial.get(order.productId)!.name,
           formatQty(order.inputQty, order.uom),
           formatQty(order.targetQty, order.uom),
           <StatusBadge

@@ -1,7 +1,7 @@
+import { resolveStockId } from "@/modules/masters/catalog-base";
 import type { SessionUser } from "@/lib/auth/session";
 import { primaryPlant } from "@/lib/access";
 import { salesLineRequiresBom } from "@/lib/domain/master-entities";
-import { defaultUomForCategory } from "@/lib/domain/material-conventions";
 import { fromMilli, toMilli } from "@/lib/domain/qty";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
@@ -100,44 +100,12 @@ export async function createSalesOrder(
       const resolvedProducts: { lineIndex: number; material: { id: string; uom: string } }[] = [];
       for (let i = 0; i < input.lines.length; i++) {
         const line = input.lines[i]!;
-        if (line.newProduct) {
-          const code = line.newProduct.code?.trim() || (await nextNumber(tx, plantId, "MAT"));
-          const duplicate = await tx.materialMaster.findFirst({
-            where: { plantId, code: { equals: code, mode: "insensitive" } },
-          });
-          if (duplicate) throw new AppError(409, "DUPLICATE", "Product code already exists.");
-          const material = await tx.materialMaster.create({
-            data: {
-              id: uuidv7(),
-              plantId,
-              code,
-              name: line.newProduct.name.trim(),
-              category: "utensil",
-              productType: "finished",
-              shape: "product",
-              uom: defaultUomForCategory("utensil"),
-              batchTracking: true,
-              salesAllowed: true,
-              manufacturingAllowed: true,
-              purchaseAllowed: true,
-              active: true,
-              specs: {},
-            },
-          });
-          await audit(tx, {
-            userId: session.userId,
-            action: "material.create",
-            resource: "material",
-            resourceId: material.id,
-          });
-          resolvedProducts.push({ lineIndex: i, material: { id: material.id, uom: material.uom } });
-        } else {
-          const material = await tx.materialMaster.findFirst({
-            where: { id: line.productId, plantId, active: true },
-          });
-          if (!material) throw new AppError(400, "VALIDATION", "Invalid product on a line.");
-          resolvedProducts.push({ lineIndex: i, material: { id: material.id, uom: material.uom } });
-        }
+        if (!line.productId || line.newProduct) throw new AppError(400, "VALIDATION", "Select a catalog product.");
+        const material = await tx.materialMaster.findFirst({
+          where: { id: await resolveStockId(tx, plantId, line.productId), plantId, salesAllowed: true },
+        });
+        if (!material) throw new AppError(400, "VALIDATION", "Invalid product on a line.");
+        resolvedProducts.push({ lineIndex: i, material: { id: material.id, uom: material.uom } });
       }
 
       const number = await nextNumber(tx, plantId, "SO");

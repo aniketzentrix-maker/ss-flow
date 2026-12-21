@@ -122,7 +122,8 @@ type MaterialOptions = { grades: string[]; finishes: string[] };
 
 type Line = {
   lineId?: string;
-  legacyName?: string;
+  originalProductId?: string;
+  originalMaterialId?: string;
   receiptLabel?: string;
   length?: string;
   diameter?: string;
@@ -245,9 +246,9 @@ export function PurchaseForm({
         className="space-y-4"
         onSubmit={form.handleSubmit(async (values) => {
           if (!values.supplierId) return toast.error("Select or create a supplier first.");
-          const payload = values.lines.map(({ thickness, width, productId, ...line }) => ({
+          const payload = values.lines.map(({ thickness, width, productId, originalProductId, originalMaterialId, ...line }) => ({
             ...line,
-            ...(productId.startsWith("stock:") ? { materialId: productId.slice(6) } : { productId }),
+            ...(originalProductId && productId === originalProductId ? { materialId: originalMaterialId } : { productId }),
             thickness: thickness.thickness ?? "",
             width: width.width ?? "",
           }));
@@ -288,8 +289,8 @@ export function PurchaseForm({
                 );
               }}
             >
-              {field.legacyName && <option value={field.productId}>{field.legacyName}</option>}
-              {!materialOptions.length && !field.legacyName ? (
+              {!field.productId && materialOptions.length > 0 && <option value="">Select catalog product</option>}
+              {!materialOptions.length ? (
                 <option value="">No active catalog products available</option>
               ) : null}
               {materialOptions.map((item) => (
@@ -1556,9 +1557,7 @@ export function SalesOrderForm({
       promisedDate: "",
       priority: "normal" as "low" | "normal" | "high",
       notes: "",
-      productId: products[0]?.id ?? SALES_ORDER_NEW_OPTION,
-      productName: "",
-      productCode: "",
+      productId: products[0]?.id ?? "",
       qtyOrdered: "",
       unitPrice: "0",
     },
@@ -1573,10 +1572,7 @@ export function SalesOrderForm({
     promisedDate > requiredDeliveryDate
   );
   const newCustomer = customerId === SALES_ORDER_NEW_OPTION;
-  const newProduct = productId === SALES_ORDER_NEW_OPTION;
-  const lineUom = newProduct
-    ? "PCS"
-    : (products.find((p) => p.id === productId)?.uom ?? "PCS");
+  const lineUom = (products.find((p) => p.id === productId)?.uom ?? "PCS");
 
   return (
     <form
@@ -1586,14 +1582,7 @@ export function SalesOrderForm({
           qtyOrdered: values.qtyOrdered,
           unitPrice: values.unitPrice,
         };
-        if (values.productId === SALES_ORDER_NEW_OPTION) {
-          line.newProduct = {
-            name: values.productName.trim(),
-            code: values.productCode.trim() || undefined,
-          };
-        } else {
-          line.productId = values.productId;
-        }
+        line.productId = values.productId;
 
         const body: Record<string, unknown> = {
           requiredDeliveryDate: values.requiredDeliveryDate || undefined,
@@ -1637,19 +1626,8 @@ export function SalesOrderForm({
           {products.map((p) => (
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
-          <option value={SALES_ORDER_NEW_OPTION}>+ Add new product…</option>
         </select>
       </Field>
-      {newProduct ? (
-        <>
-          <Field label="New product name" required>
-            <input className={controlClass} required {...form.register("productName")} />
-          </Field>
-          <Field label="New product SKU / code">
-            <input className={controlClass} placeholder="Auto if blank" {...form.register("productCode")} />
-          </Field>
-        </>
-      ) : null}
       <Field label={`Quantity (${formatUomLabel(lineUom)})`} required>
         <input className={controlClass} inputMode="decimal" {...form.register("qtyOrdered")} />
       </Field>

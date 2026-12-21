@@ -13,6 +13,10 @@ import { RECEIPT_STATUSES } from "@/modules/procurement/domain";
 
 const pageSize = 10;
 
+function stockInStatusLabel(status: string) {
+  return status === RECEIPT_STATUSES.posted ? "Confirmed" : labelFor(status);
+}
+
 export default async function Inward({ searchParams }: {
   searchParams: Promise<{ q?: string; page?: string; status?: string }>;
 }) {
@@ -45,7 +49,7 @@ export default async function Inward({ searchParams }: {
     }),
   ]);
   const total = groups.reduce((n, group) => n + group._count, 0);
-  const counts = Object.fromEntries(groups.map(group => [group.status, group._count]));
+  const counts = Object.fromEntries(groups.map(group => [stockInStatusLabel(group.status), group._count]));
   const locationIds = receipts.flatMap(row => row.items.flatMap(item => item.locationId ? [item.locationId] : []));
   const [users, locations] = await Promise.all([
     prisma.user.findMany({
@@ -72,7 +76,7 @@ export default async function Inward({ searchParams }: {
       row.number, names.get(row.receivedBy) || row.receivedBy, when(row.receivedAt), row.invoiceNo || "-",
       row.order.supplier.name, row.order.number, [...warehouses].join(", ") || "-",
       [...quantities].map(([unit, qty]) => formatQty(qty, unit)).join(", ") || "-",
-      money(value), labelFor(row.status),
+      money(value), stockInStatusLabel(row.status),
     ];
   });
   return (
@@ -87,7 +91,7 @@ export default async function Inward({ searchParams }: {
         <label className="grid gap-1 text-sm">Status
           <select name="status" defaultValue={status} className={controlClass}>
             <option value="">All statuses</option>
-            {statuses.map(value => <option key={value} value={value}>{labelFor(value)}</option>)}
+            {statuses.map(value => <option key={value} value={value}>{stockInStatusLabel(value)}</option>)}
           </select>
         </label>
       </AutoFilters>

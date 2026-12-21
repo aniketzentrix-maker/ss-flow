@@ -1,5 +1,4 @@
-import { legacyCategoryFromProductType, type ProductType } from "@/lib/domain/master-entities";
-import { resolveCatalogProductTypeValue } from "@/lib/domain/material-specifications";
+import { catalogBase } from "@/modules/masters/catalog-base";
 import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { initialPoApproval } from "./order-approval";
@@ -61,33 +60,7 @@ async function loadMaterials(tx: Tx, lines: PoLineInput[], plantId: string) {
   for (const line of lines) {
     const productId = line.productId;
     if (!productId || catalog.has(productId)) continue;
-    const product = await tx.product.findFirst({
-      where: { id: productId, plantId, isActive: true },
-      include: { baseUnit: { select: { symbol: true } } },
-    });
-    if (!product) throw new AppError(400, "VALIDATION", "Catalog product is unavailable for this plant.");
-    const existing = await tx.materialMaster.findFirst({
-      where: { plantId, code: { equals: product.sku, mode: "insensitive" } },
-      orderBy: [{ active: "desc" }, { id: "asc" }],
-      select: { id: true },
-    });
-    const base = existing ?? await tx.materialMaster.upsert({
-      where: { plantId_code: { plantId, code: product.sku } },
-      update: {},
-      create: {
-        id: uuidv7(), plantId, code: product.sku, name: product.name,
-        category: legacyCategoryFromProductType(product.productType as ProductType),
-        categoryId: product.categoryId, productType: product.productType,
-        shape: resolveCatalogProductTypeValue(
-          product.supplyMode === "manufactured" ? "manufactured" : "trading",
-          product.name.replace(/^SS\s+/i, ""), product.sku,
-        ) || "product",
-        uom: product.baseUnit?.symbol || "KG", taxRate: product.gstPercent,
-        manufacturingAllowed: product.supplyMode !== "purchased",
-      },
-      select: { id: true },
-    });
-    catalog.set(productId, { id: base.id, name: product.name });
+    catalog.set(productId, await catalogBase(tx, plantId, productId));
   }
   const ids = lines.map(line => line.productId ? catalog.get(line.productId)!.id : line.materialId!);
   const materialIds = [...new Set(ids)];

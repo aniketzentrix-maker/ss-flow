@@ -1,3 +1,4 @@
+import { resolveStockId } from "@/modules/masters/catalog-base";
 import type { SessionUser } from "@/lib/auth/session";
 import { hashPassword } from "@/lib/auth/password";
 import { assertPlant, primaryPlant } from "@/lib/access";
@@ -479,7 +480,7 @@ export async function createProductionOrder(
     key,
     run: async (tx) => {
       const product = await tx.materialMaster.findFirst({
-        where: { id: input.productId, plantId, active: true, manufacturingAllowed: true },
+        where: { id: await resolveStockId(tx, plantId, input.productId), plantId, manufacturingAllowed: true },
       });
       const batch = await tx.materialBatch.findFirst({
         where: { id: input.sourceBatchId, plantId, qualityStatus: "pass" },
@@ -673,7 +674,7 @@ export async function createJob(
     key,
     run: async (tx) => {
       const product = await tx.materialMaster.findFirst({
-        where: { id: input.productId, plantId },
+        where: { id: await resolveStockId(tx, plantId, input.productId), plantId },
         include: {
           defaultBomHeader: true,
           defaultRouting: { include: { operations: { orderBy: { sequence: "asc" }, take: 1 } } },

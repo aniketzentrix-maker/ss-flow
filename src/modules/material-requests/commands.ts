@@ -1,3 +1,4 @@
+import { resolveStockId } from "@/modules/masters/catalog-base";
 import type { SessionUser } from "@/lib/auth/session";
 import { primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
@@ -41,7 +42,7 @@ export async function createMaterialRequest(
     route: "material_request.create",
     key,
     run: async (tx) => {
-      const material = await tx.materialMaster.findFirst({ where: { id: input.materialId, plantId } });
+      const material = await tx.materialMaster.findFirst({ where: { id: await resolveStockId(tx, plantId, input.materialId), plantId } });
       if (!material) throw new AppError(404, "NOT_FOUND", "Material not found.");
       const number = await nextNumber(tx, plantId, "MR");
       const request = await tx.materialRequest.create({

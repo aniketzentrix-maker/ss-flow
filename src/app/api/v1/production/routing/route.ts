@@ -1,3 +1,4 @@
+import { resolveStockId } from "@/modules/masters/catalog-base";
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { primaryPlant } from "@/lib/access";
@@ -18,10 +19,11 @@ export const POST = action("plant.manage", schema, async (session, input, key) =
   const plantId = primaryPlant(session);
   const userId = session.userId;
   return runCommand({ userId, key, route: "production.routing", run: async tx => {
-    const { productId, name, operations } = input;
+    const { name, operations } = input;
+    const productId = await resolveStockId(tx, plantId, input.productId);
     const id = uuidv7();
     const product = await tx.materialMaster.findFirst({
-      where: { id: productId, plantId, active: true, manufacturingAllowed: true },
+      where: { id: productId, plantId, manufacturingAllowed: true },
     });
     if (!product) throw new AppError(404, "NOT_FOUND", "Manufactured product not found.");
     await tx.routingHeader.create({ data: {

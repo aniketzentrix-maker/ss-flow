@@ -6,7 +6,7 @@ import { availableBatches, listMaterials } from "@/lib/queries";
 export default async function NewJobPage() {
   const session = await requirePage("job.assign");
   const [materials, batches] = await Promise.all([
-    listMaterials(session.plantIds),
+    listMaterials(session.plantIds, { purchaseOnly: false }),
     availableBatches(session.plantIds),
   ]);
   return (

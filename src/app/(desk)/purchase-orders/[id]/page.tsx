@@ -43,19 +43,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     }),
     prisma.materialMaster.findMany({
       where: { plantId, active: true },
-      select: { plantId: true, code: true, uom: true, purchaseUom: true },
+      select: { id: true, plantId: true, code: true, uom: true, purchaseUom: true, productVariant: { select: { productId: true } } },
     }),
     materialOptions(plantIds), listAllUnits(),
   ]);
   const lines = order.items.map(item => {
-    const product = products.find(p => p.sku.trim().toUpperCase() === item.material.code.trim().toUpperCase());
+    const parentId = stock.find(m => m.id === item.materialId)?.productVariant?.productId;
+    const product = products.find(p => p.id === parentId || p.sku.trim().toUpperCase() === item.material.code.trim().toUpperCase());
     return {
       lineId: item.id,
       receiptLabel: item.receiptItems.some(r => r.receipt.status !== "cancelled") || Number(item.receivedQty) > 0 || Number(item.rejectedQty) > 0
-        ? [item.description, item.finish, item.width && item.width + " mm wide", "Received " + formatQty(item.receivedQty, item.uom)].filter(Boolean).join(" / ")
+        ? [product?.name ?? item.description, item.finish, item.width && item.width + " mm wide", "Received " + formatQty(item.receivedQty, item.uom)].filter(Boolean).join(" / ")
         : undefined,
-      productId: product?.id ?? "stock:" + item.materialId,
-      legacyName: product ? undefined : item.description,
+      productId: product?.id ?? "",
+      originalProductId: parentId,
+      originalMaterialId: item.materialId,
       qty: item.qty.toString(), uom: item.uom, rate: item.rate.toString(),
       grade: item.grade ?? "", finish: item.finish ?? "",
       thickness: { thickness: item.thickness?.toString() ?? "" },

@@ -1,3 +1,4 @@
+import { catalogOptions, catalogStock } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { requiredMaterialsForJob } from "@/modules/production/job-material";
 import { checkMaterialCompatibility } from "@/lib/domain/material-compatibility";
@@ -43,8 +44,9 @@ export async function dashboardData(plantIds: string[]) {
 }
 
 export async function listBalances(plantIds: string[]) {
+  const catalog = await catalogStock(plantIds);
   const rows = await prisma.stockBalance.findMany({
-    where: { plantId: { in: plantIds } },
+    where: { batch: { materialId: { in: catalog.ids() } }, plantId: { in: plantIds } },
     include: { batch: { include: { material: true } }, location: { include: { warehouse: true } } },
     orderBy: { updatedAt: "desc" },
     take: 50,
@@ -53,7 +55,7 @@ export async function listBalances(plantIds: string[]) {
     id: row.id,
     batchId: row.batchId,
     batchNo: row.batch.batchNo,
-    material: row.batch.material.name,
+    material: catalog.byMaterial.get(row.batch.materialId)!.name,
     grade: row.batch.grade ?? "—",
     thickness: row.batch.thickness?.toString() ?? "—",
     heat: row.batch.heatNo ?? "—",
@@ -202,16 +204,7 @@ export async function listAllSuppliers() {
 }
 
 export async function listMaterials(plantIds: string[], options?: { categoryId?: string; purchaseOnly?: boolean }) {
-  return prisma.materialMaster.findMany({
-    where: {
-      plantId: { in: plantIds },
-      active: true,
-      ...(options?.purchaseOnly !== false ? { purchaseAllowed: true } : {}),
-      ...(options?.categoryId ? { categoryId: options.categoryId } : {}),
-    },
-    include: { productCategory: { select: { id: true, name: true, code: true } } },
-    orderBy: { name: "asc" },
-  });
+  return (await catalogOptions(plantIds)).filter(p => (!options?.categoryId || p.categoryId === options.categoryId) && (options?.purchaseOnly === false || p.purchaseAllowed));
 }
 
 /** Stock SKUs / materials for the whole company (not tied to one receiving factory). */
@@ -355,8 +348,9 @@ export async function listJobs(plantIds: string[]) {
 
 /** Production orders with all routing steps — for the desk job board (one row per order). */
 export async function listJobBoardOrders(plantIds: string[]) {
-  return prisma.productionOrder.findMany({
-    where: { plantId: { in: plantIds }, jobs: { some: {} } },
+  const catalog = await catalogStock(plantIds);
+  const rows = await prisma.productionOrder.findMany({
+    where: { productId: { in: catalog.ids() }, plantId: { in: plantIds }, jobs: { some: {} } },
     include: {
       product: true,
       salesOrder: { select: { id: true, number: true } },
@@ -372,6 +366,7 @@ export async function listJobBoardOrders(plantIds: string[]) {
     orderBy: { createdAt: "desc" },
     take: 50,
   });
+  return rows.map(row => ({ ...row, product: { ...row.product, name: catalog.byMaterial.get(row.productId)!.name } }));
 }
 
 export async function jobBoardOrderDetail(id: string, plantIds: string[]) {
@@ -433,10 +428,12 @@ export async function jobStartMaterialData(jobId: string, plantIds: string[]) {
   const job = await prisma.jobCard.findFirst({ where: { id: jobId, plantId: { in: plantIds } } });
   if (!job) return { candidates: [], substitutionOptions: { requirements: [], batches: [] } };
 
-  const [order, requestedIds] = await Promise.all([
+  const catalog = await catalogStock(plantIds);
+  const [order, requiredIds] = await Promise.all([
     prisma.productionOrder.findUnique({ where: { id: job.productionOrderId }, select: { sourceBatchId: true } }),
     requiredMaterialsForJob(prisma, job),
   ]);
+  const requestedIds = requiredIds.filter(id => catalog.byMaterial.has(id));
   const sourceBatchIds = [...new Set([job.batchId, order?.sourceBatchId].filter((id): id is string => Boolean(id)))];
   const stockInclude = { batch: { include: { material: true } }, location: { include: { warehouse: true } } } as const;
   const [requested, candidateBalances, substitutionBalances] = await Promise.all([
@@ -450,7 +447,7 @@ export async function jobStartMaterialData(jobId: string, plantIds: string[]) {
         })
       : Promise.resolve([]),
     prisma.stockBalance.findMany({
-      where: { plantId: { in: plantIds }, availableQty: { gt: 0 }, batch: { qualityStatus: "pass", materialId: { notIn: requestedIds } } },
+      where: { plantId: { in: plantIds }, availableQty: { gt: 0 }, batch: { qualityStatus: "pass", materialId: { in: catalog.ids(), notIn: requestedIds } } },
       include: stockInclude, orderBy: { updatedAt: "asc" }, take: 100,
     }),
   ]);
@@ -474,7 +471,7 @@ export async function jobStartMaterialData(jobId: string, plantIds: string[]) {
         requestedMaterialId: requirement.id, requestedMaterial: requirement.name,
         batchId: balance.batchId, batchNo: balance.batch.batchNo,
         supplierBatchNo: balance.batch.supplierBatchNo, materialId: balance.batch.materialId,
-        material: balance.batch.material.name, locationId: balance.locationId,
+        material: catalog.byMaterial.get(balance.batch.materialId)!.name, locationId: balance.locationId,
         location: `${balance.location.warehouse.code} / ${balance.location.code}`,
         availableQty: qtyText(balance.availableQty), uom: balance.uom,
         reservedQty: qtyText(balance.reservedQty), isJobSource,
@@ -483,10 +480,10 @@ export async function jobStartMaterialData(jobId: string, plantIds: string[]) {
       }];
     }),
     substitutionOptions: {
-      requirements: requested.filter((material) => material.active).map((material) => ({ id: material.id, name: material.name, uom: material.uom })),
+      requirements: requested.filter((material) => material.active).map((material) => ({ id: material.id, name: catalog.byMaterial.get(material.id)!.name, uom: material.uom })),
       batches: substitutionBalances.map((balance) => ({
         batchId: balance.batchId, batchNo: balance.batch.batchNo,
-        materialId: balance.batch.materialId, material: balance.batch.material.name,
+        materialId: balance.batch.materialId, material: catalog.byMaterial.get(balance.batch.materialId)!.name,
         locationId: balance.locationId, location: `${balance.location.warehouse.code} / ${balance.location.code}`,
         availableQty: qtyText(balance.availableQty), uom: balance.uom,
         grade: balance.batch.grade, thickness: balance.batch.thickness?.toString() ?? "—",
@@ -908,20 +905,22 @@ export async function plantSetup(plantIds: string[]) {
 }
 
 export async function availableBatches(plantIds: string[], inspectedOnly = false) {
+  const catalog = await catalogStock(plantIds);
   const rows = await prisma.stockBalance.findMany({
     where: { plantId: { in: plantIds }, availableQty: { gt: 0 },
-      ...(inspectedOnly ? { batch: { qualityStatus: "pass" } } : {}) },
+      batch: { materialId: { in: catalog.ids() }, ...(inspectedOnly ? { qualityStatus: "pass" } : {}) } },
     include: { batch: { include: { material: true } }, location: { include: { warehouse: true } } },
     orderBy: { batch: { createdAt: "asc" } },
     take: 50,
   });
-  return rows.map((row) => ({ id: row.batchId, label: `${row.batch.batchNo} · ${row.batch.material.name} · ${qtyText(row.availableQty)} ${row.uom} / ${row.location.warehouse.code} / ${row.location.code}`, locationId: row.locationId }));
+  return rows.map((row) => ({ id: row.batchId, label: `${row.batch.batchNo} · ${catalog.byMaterial.get(row.batch.materialId)!.name} · ${qtyText(row.availableQty)} ${row.uom} / ${row.location.warehouse.code} / ${row.location.code}`, locationId: row.locationId }));
 }
 
 export async function finishedBatches(plantIds: string[]) {
+  const catalog = await catalogStock(plantIds);
   const [finished, reservedSales] = await Promise.all([
     prisma.stockBalance.findMany({
-      where: { plantId: { in: plantIds }, finishedQty: { gt: 0 }, batch: { qualityStatus: "pass" } },
+      where: { plantId: { in: plantIds }, finishedQty: { gt: 0 }, batch: { materialId: { in: catalog.ids() }, qualityStatus: "pass" } },
       include: { batch: true },
       take: 50,
     }),
@@ -930,7 +929,7 @@ export async function finishedBatches(plantIds: string[]) {
         plantId: { in: plantIds },
         status: "active",
         qty: { gt: 0 },
-        batch: { qualityStatus: "pass" },
+        batch: { materialId: { in: catalog.ids() }, qualityStatus: "pass" },
       },
       include: { batch: { include: { material: true } }, salesOrderItem: true },
       take: 50,
@@ -948,7 +947,7 @@ export async function finishedBatches(plantIds: string[]) {
     seen.add(row.batchId);
     rows.push({
       id: row.batchId,
-      label: `${row.batch.batchNo} · ${qtyText(row.qty)} reserved ${row.batch.material.name}`,
+      label: `${row.batch.batchNo} · ${qtyText(row.qty)} reserved ${catalog.byMaterial.get(row.batch.materialId)!.name}`,
     });
   }
   return rows;
@@ -1050,29 +1049,35 @@ export async function getMaterialMaster(id: string, plantIds?: string[]) {
 }
 
 export async function listMaterialRequests(plantIds: string[]) {
-  return prisma.materialRequest.findMany({
-    where: { plantId: { in: plantIds } },
+  const catalog = await catalogStock(plantIds);
+  const rows = await prisma.materialRequest.findMany({
+    where: { materialId: { in: catalog.ids() }, plantId: { in: plantIds } },
     include: { material: true, employee: true, job: true },
     orderBy: { createdAt: "desc" },
     take: 50,
   });
+  return rows.map(row => ({ ...row, material: { ...row.material, name: catalog.byMaterial.get(row.materialId)!.name } }));
 }
 
 export async function listRequisitions(plantIds: string[]) {
-  return prisma.purchaseRequisition.findMany({
+  const catalog = await catalogStock(plantIds);
+  const rows = await prisma.purchaseRequisition.findMany({
     where: { plantId: { in: plantIds } },
-    include: { items: { include: { material: true } } },
+    include: { items: { where: { materialId: { in: catalog.ids() } }, include: { material: true } } },
     orderBy: { createdAt: "desc" },
     take: 30,
   });
+  return rows.map(row => ({ ...row, items: row.items.map(item => ({ ...item, material: { ...item.material, name: catalog.byMaterial.get(item.materialId)!.name } })) }));
 }
 
 export async function openSalesLinesForDispatch(plantIds: string[], customerId: string) {
-  return prisma.salesOrderItem.findMany({
-    where: {
+  const catalog = await catalogStock(plantIds);
+  const rows = await prisma.salesOrderItem.findMany({
+    where: { productId: { in: catalog.ids() },
       order: { plantId: { in: plantIds }, customerId, status: { in: ["production", "partially_dispatched", "ready_for_dispatch"] } },
     },
     include: { product: true, order: true },
     take: 50,
   });
+  return rows.map(row => ({ ...row, product: { ...row.product, name: catalog.byMaterial.get(row.productId)!.name } }));
 }

@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { stockDestination } from "@/lib/stock-destination";
 import { prisma } from "@/db";
 import { RECEIVABLE_PO_STATUSES } from "@/modules/procurement/domain";
@@ -11,8 +12,10 @@ import { formatQty } from "@/lib/format";
 export default async function ReceiptPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
   const plantId = primaryPlant(await requirePage("purchase.manage"));
   const { order: orderId } = await searchParams;
+  const catalog = await catalogStock([plantId]);
+  const materialId = { in: catalog.ids() };
   const orders = await prisma.purchaseOrder.findMany({
-    where: { plantId, status: { in: RECEIVABLE_PO_STATUSES } },
+    where: { plantId, items: { some: { materialId } }, status: { in: RECEIVABLE_PO_STATUSES } },
     select: { id: true, number: true, supplier: { select: { name: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
@@ -23,10 +26,11 @@ export default async function ReceiptPage({ searchParams }: { searchParams: Prom
       select: {
         id: true,
         items: {
+          where: { materialId },
           orderBy: { id: "asc" },
           select: {
             grade: true, finish: true, thickness: true, width: true,
-            id: true, description: true, qty: true, receivedQty: true, rejectedQty: true, rate: true, uom: true,
+            id: true, materialId: true, qty: true, receivedQty: true, rejectedQty: true, rate: true, uom: true,
             receiptItems: { where: { receipt: { status: "draft" } }, select: { acceptedQty: true } },
           },
         },
@@ -55,7 +59,7 @@ export default async function ReceiptPage({ searchParams }: { searchParams: Prom
           );
           return {
             id: item.id, uom: item.uom,
-            rate: item.rate.toString(), product: item.description,
+            rate: item.rate.toString(), product: catalog.byMaterial.get(item.materialId)!.name,
             grade: item.grade || "-", finish: item.finish || "-",
             thickness: item.thickness?.toString() ?? "-",
             width: item.width?.toString() ?? "-",

@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { DispatchForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
 import { CustomerForm } from "@/components/master-forms";
@@ -14,13 +15,14 @@ export default async function DispatchPage() {
     listShipments(session.plantIds),
     listSalesOrders(session.plantIds),
   ]);
+  const catalog = await catalogStock(session.plantIds);
   const salesLines = salesOrders.flatMap((order) =>
     order.items
-      .filter((line) => Number(line.qtyDispatched) < Number(line.qtyOrdered))
+      .filter((line) => catalog.byMaterial.has(line.productId) && Number(line.qtyDispatched) < Number(line.qtyOrdered))
       .map((line) => ({
         id: line.id,
         customerId: order.customerId,
-        label: `${order.number} · ${line.product.name} · open ${Number(line.qtyOrdered) - Number(line.qtyDispatched)} ${line.uom}`,
+        label: `${order.number} · ${catalog.byMaterial.get(line.productId)!.name} · open ${Number(line.qtyOrdered) - Number(line.qtyDispatched)} ${line.uom}`,
       })),
   );
   return (

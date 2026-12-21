@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { qtyText } from "@/lib/domain/qty";
 
@@ -93,8 +94,9 @@ export async function reportSalesSummary(plantIds: string[]) {
 }
 
 export async function reportPendingPurchase(plantIds: string[]) {
+  const catalog = await catalogStock(plantIds);
   const items = await prisma.purchaseOrderItem.findMany({
-    where: { order: { plantId: { in: plantIds }, status: { in: ["approved", "partial"] } } },
+    where: { materialId: { in: catalog.ids() }, order: { plantId: { in: plantIds }, status: { in: ["approved", "partial"] } } },
     include: { order: { include: { supplier: true } } },
     take: 100,
   });
@@ -102,7 +104,7 @@ export async function reportPendingPurchase(plantIds: string[]) {
     orderId: item.orderId,
     po: item.order.number,
     supplier: item.order.supplier.name,
-    material: item.description,
+    material: catalog.byMaterial.get(item.materialId)!.name,
     pending: qtyText(Number(item.qty) - Number(item.receivedQty)),
   }));
 }
@@ -129,24 +131,26 @@ export async function reportPurchaseOrders(plantIds: string[], filters: Purchase
     ? { ...(filters.from ? { gte: startOfDay(filters.from) } : {}), ...(filters.to ? { lte: endOfDay(filters.to) } : {}) }
     : undefined;
   const q = filters.q?.trim();
-  const orders = await prisma.purchaseOrder.findMany({
+  const catalog = await catalogStock(plantIds);
+  const selected = { in: catalog.ids(filters.materialId) };
+    const orders = await prisma.purchaseOrder.findMany({
     where: {
       NOT: { status: "deleted" },
       plantId: { in: plantIds },
       ...(filters.supplierId ? { supplierId: filters.supplierId } : {}),
       ...(filters.status ? { status: filters.status } : {}),
       ...(createdAt ? { createdAt } : {}),
-      ...(filters.materialId ? { items: { some: { materialId: filters.materialId } } } : {}),
+      items: { some: { materialId: selected } },
       ...(q ? { OR: [{ number: { contains: q, mode: "insensitive" as const } }, { supplier: { name: { contains: q, mode: "insensitive" as const } } }] } : {}),
     },
-    include: { supplier: { select: { name: true } }, plant: { select: { name: true } }, items: { include: { material: { select: { name: true, code: true, category: true } } } } },
+    include: { supplier: { select: { name: true } }, plant: { select: { name: true } }, items: { where: { materialId: selected }, include: { material: { select: { name: true, code: true, category: true } } } } },
     orderBy: { createdAt: "desc" },
     take: 500,
   });
   return orders.flatMap((order) => order.items.map((item) => ({
     id: item.id, orderId: order.id, number: order.number, createdAt: order.createdAt, expectedDate: order.expectedDate,
-    supplier: order.supplier.name, plant: order.plant.name, status: order.status, material: item.material.name,
-    code: item.material.code, category: item.material.category, ordered: qtyText(item.qty), received: qtyText(item.receivedQty),
+    supplier: order.supplier.name, plant: order.plant.name, status: order.status, material: catalog.byMaterial.get(item.materialId)!.name,
+    code: catalog.byMaterial.get(item.materialId)!.code, category: item.material.category, ordered: qtyText(item.qty), received: qtyText(item.receivedQty),
     pending: qtyText(Number(item.qty) - Number(item.receivedQty)), uom: item.uom,
   })));
 }
@@ -165,24 +169,26 @@ export async function reportSalesOrders(plantIds: string[], filters: SalesOrderR
     ? { ...(filters.from ? { gte: startOfDay(filters.from) } : {}), ...(filters.to ? { lte: endOfDay(filters.to) } : {}) }
     : undefined;
   const q = filters.q?.trim();
-  const orders = await prisma.salesOrder.findMany({
+  const catalog = await catalogStock(plantIds);
+  const selected = { in: catalog.ids(filters.productId) };
+    const orders = await prisma.salesOrder.findMany({
     where: {
       NOT: { status: "deleted" },
       plantId: { in: plantIds },
       ...(filters.customerId ? { customerId: filters.customerId } : {}),
       ...(filters.status ? { status: filters.status } : {}),
       ...(orderDate ? { orderDate } : {}),
-      ...(filters.productId ? { items: { some: { productId: filters.productId } } } : {}),
+      items: { some: { productId: selected } },
       ...(q ? { OR: [{ number: { contains: q, mode: "insensitive" as const } }, { customer: { name: { contains: q, mode: "insensitive" as const } } }] } : {}),
     },
-    include: { customer: { select: { name: true } }, plant: { select: { name: true } }, items: { include: { product: { select: { name: true, code: true, category: true } } } } },
+    include: { customer: { select: { name: true } }, plant: { select: { name: true } }, items: { where: { productId: selected }, include: { product: { select: { name: true, code: true, category: true } } } } },
     orderBy: { orderDate: "desc" },
     take: 500,
   });
   return orders.flatMap((order) => order.items.map((item) => ({
     id: item.id, orderId: order.id, number: order.number, orderDate: order.orderDate, requiredDate: order.requiredDeliveryDate,
     promisedDate: order.promisedDate, customer: order.customer.name, plant: order.plant.name, status: order.status,
-    product: item.product.name, code: item.product.code, category: item.product.category, ordered: qtyText(item.qtyOrdered),
+    product: catalog.byMaterial.get(item.productId)!.name, code: catalog.byMaterial.get(item.productId)!.code, category: item.product.category, ordered: qtyText(item.qtyOrdered),
     produced: qtyText(item.qtyProduced), dispatched: qtyText(item.qtyDispatched), pending: qtyText(Number(item.qtyOrdered) - Number(item.qtyDispatched)), uom: item.uom,
   })));
 }

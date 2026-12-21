@@ -1,3 +1,4 @@
+import { catalogOptions } from "@/modules/masters/catalog-stock";
 import { AutoFilters } from "@/components/auto-filters";
 import { ListingCards } from "@/components/listing-cards";
 import { ListingPagination } from "@/components/listing-pagination";
@@ -14,7 +15,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { labelFor, toneFor, when } from "@/lib/format";
 import { ensurePortalCustomerRecords } from "@/lib/masters";
-import { listSalesOrderCustomers, listSalesOrderProducts } from "@/lib/queries";
+import { listSalesOrderCustomers } from "@/lib/queries";
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const params = await searchParams;
@@ -41,7 +42,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     prisma.salesOrder.groupBy({ by: ["status"], where, _count: true }),
     prisma.salesOrder.groupBy({ by: ["status"], where: scope, orderBy: { status: "asc" } }),
     listSalesOrderCustomers(session.plantIds),
-    listSalesOrderProducts(session.plantIds),
+    catalogOptions(session.plantIds).then(rows => rows.filter(row => row.salesAllowed)),
   ]);
   const total = groups.reduce((sum, group) => sum + group._count, 0);
   const count = (status: string) => groups.find(group => group.status === status)?._count ?? 0;

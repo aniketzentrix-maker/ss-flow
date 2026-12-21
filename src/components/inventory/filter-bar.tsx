@@ -10,7 +10,7 @@ import { labelFor } from "@/lib/format";
 export type InventoryFilterOptions = {
   plants: { id: string; name: string }[];
   categories: { id: string; name: string }[];
-  materials: { id: string; name: string; code: string }[];
+  catalogProducts: { id: string; name: string }[];
   grades: string[];
   forms?: string[];
   uoms: string[];
@@ -96,9 +96,9 @@ export function InventoryFilterBar({
             <span className="font-medium">Material</span>
             <select className={selectClass} name="material" defaultValue={params.get("material") ?? ""}>
               <option value="">All materials</option>
-              {options.materials.map((material) => (
+              {options.catalogProducts.map((material) => (
                 <option key={material.id} value={material.id}>
-                  {material.name} ({material.code})
+                  {material.name}
                 </option>
               ))}
             </select>

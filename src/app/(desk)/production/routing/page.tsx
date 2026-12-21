@@ -1,3 +1,4 @@
+import { catalogOptions } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { primaryPlant, requirePage } from "@/lib/access";
 import { PageHeader } from "@/components/ui";
@@ -5,11 +6,7 @@ import { RouteEditor } from "./route-editor";
 
 export default async function ProductionRouting() {
   const plantId = primaryPlant(await requirePage("plant.manage"));
-  const products = await prisma.materialMaster.findMany({
-    where: { plantId, active: true, manufacturingAllowed: true },
-    select: { id: true, code: true, name: true },
-    orderBy: { name: "asc" },
-  });
+  const products = (await catalogOptions([plantId])).filter(p => p.manufacturingAllowed);
   const routes = await prisma.routingHeader.findMany({
     where: { plantId, active: true },
     select: { productId: true, id: true, name: true,

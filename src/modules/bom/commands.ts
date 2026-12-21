@@ -1,3 +1,4 @@
+import { resolveStockId } from "@/modules/masters/catalog-base";
 import type { SessionUser } from "@/lib/auth/session";
 import { primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
@@ -46,7 +47,9 @@ export async function upsertBom(
           throw new AppError(400, "NOT_MANUFACTURABLE", `Category "${product.productCategory.name}" (${product.productCategory.categoryType}) is not eligible for production BOMs.`);
         }
       }
-      for (const line of input.items) {
+      const items = input.items.map(line => ({ ...line }));
+      for (const line of items) {
+        line.materialId = await resolveStockId(tx, plantId, line.materialId);
         const comp = await tx.materialMaster.findFirst({
           where: { id: line.materialId, plantId },
           include: { productCategory: true },
@@ -81,7 +84,7 @@ export async function upsertBom(
           scrapRate: input.scrapRate ?? latest?.scrapRate.toString() ?? "0.05",
           active: true,
           items: {
-            create: input.items.map((line) => ({
+            create: items.map((line) => ({
               id: uuidv7(),
               materialId: line.materialId,
               lineType: line.lineType ?? "metal_sheet",

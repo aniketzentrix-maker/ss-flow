@@ -1,15 +1,16 @@
+import { catalogOptions } from "@/modules/masters/catalog-stock";
 import { AutoFilters } from "@/components/auto-filters";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { requirePage } from "@/lib/access";
 import { labelFor, when } from "@/lib/format";
-import { listSalesOrderCustomers, listSalesOrderProducts } from "@/lib/queries";
+import { listSalesOrderCustomers } from "@/lib/queries";
 import { reportSalesOrders } from "@/modules/reports/queries";
 
 export default async function SalesOrderReportPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requirePage("report.view");
   const p = await searchParams;
   const [rows, customers, products] = await Promise.all([
-    reportSalesOrders(session.plantIds, p), listSalesOrderCustomers(session.plantIds), listSalesOrderProducts(session.plantIds),
+    reportSalesOrders(session.plantIds, p), listSalesOrderCustomers(session.plantIds), catalogOptions(session.plantIds),
   ]);
   const input = "h-10 rounded-lg border border-border bg-card px-3 text-sm";
   return <div className="space-y-5">

@@ -1,3 +1,4 @@
+import { inventoryProductOptions } from "./product-options";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptyBuckets, physicalQty } from "@/lib/domain/buckets";
@@ -57,4 +58,14 @@ test("a factory outside the session scope is ignored", () => {
   const filters = parseInventoryFilters({ plant: "other" }, ["plant-a"]);
   assert.deepEqual(filters.plantIds, ["plant-a"]);
   assert.equal(filters.plantId, undefined);
+});
+
+test("stock filters use catalog IDs and exclude legacy variant labels", () => {
+  assert.deepEqual(inventoryProductOptions([
+    { productId: "coil", name: "Coil" },
+    { productId: "v1", name: "Circle \u00b7 304 BA 080 300" },
+    { productId: "circle", name: "Circle" },
+    { productId: "v2", name: "Coil \u00b7 304 \u00b7 2B \u00b7 0.5 mm" },
+    { productId: "coil", name: "Coil" },
+  ]), [{ id: "circle", name: "Circle" }, { id: "coil", name: "Coil" }]);
 });

@@ -1,3 +1,5 @@
+import { inventoryProductOptions } from "./product-options";
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { stockDestination } from "@/lib/stock-destination";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/db";
@@ -71,7 +73,7 @@ function materialWhere(filters: InventoryFilters): Prisma.MaterialMasterWhereInp
   }
   return {
     plantId: { in: filters.plantIds },
-    ...(filters.materialId ? { id: filters.materialId } : {}),
+
     ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
     ...(filters.form ? { shape: filters.form } : {}),
     ...(filters.uom ? { uom: { equals: filters.uom, mode: "insensitive" } } : {}),
@@ -89,7 +91,7 @@ function createdAtFilter(filters: InventoryFilters) {
 
 export async function inventoryFilterOptions(plantIds: string[]) {
   if (!plantIds.length) {
-    return { plants: [], categories: [], materials: [], grades: [], forms: [], uoms: [] };
+    return { plants: [], categories: [], catalogProducts: [], grades: [], forms: [], uoms: [] };
   }
   const [plants, categories, materials, gradeRows, batchGrades, uoms] = await Promise.all([
     prisma.plant.findMany({
@@ -105,12 +107,7 @@ export async function inventoryFilterOptions(plantIds: string[]) {
       select: { id: true, name: true, code: true, status: true, productForm: true },
       orderBy: { name: "asc" },
     }),
-    prisma.materialMaster.findMany({
-      where: { plantId: { in: plantIds }, active: true },
-      select: { id: true, name: true, code: true, plantId: true, shape: true, uom: true },
-      orderBy: [{ name: "asc" }, { code: "asc" }],
-      take: 500,
-    }),
+    catalogStock(plantIds).then(catalog => catalog.options),
     prisma.materialMaster.findMany({
       where: { plantId: { in: plantIds }, grade: { not: null } },
       select: { grade: true },
@@ -132,7 +129,7 @@ export async function inventoryFilterOptions(plantIds: string[]) {
   return {
     plants,
     categories,
-    materials,
+    catalogProducts: inventoryProductOptions(materials),
     grades,
     forms,
     uoms: [...new Set(uoms.map((row) => row.uom.toUpperCase()))].sort(),
@@ -140,6 +137,8 @@ export async function inventoryFilterOptions(plantIds: string[]) {
 }
 
 type AggregatedSku = {
+  materialIds: string[];
+  productId: string;
   materialId: string;
   plantId: string;
   code: string;
@@ -204,8 +203,10 @@ function sortAggregated(rows: AggregatedSku[], sort: RegisterSort, dir: "asc" | 
 
 async function aggregateStock(filters: InventoryFilters) {
   if (!filters.plantIds.length) return [] as AggregatedSku[];
+  const catalog = await catalogStock(filters.plantIds);
   const materials = await prisma.materialMaster.findMany({
-    where: materialWhere(filters),
+    orderBy: { id: "asc" },
+    where: { ...materialWhere(filters), id: { in: catalog.ids(filters.materialId) } },
     include: {
       productCategory: { select: { id: true, name: true, categoryType: true, productForm: true, requiredSpecs: true } },
       plant: { select: { id: true, name: true } },
@@ -256,12 +257,29 @@ async function aggregateStock(filters: InventoryFilters) {
   }
 
   const byMaterial = new Map<string, AggregatedSku>();
+  const groups = new Map<string, AggregatedSku>();
   for (const material of materials) {
-    byMaterial.set(material.id, {
+    const product = catalog.byMaterial.get(material.id)!;
+    const group = product.productId + ":" + material.uom;
+    const existing = groups.get(group);
+    if (existing) {
+      byMaterial.set(material.id, existing);
+      existing.materialIds.push(material.id);
+      const moved = lastByMaterial.get(material.id);
+      if (moved && (!existing.lastMovementAt || moved > existing.lastMovementAt)) existing.lastMovementAt = moved;
+      if (existing.grade !== (material.grade ?? "\u2014")) existing.grade = "Mixed";
+      if (existing.thickness !== (material.thickness?.toString() ?? null)) existing.thickness = null;
+      if (existing.width !== (material.width?.toString() ?? null)) existing.width = null;
+      if (existing.length !== (material.length?.toString() ?? null)) existing.length = null;
+      if (existing.diameter !== (material.diameter?.toString() ?? null)) existing.diameter = null;
+      continue;
+    }
+    const entry: AggregatedSku = {
+      materialIds: [material.id], productId: product.productId,
       materialId: material.id,
       plantId: material.plantId,
-      code: material.code,
-      name: material.name,
+      code: product.code,
+      name: product.name,
       categoryId: material.categoryId,
       categoryName: material.productCategory?.name ?? material.category,
       categoryType: material.productCategory?.categoryType ?? null,
@@ -283,7 +301,9 @@ async function aggregateStock(filters: InventoryFilters) {
       lastMovementAt: lastByMaterial.get(material.id) ?? null,
       status: "out_of_stock",
       locations: [],
-    });
+    };
+    groups.set(group, entry);
+    byMaterial.set(material.id, entry);
   }
 
   for (const row of balances) {
@@ -298,7 +318,7 @@ async function aggregateStock(filters: InventoryFilters) {
   const minAvailable = filters.minAvailable ? toMilli(filters.minAvailable) : null;
   const maxAvailable = filters.maxAvailable ? toMilli(filters.maxAvailable) : null;
   const rows: AggregatedSku[] = [];
-  for (const item of byMaterial.values()) {
+  for (const item of groups.values()) {
     item.status = deriveStockStatus(item.buckets, item.reorderLevel);
     if (!matchesStockStatus(filters.status, item.buckets, item.reorderLevel)) continue;
     if (minAvailable != null && item.buckets.available < minAvailable) continue;
@@ -373,17 +393,16 @@ export async function listStockRegisterAll(filters: InventoryFilters) {
 }
 
 export async function inventoryOverview(filters: InventoryFilters) {
-  const [register, skuCount, pendingQc, openTransfers, pendingInspections] = await Promise.all([
+  const catalog = await catalogStock(filters.plantIds);
+  const materialId = { in: catalog.ids(filters.materialId) };
+  const [register, pendingQc, openTransfers, pendingInspections] = await Promise.all([
     aggregateStock({ ...filters, status: undefined, minAvailable: undefined, maxAvailable: undefined, page: 1, pageSize: 10_000, sort: "name", dir: "asc" }),
-    prisma.materialMaster.count({ where: { ...materialWhere(filters), active: true } }),
     prisma.qcInspection.count({
       where: {
         plantId: { in: filters.plantIds },
         status: "pending",
         kind: "incoming",
-        ...(filters.materialId || filters.categoryId || filters.q
-          ? { batch: { material: materialWhere(filters) } }
-          : {}),
+        batch: { materialId, material: materialWhere(filters) },
       },
     }),
     prisma.stockTransfer.count({
@@ -419,7 +438,7 @@ export async function inventoryOverview(filters: InventoryFilters) {
 
   const outstandingWhere: Prisma.PurchaseOrderItemWhereInput = {
     order: { plantId: { in: filters.plantIds }, status: { in: [...OPEN_PO_STATUSES] } },
-    ...(filters.materialId ? { materialId: filters.materialId } : {}),
+    materialId,
     ...(filters.categoryId ? { material: { categoryId: filters.categoryId } } : {}),
   };
   const poItems = await prisma.purchaseOrderItem.findMany({
@@ -438,7 +457,7 @@ export async function inventoryOverview(filters: InventoryFilters) {
     where: {
       plantId: { in: filters.plantIds },
       createdAt: { gte: movementFrom, lte: movementTo },
-      ...(filters.materialId || filters.categoryId || filters.q ? { batch: { material: materialWhere(filters) } } : {}),
+      batch: { materialId, material: materialWhere(filters) },
     },
     select: { createdAt: true, qty: true, movementType: true, batch: { select: { materialId: true, material: { select: { name: true, code: true } } } } },
     take: 8000,
@@ -450,24 +469,25 @@ export async function inventoryOverview(filters: InventoryFilters) {
   for (const row of movements) {
     const day = row.createdAt.toISOString().slice(0, 10);
     byDay.set(day, (byDay.get(day) ?? 0n) + milliOf(row.qty));
-    const current = byMaterialQty.get(row.batch.materialId) ?? {
-      name: row.batch.material.name,
-      code: row.batch.material.code,
+    const product = catalog.byMaterial.get(row.batch.materialId)!;
+    const current = byMaterialQty.get(product.productId) ?? {
+      name: product.name,
+      code: product.code,
       qty: 0n,
     };
     current.qty += milliOf(row.qty);
-    byMaterialQty.set(row.batch.materialId, current);
+    byMaterialQty.set(product.productId, current);
   }
 
   const moving = [...byMaterialQty.values()].sort((a, b) => (a.qty > b.qty ? -1 : 1));
   const stocked = register.filter((row) => physicalQty(row.buckets) > 0n);
   const slow = stocked
-    .filter((row) => !byMaterialQty.has(row.materialId))
+    .filter((row) => !byMaterialQty.has(row.productId))
     .slice(0, 8)
     .map((row) => ({ name: row.name, code: row.code, qty: qty(physicalQty(row.buckets)) }));
 
   return {
-    skuCount,
+    skuCount: new Set(register.map(row => row.productId)).size,
     totals: {
       available: qty(totals.available),
       reserved: qty(totals.reserved),
@@ -534,7 +554,7 @@ export async function listFactoryStock(filters: InventoryFilters) {
         inTransit: qty(totals.inTransit),
         physical: qty(physicalQty(totals)),
       },
-      skuCount: items.length,
+      skuCount: new Set(items.map(row => row.productId)).size,
       lowStock: items.filter((row) => row.status === "low_stock").length,
       rows: items.slice((filters.page - 1) * filters.pageSize, filters.page * filters.pageSize).map(serializeRegisterRow),
     };
@@ -542,12 +562,14 @@ export async function listFactoryStock(filters: InventoryFilters) {
 }
 
 export async function listMaterialBatches(filters: InventoryFilters) {
+  const catalog = await catalogStock(filters.plantIds);
+  const materialId = { in: catalog.ids(filters.materialId) };
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const and: Prisma.MaterialBatchWhereInput[] = [];
   if (filters.categoryId || filters.form || filters.uom) {
     and.push({ material: materialWhere({ ...filters, q: undefined, grade: undefined }) });
   }
-  if (filters.materialId) and.push({ materialId: filters.materialId });
+  and.push({ materialId });
   if (filters.grade) {
     and.push({
       OR: [
@@ -602,8 +624,8 @@ export async function listMaterialBatches(filters: InventoryFilters) {
         heatNo: batch.heatNo,
         quality: batch.qualityStatus,
         materialId: batch.materialId,
-        material: batch.material.name,
-        code: batch.material.code,
+        material: catalog.byMaterial.get(batch.materialId)!.name,
+        code: catalog.byMaterial.get(batch.materialId)!.code,
         category: batch.material.productCategory?.name ?? batch.material.category,
         plant: batch.plant.name,
         location: batch.location ? `${batch.location.warehouse.code} / ${batch.location.code}` : "—",
@@ -622,6 +644,8 @@ export async function listMaterialBatches(filters: InventoryFilters) {
 }
 
 export async function listStockMovements(filters: InventoryFilters, groupByDestination = false) {
+  const catalog = await catalogStock(filters.plantIds);
+  const materialId = { in: catalog.ids(filters.materialId) };
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const createdAt = createdAtFilter(filters);
   const where: Prisma.StockLedgerWhereInput = {
@@ -636,24 +660,20 @@ export async function listStockMovements(filters: InventoryFilters, groupByDesti
           ],
         }
       : {}),
-    ...(filters.materialId || filters.categoryId || filters.q || filters.grade || filters.form
-      ? {
-          batch: {
-            ...(filters.materialId ? { materialId: filters.materialId } : {}),
-            ...(filters.q
-              ? {
-                  OR: [
-                    { batchNo: { contains: filters.q, mode: "insensitive" } },
-                    { heatNo: { contains: filters.q, mode: "insensitive" } },
-                    { material: { name: { contains: filters.q, mode: "insensitive" } } },
-                    { material: { code: { contains: filters.q, mode: "insensitive" } } },
-                  ],
-                }
-              : {}),
-            material: filters.categoryId || filters.form || filters.uom ? materialWhere({ ...filters, q: undefined }) : undefined,
-          },
-        }
-      : {}),
+    batch: {
+      materialId,
+      ...(filters.q
+        ? {
+            OR: [
+              { batchNo: { contains: filters.q, mode: "insensitive" } },
+              { heatNo: { contains: filters.q, mode: "insensitive" } },
+              { material: { name: { contains: filters.q, mode: "insensitive" } } },
+              { material: { code: { contains: filters.q, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+      material: filters.categoryId || filters.form || filters.uom ? materialWhere({ ...filters, q: undefined }) : undefined,
+    },
   };
   const [groups, rows] = await Promise.all([
     prisma.stockLedger.groupBy({ by: ["movementType", "referenceType"], where, _count: true }),
@@ -711,8 +731,8 @@ export async function listStockMovements(filters: InventoryFilters, groupByDesti
       batchNo: row.batch.batchNo,
       heatNo: row.batch.heatNo,
       materialId: row.batch.material.id,
-      material: row.batch.material.name,
-      code: row.batch.material.code,
+      material: catalog.byMaterial.get(row.batch.material.id)!.name,
+      code: catalog.byMaterial.get(row.batch.material.id)!.code,
       source: locationLabel.get(row.locationId) ?? "—",
       destination: row.movementType === "stock_out" ? row.referenceType ?? "-" : row.destLocationId ? locationLabel.get(row.destLocationId) ?? "—" : "—",
       performedBy: userName.get(row.performedBy) ?? "—",
@@ -733,6 +753,7 @@ export async function stockMovementDetail(id: string, plantIds: string[]) {
     },
   });
   if (!row) return null;
+  const product = (await catalogStock(plantIds)).byMaterial.get(row.batch.materialId);
   const [user, location, dest] = await Promise.all([
     prisma.user.findUnique({ where: { id: row.performedBy }, select: { name: true } }),
     prisma.storageLocation.findUnique({
@@ -759,8 +780,8 @@ export async function stockMovementDetail(id: string, plantIds: string[]) {
     batchId: row.batchId,
     batchNo: row.batch.batchNo,
     heatNo: row.batch.heatNo,
-    material: row.batch.material.name,
-    code: row.batch.material.code,
+    material: product?.name ?? row.batch.material.name,
+    code: product?.code ?? row.batch.material.code,
     category: row.batch.material.productCategory?.name ?? row.batch.material.category,
     plant: row.batch.plant.name,
     source: location ? `${location.warehouse.plant.name} · ${location.warehouse.code} / ${location.code}` : "—",
@@ -778,6 +799,8 @@ function batchFilter(filters: InventoryFilters): Prisma.MaterialBatchWhereInput 
 }
 
 export async function listInventoryQc(filters: InventoryFilters) {
+  const catalog = await catalogStock(filters.plantIds);
+  const materialId = { in: catalog.ids(filters.materialId) };
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const where: Prisma.QcInspectionWhereInput = {
     plantId: { in: filters.plantIds },
@@ -787,9 +810,7 @@ export async function listInventoryQc(filters: InventoryFilters) {
         ? { status: "pending" }
         : {}),
     kind: "incoming",
-    ...(filters.materialId || filters.categoryId || filters.q
-      ? { batch: batchFilter(filters) }
-      : {}),
+    batch: { ...batchFilter(filters), materialId },
   };
   const [groups, rows] = await Promise.all([
     prisma.qcInspection.groupBy({ by: ["status"], where, _count: true }),
@@ -836,8 +857,8 @@ export async function listInventoryQc(filters: InventoryFilters) {
         batchNo: row.batch?.batchNo ?? "—",
         heatNo: row.batch?.heatNo,
         grade: row.batch?.grade,
-        material: row.batch?.material.name ?? "—",
-        code: row.batch?.material.code ?? "—",
+        material: row.batch ? catalog.byMaterial.get(row.batch.material.id)!.name : "-",
+        code: (row.batch && catalog.byMaterial.get(row.batch.material.id)?.code) ?? "—",
         plant: row.batch?.plant.name ?? "—",
         supplier: source?.receipt.order.supplier.name ?? "—",
         po: source?.receipt.order.number ?? "—",
@@ -857,13 +878,13 @@ export async function listInventoryQc(filters: InventoryFilters) {
 }
 
 export async function listReservations(filters: InventoryFilters) {
+  const catalog = await catalogStock(filters.plantIds);
+  const materialId = { in: catalog.ids(filters.materialId) };
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const where: Prisma.StockReservationWhereInput = {
     plantId: { in: filters.plantIds },
     ...(filters.rawStatus && ["active", "issued"].includes(filters.rawStatus) ? { status: filters.rawStatus } : {}),
-    ...(filters.materialId || filters.categoryId || filters.q
-      ? { batch: batchFilter(filters) }
-      : {}),
+    batch: { ...batchFilter(filters), materialId },
   };
   const [groups, rows] = await Promise.all([
     prisma.stockReservation.groupBy({ by: ["status"], where, _count: true }),
@@ -902,8 +923,8 @@ export async function listReservations(filters: InventoryFilters) {
       referenceId: row.referenceId,
       batchId: row.batchId,
       batchNo: row.batch.batchNo,
-      material: row.batch.material.name,
-      code: row.batch.material.code,
+      material: catalog.byMaterial.get(row.batch.material.id)!.name,
+      code: catalog.byMaterial.get(row.batch.material.id)!.code,
       plant: row.plant.name,
       location: locationLabel.get(row.locationId) ?? "—",
       salesOrder: row.salesOrderItem?.order.number ?? null,
@@ -913,13 +934,15 @@ export async function listReservations(filters: InventoryFilters) {
 }
 
 export async function listInterFactoryTransfers(filters: InventoryFilters) {
+  const catalog = await catalogStock(filters.plantIds);
+  const materialId = { in: catalog.ids(filters.materialId) };
   if (!filters.plantIds.length) return { rows: [], total: 0, page: filters.page, pageSize: filters.pageSize };
   const where: Prisma.StockTransferWhereInput = {
     AND: [{ OR: [{ sourcePlantId: { in: filters.plantIds } }, { destinationPlantId: { in: filters.plantIds } }] }],
     ...(filters.rawStatus && ["draft", "approved", "in_transit", "received", "cancelled"].includes(filters.rawStatus)
       ? { status: filters.rawStatus }
       : {}),
-    ...(filters.materialId ? { batch: { materialId: filters.materialId } } : {}),
+    batch: { materialId },
     ...(filters.q
       ? {
           OR: [
@@ -957,8 +980,8 @@ export async function listInterFactoryTransfers(filters: InventoryFilters) {
       status: row.status,
       sourcePlant: row.sourcePlant.name,
       destPlant: row.destinationPlant.name,
-      material: row.batch.material.name,
-      code: row.batch.material.code,
+      material: catalog.byMaterial.get(row.batch.material.id)!.name,
+      code: catalog.byMaterial.get(row.batch.material.id)!.code,
       batchNo: row.batch.batchNo,
       heatNo: row.batch.heatNo,
       requested: qty(milliOf(row.requestedQty)),
@@ -997,7 +1020,7 @@ export async function listReorderAlerts(filters: InventoryFilters) {
   const poItems = await prisma.purchaseOrderItem.findMany({
     where: {
       order: { plantId: { in: filters.plantIds }, status: { in: [...OPEN_PO_STATUSES] } },
-      materialId: { in: rows.map((row) => row.materialId) },
+      materialId: { in: rows.flatMap((row) => row.materialIds) },
     },
     select: { materialId: true, qty: true, receivedQty: true, order: { select: { plantId: true } } },
   });
@@ -1008,7 +1031,7 @@ export async function listReorderAlerts(filters: InventoryFilters) {
   }
   const alerts = rows
     .map((row) => {
-      const incomingQty = incoming.get(row.materialId) ?? 0n;
+      const incomingQty = row.materialIds.reduce((sum, id) => sum + (incoming.get(id) ?? 0n), 0n);
       const reorder = row.reorderLevel ?? row.minStockLevel;
       const shortage = reorder != null && row.buckets.available < reorder ? reorder - row.buckets.available : 0n;
       const suggested = shortage > incomingQty ? shortage - incomingQty : 0n;
@@ -1034,39 +1057,42 @@ export async function materialInventoryDetail(id: string, plantIds: string[]) {
     },
   });
   if (!material) return null;
+  const catalog = await catalogStock(plantIds);
+  const product = catalog.byMaterial.get(id);
+  if (!product) return null;
+  const materialId = { in: catalog.ids(id).filter(key => catalog.units.get(key) === material.uom && catalog.byMaterial.get(key)?.plantId === material.plantId) };
   const [batches, movements, reservations, poItems, inspections, audits] = await Promise.all([
     prisma.materialBatch.findMany({
-      where: { materialId: id, plantId: { in: plantIds } },
+      where: { materialId, plantId: { in: plantIds } },
       include: { balances: { include: { location: { include: { warehouse: true } } } }, receiptItems: { include: { receipt: { include: { order: { include: { supplier: true } } } } } } },
       orderBy: { createdAt: "desc" },
-      take: 50,
     }),
     prisma.stockLedger.findMany({
-      where: { plantId: { in: plantIds }, batch: { materialId: id } },
+      where: { plantId: { in: plantIds }, batch: { materialId } },
       include: { batch: { select: { batchNo: true } } },
       orderBy: { createdAt: "desc" },
       take: 50,
     }),
     prisma.stockReservation.findMany({
-      where: { plantId: { in: plantIds }, batch: { materialId: id } },
+      where: { plantId: { in: plantIds }, batch: { materialId } },
       include: { batch: { select: { batchNo: true } } },
       orderBy: { createdAt: "desc" },
       take: 30,
     }),
     prisma.purchaseOrderItem.findMany({
-      where: { materialId: id, order: { plantId: { in: plantIds }, status: { not: "deleted" } } },
+      where: { materialId, order: { plantId: { in: plantIds }, status: { not: "deleted" } } },
       include: { order: { include: { supplier: true } }, receiptItems: { include: { receipt: true, batch: { select: { id: true, batchNo: true } } } } },
       orderBy: { order: { createdAt: "desc" } },
       take: 30,
     }),
     prisma.qcInspection.findMany({
-      where: { plantId: { in: plantIds }, batch: { materialId: id } },
+      where: { plantId: { in: plantIds }, batch: { materialId } },
       include: { batch: { select: { batchNo: true } } },
       orderBy: { createdAt: "desc" },
       take: 30,
     }),
     prisma.auditEvent.findMany({
-      where: { resourceId: { in: [id] } },
+      where: { resourceId: materialId },
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
@@ -1076,7 +1102,7 @@ export async function materialInventoryDetail(id: string, plantIds: string[]) {
     for (const balance of batch.balances) addBuckets(totals, bucketsFromQty(balance));
   }
   return {
-    material,
+    material: { ...material, name: product.name, code: product.code },
     totals: {
       available: qty(totals.available),
       reserved: qty(totals.reserved),
@@ -1098,8 +1124,9 @@ export async function materialInventoryDetail(id: string, plantIds: string[]) {
 }
 
 export async function transferableBatches(plantIds: string[]) {
+  const catalog = await catalogStock(plantIds);
   const rows = await prisma.stockBalance.findMany({
-    where: { plantId: { in: plantIds }, availableQty: { gt: 0 } },
+    where: { batch: { materialId: { in: catalog.ids() } }, plantId: { in: plantIds }, availableQty: { gt: 0 } },
     include: {
       batch: { include: { material: true, plant: { select: { name: true } } } },
       location: { include: { warehouse: { include: { plant: { select: { id: true, name: true } } } } } },
@@ -1111,7 +1138,7 @@ export async function transferableBatches(plantIds: string[]) {
     batchId: row.batchId,
     locationId: row.locationId,
     plantId: row.plantId,
-    label: `${row.batch.batchNo} · ${row.batch.material.name} · ${qty(milliOf(row.availableQty))} ${row.uom}`,
+    label: `${row.batch.batchNo} · ${catalog.byMaterial.get(row.batch.materialId)!.name} · ${qty(milliOf(row.availableQty))} ${row.uom}`,
     available: qty(milliOf(row.availableQty)),
     uom: row.uom,
     plantName: row.batch.plant.name,

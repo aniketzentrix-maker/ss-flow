@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertCallout } from "@/components/alert-callout";
@@ -21,6 +22,8 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const order = await salesOrderDetail(id, session.plantIds);
   if (!order) notFound();
+  const catalog = await catalogStock([order.plantId]);
+  const displayProduct = (line: typeof order.items[number]) => catalog.byMaterial.get(line.productId) ?? line.product;
   const sourceLead = await prisma.lead.findFirst({
     where: { salesOrderId: order.id, plantId: order.plantId, deletedAt: null },
     select: { id: true, leadNumber: true, status: true, address: true },
@@ -50,8 +53,8 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     .filter((line) => !productsWithBom.has(line.productId))
     .map((line) => ({
       productId: line.productId,
-      productName: line.product.name,
-      productCode: line.product.code,
+      productName: displayProduct(line).name,
+      productCode: displayProduct(line).code,
       qtyOrdered: line.qtyOrdered.toString(),
       uom: line.uom,
       productType: line.product.productType,
@@ -103,7 +106,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     if (need <= avail) return [];
     return [
       {
-        productName: line.product.name,
+        productName: displayProduct(line).name,
         need: fromMilli(need),
         available: fromMilli(avail),
         short: fromMilli(need - avail),
@@ -140,14 +143,14 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     return {
       id: line.id,
       productId: line.productId,
-      productName: line.product.name,
+      productName: displayProduct(line).name,
       qtyOrdered: line.qtyOrdered.toString(),
       qtyDispatched: line.qtyDispatched.toString(),
       uom: line.uom,
       reservedBatches: lineReservations.map((row) => ({
         id: row.batchId,
         qty: row.qty.toString(),
-        label: `${row.batch.batchNo} · ${row.qty.toString()} reserved ${row.batch.material.name}`,
+        label: `${row.batch.batchNo} · ${row.qty.toString()} reserved ${catalog.byMaterial.get(row.batch.material.id)?.name ?? row.batch.material.name}`,
       })),
     };
   });
@@ -181,7 +184,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
             <dd className="mt-1 space-y-1 text-sm">
               {order.items.map((line) => (
                 <p key={line.id}>
-                  <span className="font-medium">{line.product.name}</span>
+                  <span className="font-medium">{displayProduct(line).name}</span>
                   <span className="text-muted"> · {formatQty(line.qtyOrdered, line.uom)}</span>
                 </p>
               ))}
@@ -320,7 +323,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
       <SimpleTable
         columns={["Product", "Ordered", "Produced", "Dispatched"]}
         rows={order.items.map((line) => [
-          line.product.name,
+          displayProduct(line).name,
           formatQty(line.qtyOrdered, line.uom),
           formatQty(line.qtyProduced, line.uom),
           formatQty(line.qtyDispatched, line.uom),
@@ -347,7 +350,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           <SimpleTable
             columns={["Material", "Gross", "Scrap", "Net"]}
             rows={order.requirements.map((req) => [
-              req.material.name,
+              catalog.byMaterial.get(req.material.id)?.name ?? req.material.name,
               formatQty(req.grossQty, req.uom),
               formatQty(req.scrapQty, req.uom),
               formatQty(req.netQty, req.uom),

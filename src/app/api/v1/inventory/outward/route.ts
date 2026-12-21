@@ -1,3 +1,4 @@
+import { catalogStock } from "@/modules/masters/catalog-stock";
 import { z } from "zod";
 import { action } from "@/lib/action";
 import { primaryPlant } from "@/lib/access";
@@ -11,14 +12,15 @@ const schema = z.object({
   remarks: z.string().trim().max(500).optional(),
 });
 
-export const POST = action("inventory.move", schema, (session, input, key) => {
+export const POST = action("inventory.move", schema, async (session, input, key) => {
   const plantId = primaryPlant(session);
+  const catalog = await catalogStock([plantId]);
   return runCommand({
     userId: session.userId, route: "inventory.stock_out", key,
     run: async tx => {
       const balance = await tx.stockBalance.findFirst({
         where: {
-          id: input.balanceId, plantId, batch: { plantId, qualityStatus: "pass" },
+          id: input.balanceId, plantId, batch: { plantId, materialId: { in: catalog.ids() }, qualityStatus: "pass" },
           location: { warehouse: { plantId } },
         },
       });
