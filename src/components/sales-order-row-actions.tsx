@@ -1,6 +1,5 @@
 "use client";
 
-import { Eye, Trash2 } from "lucide-react";
 import { TableRowActions } from "@/components/desk/table-row-actions";
 import { usePost } from "@/components/use-post";
 
@@ -12,10 +11,10 @@ export function SalesOrderRowActions({ id, number, canDelete }: {
   const { post, pending } = usePost();
   return (
     <TableRowActions actions={[
-      { label: "View sales order", icon: Eye, href: `/sales/${id}` },
+      { label: "View sales order", icon: "view", href: `/sales/${id}` },
       ...(canDelete ? [{
         label: "Delete sales order",
-        icon: Trash2,
+        icon: "delete" as const,
         tone: "danger" as const,
         disabled: pending,
         confirm: {

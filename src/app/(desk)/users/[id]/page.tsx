@@ -1,69 +1,62 @@
 import Link from "next/link";
 import { Pencil } from "lucide-react";
-import { DeskFormPage, DeskPageLabel, DeskSecondaryCta } from "@/components/desk";
+import { DeskPageLabel, DeskSecondaryCta } from "@/components/desk";
+import { FieldGrid, SectionCard } from "@/components/detail";
+import { PageHeader } from "@/components/ui";
 import { requirePage } from "@/lib/access";
 import { when } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
-import { getDeskUser } from "@/lib/queries";
-import { notFound } from "next/navigation";
+import { directoryEntry, type DirectoryRoute } from "./entry";
 
-export default async function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function UserDetailPage(route: DirectoryRoute) {
   const session = await requirePage("user.manage");
-  const { id } = await params;
-  const user = await getDeskUser(id, session.plantIds);
-  if (!user) notFound();
-  const roles =
-    user.userRoles.map((link) => ROLE_LABELS[link.role.code] ?? link.role.name).join(", ") || "—";
+  const { id, contact, user } = await directoryEntry(route, session.plantIds);
+  const employee = user?.employee;
+  const name = contact?.name ?? user?.name ?? "";
+  const phone = contact?.phone || user?.phone?.trim() || employee?.phone?.trim();
+  const email = contact?.email || user?.email;
+  const address = contact?.addressLine || user?.supplier?.contact || user?.customer?.address;
+  const roles = contact ? ROLE_LABELS[contact.role] ?? contact.role
+    : user?.userRoles.map(link => ROLE_LABELS[link.role.code] ?? link.role.name).join(", ");
+  const editHref = "/users/" + id + "/edit" + (contact ? "?contact=" + contact.role : "");
+  const createdAt = contact?.createdAt ?? user?.createdAt;
+
   return (
-    <DeskFormPage title={user.name} detail={user.email} backHref="/users" backLabel="Back to users">
-      <DeskPageLabel label={user.name} />
-      <div className="mb-4 flex justify-end">
-        <DeskSecondaryCta href={`/users/${id}/edit`} icon={Pencil}>
-          Edit user account
-        </DeskSecondaryCta>
-      </div>
-      <dl className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Phone</dt>
-          <dd className="mt-1 text-sm">
-            {user.phone?.trim() || user.employee?.phone?.trim() || "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Role</dt>
-          <dd className="mt-1 text-sm">{roles}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Linked to</dt>
-          <dd className="mt-1 text-sm">
-            {user.customer ? (
-              <>Customer · {user.customer.code}</>
-            ) : user.supplier ? (
-              <>Supplier · {user.supplier.code}</>
-            ) : user.employee ? (
-              <Link href={`/employees/${user.employee.id}`} className="text-[var(--accent)] hover:underline">
-                Employee · {user.employee.code}
-              </Link>
-            ) : (
-              "—"
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Plants</dt>
-          <dd className="mt-1 text-sm">
-            {user.plantAccess.map((row) => row.plant.name).join(", ") || "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Created</dt>
-          <dd className="mt-1 text-sm">{when(user.createdAt)}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-[var(--ink-muted)]">Updated</dt>
-          <dd className="mt-1 text-sm">{when(user.updatedAt)}</dd>
-        </div>
-      </dl>
-    </DeskFormPage>
+    <div className="mx-auto w-full max-w-[min(100%,1680px)] space-y-4 break-words rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
+      <DeskPageLabel label={name} />
+      <PageHeader title={name} detail={roles}
+        action={<DeskSecondaryCta href={editHref} icon={Pencil}>Edit {contact?.role ?? "user"}</DeskSecondaryCta>} />
+      <SectionCard title="Contact details">
+        <FieldGrid fields={[
+          { label: "Name", value: name },
+          { label: "Role", value: roles },
+          { label: "Phone", value: phone && <a className="hover:underline" href={"tel:" + phone}>{phone}</a> },
+          { label: "Email", value: email && <a className="hover:underline" href={"mailto:" + email}>{email}</a> },
+          { label: "Address", value: address },
+          { label: "Contact person", value: contact?.contactPerson },
+        ].filter(field => field.value)} />
+      </SectionCard>
+      <SectionCard title={contact ? (contact.role === "supplier" ? "Supplier details" : "Customer details") : "Account details"}>
+        <FieldGrid fields={[
+          { label: "Supplier code", value: contact?.role === "supplier" ? contact.code : user?.supplier?.code },
+          { label: "Customer code", value: contact?.role === "customer" ? contact.code : user?.customer?.code },
+          { label: "Customer type", value: contact?.customerType },
+          { label: "Plants", value: user?.plantAccess.map(row => row.plant.name).join(", ") },
+          { label: "Created", value: createdAt && when(createdAt) },
+          { label: "Updated", value: user && when(user.updatedAt) },
+        ].filter(field => field.value)} />
+      </SectionCard>
+      {employee && (
+        <SectionCard title="Employee details">
+          <FieldGrid fields={[
+            { label: "Employee ID", value: <Link className="text-accent hover:underline" href={"/employees/" + employee.id}>{employee.code}</Link> },
+            { label: "Designation", value: employee.designation },
+            { label: "Department", value: employee.department?.name },
+            { label: "Shift", value: employee.shift?.name },
+            { label: "Reporting to", value: employee.supervisor?.name },
+          ].filter(field => field.value)} />
+        </SectionCard>
+      )}
+    </div>
   );
 }

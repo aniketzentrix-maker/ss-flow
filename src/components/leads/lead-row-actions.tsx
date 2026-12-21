@@ -1,6 +1,5 @@
 "use client";
 
-import { Eye, Trash2 } from "lucide-react";
 import { TableRowActions } from "@/components/desk/table-row-actions";
 import { usePost } from "@/components/use-post";
 
@@ -9,11 +8,11 @@ export function LeadRowActions({ id, canDelete }: { id: string; canDelete: boole
   return (
     <TableRowActions
       actions={[
-        { label: "View lead", href: `/leads/${id}`, icon: Eye },
+        { label: "View lead", href: `/leads/${id}`, icon: "view" },
         ...(canDelete
           ? [{
               label: "Delete lead",
-              icon: Trash2,
+              icon: "delete" as const,
               tone: "danger" as const,
               disabled: pending,
               confirm: {

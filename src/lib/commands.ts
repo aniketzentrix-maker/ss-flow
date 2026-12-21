@@ -2982,9 +2982,13 @@ export async function updateUser(
         if (duplicate) throw new AppError(409, "DUPLICATE", "That email is already registered.");
       }
       const currentAdmin = user.userRoles.some((link) => link.role.code === "admin");
-      if (currentAdmin && role.code !== "admin") await keepLastAdmin(tx, userId);
-      await tx.userRole.deleteMany({ where: { userId } });
-      await tx.userRole.create({ data: { userId, roleId: role.id } });
+      const wasSupplier = Boolean(user.supplierId) || user.userRoles.some(link => link.role.code === "supplier");
+      const changingType = wasSupplier !== (input.roleCode === "supplier");
+      if (changingType) {
+        if (currentAdmin) await keepLastAdmin(tx, userId);
+        await tx.userRole.deleteMany({ where: { userId } });
+        await tx.userRole.create({ data: { userId, roleId: role.id } });
+      }
 
       let customerId: string | null = null;
       let supplierId: string | null = null;
@@ -3034,15 +3038,16 @@ export async function updateUser(
           );
           supplierId = supplier.id;
         }
-        if (supplierId && input.addressLine?.trim()) {
+        if (supplierId) {
           await tx.supplier.update({
-            where: { id: supplierId },
-            data: { contact: input.addressLine.trim() },
+            where: { id: supplierId, plantId: { in: session.plantIds } },
+            data: { name: input.name.trim(), email: nextEmail, phone: input.phone?.trim() || null,
+              contact: input.addressLine === undefined ? undefined : input.addressLine.trim() || null },
           });
         }
       }
 
-      if (input.roleCode === "employee") {
+      if (changingType && input.roleCode === "employee") {
         await syncEmployeeAllPlantAccess(tx, userId);
       } else if (input.plantIds?.length) {
         await syncUserPlants(tx, session, userId, input.plantIds);
@@ -3071,11 +3076,14 @@ export async function updateUser(
           input.newDesignation,
         );
         if (user.employee) {
-          // Preserve permanent Employee ID — never overwrite from the client.
+          const code = input.employeeCode?.trim() || user.employee.code;
+          if (code !== user.employee.code && await tx.employee.findFirst({
+            where: { plantId: user.employee.plantId, code, id: { not: user.employee.id } }, select: { id: true },
+          })) throw new AppError(409, "DUPLICATE", "Employee ID already exists.");
           await tx.employee.update({
             where: { id: user.employee.id },
             data: {
-              code: user.employee.code,
+              code,
               name: input.name.trim(),
               phone: nextPhone,
               email: nextEmail,
@@ -3083,9 +3091,7 @@ export async function updateUser(
               designationId: designationFields.designationId,
               designation: designationFields.designation,
               shiftId: input.shiftId || null,
-              loginEnabled: true,
-              active: true,
-              employmentStatus: "active",
+              ...(changingType ? { loginEnabled: true, active: true, employmentStatus: "active" } : {}),
             },
           });
           // Always apply Reporting to when the field was sent (including clear).
@@ -3183,6 +3189,10 @@ export async function deleteUser(session: SessionUser, userId: string, key: stri
           data: { active: false, employmentStatus: "inactive", loginEnabled: false, deletedAt: new Date() },
         });
       }
+      // A linked contact must not reappear as a standalone directory entry.
+      const data = { directoryDeletedAt: new Date() };
+      if (user.supplierId) await tx.supplier.updateMany({ where: { id: user.supplierId, plantId: { in: session.plantIds } }, data });
+      if (user.customerId) await tx.customer.updateMany({ where: { id: user.customerId, plantId: { in: session.plantIds } }, data });
       await softDeleteUserAccount(tx, userId);
       await audit(tx, { userId: session.userId, action: "user.delete", resource: "user", resourceId: userId });
       return { id: userId, mode: "soft_deleted" };

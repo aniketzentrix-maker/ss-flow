@@ -450,6 +450,7 @@ model ProductCategoryUom {
 }
 
 model Supplier {
+  directoryDeletedAt DateTime? @map("directory_deleted_at") @db.Timestamptz(6)
   archivedAt DateTime?      @map("archived_at") @db.Timestamptz(6)
   id        String          @id @db.Uuid
   plantId   String          @map("plant_id") @db.Uuid
@@ -1184,11 +1185,14 @@ model NumberSequence {
 }
 
 model Customer {
+  directoryDeletedAt DateTime? @map("directory_deleted_at") @db.Timestamptz(6)
   id        String       @id @db.Uuid
   plantId   String       @map("plant_id") @db.Uuid
   code      String
   name      String
   phone     String?
+  email     String?
+  address   String?
   /** CASH | CREDIT — how this customer typically pays. */
   customerType String     @default("CREDIT") @map("customer_type")
   /** Suggested advance when customerType is CASH. */

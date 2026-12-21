@@ -1,6 +1,5 @@
 "use client";
 
-import { Eye, Pencil, Trash2 } from "lucide-react";
 import { TableRowActions } from "@/components/desk/table-row-actions";
 import { usePost } from "@/components/use-post";
 
@@ -9,11 +8,11 @@ export function CatalogProductRowActions({ id }: { id: string }) {
   return (
     <TableRowActions
       actions={[
-        { label: "View product", href: `/products/catalog/${id}`, icon: Eye },
-        { label: "Edit product", href: `/products/catalog/${id}/edit`, icon: Pencil },
+        { label: "View product", href: `/products/catalog/${id}`, icon: "view" },
+        { label: "Edit product", href: `/products/catalog/${id}/edit`, icon: "edit" },
         {
           label: "Soft delete product",
-          icon: Trash2,
+          icon: "delete",
           tone: "danger",
           disabled: pending,
           confirm: {

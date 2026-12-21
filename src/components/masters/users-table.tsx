@@ -6,14 +6,13 @@ import { ROLE_LABELS } from "@/lib/permissions";
 export type DeskUserTableRow = {
   id: string;
   name: string;
-  account: boolean;
   subtitle?: string;
   email: string | null;
   phone: string | null;
   createdAt: string;
   updatedAt: string | null;
   userRoles: { role: { code: string; name: string } }[];
-};
+} & ({ account: true } | { account: false; contactRole: "supplier" | "customer" });
 
 export function UsersTable({
   users,
@@ -58,12 +57,15 @@ export function UsersTable({
           headerClassName: "w-[120px] text-right",
           cellClassName: "text-right",
           stopRowClick: true,
-          cell: (row) => row.account ? <UserRowActions id={row.id} self={row.id === sessionUserId} /> : <span className="text-xs text-muted">No login</span>,
+          cell: (row) => (
+            <UserRowActions id={row.id} name={row.name} self={row.account && row.id === sessionUserId}
+              contactRole={row.account ? undefined : row.contactRole} />
+          ),
         },
       ]}
       rows={users}
-      getRowKey={(row) => row.id}
-      getRowHref={(row) => row.account ? `/users/${row.id}` : undefined}
+      getRowKey={(row) => row.account ? row.id : `${row.contactRole}:${row.id}`}
+      getRowHref={(row) => row.account ? `/users/${row.id}` : `/users/${row.id}?contact=${row.contactRole}`}
       emptyTitle="No matching entries"
       emptyDetail="Try another search or clear the filters."
     />

@@ -1,38 +1,38 @@
 import { DeskFormPage } from "@/components/desk";
-import { UserEditForm } from "@/components/user-edit-form";
+import { UserCreateForm } from "@/components/user-create-form";
 import { requirePage } from "@/lib/access";
 import {
-  getDeskUser,
   listAllEmployeesForReporting,
   listDepartments,
   listShifts,
   plantSetup,
 } from "@/lib/queries";
-import { STAFF_LOGIN_ROLE_CODES } from "@/lib/permissions";
 import { listActiveDesignations } from "@/modules/rbac/designations";
-import { notFound } from "next/navigation";
+import { directoryEntry, type DirectoryRoute } from "../entry";
 
-export default async function UserEditPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function UserEditPage(route: DirectoryRoute) {
   const session = await requirePage("user.manage");
-  const { id } = await params;
-  const [user, departments, designations, shifts, setup, employees] = await Promise.all([
-    getDeskUser(id, session.plantIds),
+  const { id, user, contact } = await directoryEntry(route, session.plantIds);
+  if (contact) {
+    const { role, name, phone, email, addressLine } = contact;
+    return (
+      <DeskFormPage title={"Edit " + role} backHref="/users" backLabel="Back to users">
+        <UserCreateForm contact={{ id, role }}
+          options={{ departments: [], shifts: [], plants: [], defaultPlantIds: [] }}
+          initial={{ name, roleCode: role, phone, email, addressLine }} />
+      </DeskFormPage>
+    );
+  }
+  const [departments, designations, shifts, setup, employees] = await Promise.all([
     listDepartments(session.plantIds),
     listActiveDesignations(session.plantIds),
     listShifts(session.plantIds),
     plantSetup(session.plantIds),
     listAllEmployeesForReporting(),
   ]);
-  if (!user) notFound();
 
   const roleCodes = user.userRoles.map((link) => link.role.code);
-  const staffRole =
-    roleCodes.find((code) => (STAFF_LOGIN_ROLE_CODES as readonly string[]).includes(code)) ?? "operator";
-  // Customer portal is temporarily disabled — legacy customer accounts edit as employee.
-  let accountType: "employee" | "supplier" = "employee";
-  if (user.supplierId || roleCodes.includes("supplier")) accountType = "supplier";
-  else accountType = "employee";
-
+  const accountType = user.supplierId || roleCodes.includes("supplier") ? "supplier" : "employee";
   const emp = user.employee;
   const managers = employees
     .filter((row) => row.id !== emp?.id)
@@ -45,16 +45,13 @@ export default async function UserEditPage({ params }: { params: Promise<{ id: s
 
   return (
     <DeskFormPage title="Edit user" backHref={`/users/${id}`} backLabel="Back to user">
-      <UserEditForm
+      <UserCreateForm
         userId={id}
-        employeeCodeLocked={Boolean(emp?.code)}
-        excludeEmployeeId={emp?.id}
-        defaultValues={{
+        initial={{
           email: user.email,
           name: user.name,
           phone: user.phone?.trim() || emp?.phone?.trim() || "",
           roleCode: accountType,
-          staffRoleCode: staffRole,
           employeeCode: emp?.code ?? "",
           designationId: "",
           newDesignation: emp?.designation ?? "",

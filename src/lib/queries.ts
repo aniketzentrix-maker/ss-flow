@@ -595,7 +595,7 @@ export async function listAllEmployeesForReporting() {
 }
 
 export async function listDirectoryContacts(plantIds: string[]) {
-  const scope = { plantId: { in: plantIds }, isDemo: false };
+  const scope = { plantId: { in: plantIds }, isDemo: false, directoryDeletedAt: null };
   const select = { id: true, name: true, code: true, phone: true };
   const [suppliers, customers] = await Promise.all([
     prisma.supplier.findMany({
@@ -605,7 +605,7 @@ export async function listDirectoryContacts(plantIds: string[]) {
     prisma.customer.findMany({
       where: scope,
       select: {
-        ...select,
+        ...select, email: true,
         leads: {
           where: { plantId: scope.plantId, deletedAt: null },
           orderBy: { createdAt: "desc" }, take: 1,
@@ -617,8 +617,8 @@ export async function listDirectoryContacts(plantIds: string[]) {
   return [
     ...suppliers.map(row => ({ ...row, role: "supplier" as const, contact: null })),
     ...customers.map(({ leads, ...row }) => ({
-      ...row, createdAt: null, role: "customer" as const, email: leads[0]?.email ?? null,
-      phone: row.phone || leads[0]?.phone || null, contact: leads[0]?.contactPerson ?? null,
+      ...row, createdAt: null, role: "customer" as const, email: row.email ?? leads[0]?.email ?? null,
+      phone: row.phone ?? leads[0]?.phone ?? null, contact: leads[0]?.contactPerson ?? null,
     })),
   ];
 }
@@ -656,7 +656,7 @@ export async function getDeskUser(id: string, plantIds: string[]) {
     },
     include: {
       userRoles: { include: { role: true } },
-      customer: { select: { id: true, code: true, name: true } },
+      customer: { select: { address: true, id: true, code: true, name: true } },
       supplier: { select: { id: true, code: true, name: true, contact: true } },
       employee: {
         select: {
@@ -664,6 +664,9 @@ export async function getDeskUser(id: string, plantIds: string[]) {
           code: true,
           name: true,
           phone: true,
+          department: { select: { name: true } },
+          shift: { select: { name: true } },
+          supervisor: { select: { name: true } },
           departmentId: true,
           shiftId: true,
           designationId: true,

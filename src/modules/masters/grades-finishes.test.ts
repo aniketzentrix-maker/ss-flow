@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeMasterName } from "./grades-finishes";
@@ -239,9 +240,10 @@ test("catalog create and edit keep stock identity without writing specification 
     productUom: { updateMany: async () => ({}), findMany: async () => [], create: async () => ({}), createMany: async () => ({}) },
   };
   // The repository's lazy database proxy reads this client cache on each access.
-  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
-  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaConstructor?: typeof PrismaClient; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaConstructor: cache.prismaConstructor, prismaUrl: cache.prismaUrl };
   t.after(() => Object.assign(cache, previous));
+  cache.prismaConstructor = PrismaClient;
   cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
   cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
   assert.equal(prisma.materialMaster, tx.materialMaster);

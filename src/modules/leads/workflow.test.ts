@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { leadConvertSchema, leadStatusChangeSchema, leadVerifySchema } from "@/lib/schemas";
@@ -147,9 +148,10 @@ test("lead dropdown and save support same-name legacy and simple products, with 
     idempotencyKey: { findUnique: async () => null, create },
     numberSequence: { upsert: async () => ({ value: 1 }) },
   };
-  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
-  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaConstructor?: typeof PrismaClient; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaConstructor: cache.prismaConstructor, prismaUrl: cache.prismaUrl };
   t.after(() => Object.assign(cache, previous));
+  cache.prismaConstructor = PrismaClient;
   cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
   cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
   assert.equal(prisma.leadItem, tx.leadItem);

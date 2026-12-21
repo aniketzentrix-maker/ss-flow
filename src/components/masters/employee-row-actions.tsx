@@ -1,6 +1,5 @@
 "use client";
 
-import { Eye, Pencil, Trash2 } from "lucide-react";
 import { TableRowActions } from "@/components/desk/table-row-actions";
 import { usePost } from "@/components/use-post";
 
@@ -15,16 +14,16 @@ export function EmployeeRowActions({
 }) {
   const { post, pending } = usePost();
   if (!canAdmin) {
-    return <TableRowActions actions={[{ label: "View", href: `/employees/${id}`, icon: Eye }]} />;
+    return <TableRowActions actions={[{ label: "View", href: `/employees/${id}`, icon: "view" }]} />;
   }
   return (
     <TableRowActions
       actions={[
-        { label: "View", href: `/employees/${id}`, icon: Eye },
-        { label: "Edit", href: `/employees/${id}/edit`, icon: Pencil },
+        { label: "View", href: `/employees/${id}`, icon: "view" },
+        { label: "Edit", href: `/employees/${id}/edit`, icon: "edit" },
         {
           label: "Delete",
-          icon: Trash2,
+          icon: "delete",
           tone: "danger",
           disabled: self || pending,
           confirm: {

@@ -2,7 +2,7 @@ import { isAdminSession } from "@/lib/rbac/authz";
 import { canRequestPoApproval } from "@/modules/procurement/order-approval";
 import { prisma } from "@/db";
 import { CreateDialog } from "@/components/create-dialog";
-import { FieldGrid, SectionCard } from "@/components/detail";
+import { FieldGrid, PageHeader, SectionCard } from "@/components/detail";
 import { materialOptions } from "@/modules/masters/material-options";
 import { listAllUnits } from "@/modules/masters/product-catalog";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { notFound } from "next/navigation";
 import { CancelPurchaseOrderForm, IdAction, PurchaseForm } from "@/components/forms";
 import { canCancelPo, canEditPo, purchaseProductOptions } from "@/modules/procurement/domain";
 import { DeskPageLabel } from "@/components/desk";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { formatDate, formatQty, labelFor, money, toneFor, when } from "@/lib/format";
@@ -83,12 +83,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const receivable = ["approved", "sent", "partial"].includes(order.status);
   const showCancel = canCancelPo(order.status) && session.permissions.has("purchase.cancel");
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-[min(100%,1680px)] space-y-4 break-words rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
       <DeskPageLabel label={order.number} />
       <PageHeader
         title={order.number}
-        detail={order.supplier.name}
-        action={<StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />}
+        meta={order.supplier.name}
+        status={order.status}
       />
       <SectionCard title="Supplier & contact">
         <FieldGrid fields={[
@@ -100,8 +100,25 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           { label: "Supplier since", value: when(supplier.createdAt) },
         ]} />
       </SectionCard>
+
+      <SectionCard title="Order details">
+        <FieldGrid fields={[
+          { label: "Order number", value: order.number },
+          { label: "Created", value: when(order.createdAt) },
+          { label: "Expected delivery", value: when(order.expectedDate) },
+          { label: "Submitted", value: when(order.submittedAt) },
+          ...(order.paymentTerms ? [{ label: "Payment terms", value: order.paymentTerms }] : []),
+          ...(order.deliveryTerms ? [{ label: "Delivery terms", value: order.deliveryTerms }] : []),
+        ]} />
+        {order.notes && (
+          <div className="mt-3 border-t border-border pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Remarks</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{order.notes}</p>
+          </div>
+        )}
+      </SectionCard>
       <SectionCard title="Current order" count={order.items.length} className="min-w-0" action={
-        editing && <CreateDialog wide label="Edit item" title={"Edit items - " + order.number}>
+        editing && <CreateDialog wide triggerClassName="cursor-pointer rounded-lg bg-[var(--detail-blue)] px-3 py-2 text-xs font-semibold text-white shadow-sm" label="Edit item" title={"Edit items - " + order.number}>
           {order.status !== "draft" && <p className="mb-3 text-sm text-muted">Changes stay on this order and require approval before receiving goods.</p>}
           <PurchaseForm suppliers={[]} plants={[{ id: plantId, name: order.plant.name }]}
             materials={purchaseProductOptions(products, stock)}
@@ -115,56 +132,43 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           />
         </CreateDialog>
       }>
-      <div className="space-y-4">
-      <div className="grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
-        <p>Order number: {order.number}</p>
-        <p>Created: {when(order.createdAt)}</p>
-        <p>Expected delivery: {when(order.expectedDate)}</p>
-        <p>Submitted: {when(order.submittedAt)}</p>
-        {order.paymentTerms ? <p>Payment terms: {order.paymentTerms}</p> : null}
-        {order.deliveryTerms ? <p>Delivery terms: {order.deliveryTerms}</p> : null}
-      </div>
-      {order.notes ? <p className="whitespace-pre-wrap break-words text-sm"><strong>Remarks</strong> {order.notes}</p> : null}
-      <div className="space-y-2">
-        <h2 className="text-sm font-semibold">PO Line Reconciliation</h2>
-        <SimpleTable
-          columns={[
-            "Material",
-            "Specifications",
-            "Ordered",
-            "Delivered",
-            "Outstanding",
-            "Over-receipt",
-            "Rate",
-          ]}
-          rows={order.items.map((item) => {
+        <div className="space-y-3">
+          {order.items.map((item) => {
             const orderedQty = Number(item.qty);
             const open = outstanding(item);
             const postedItems = item.receiptItems?.filter((r) => r.receipt?.status === "posted") ?? [];
             const totalDelivered = postedItems.reduce((sum, r) => sum + Number(r.deliveredQty), 0);
             const overReceived = totalDelivered > orderedQty ? totalDelivered - orderedQty : 0;
 
-            return [
-              item.description,
-              specs(item) || "—",
-              formatQty(item.qty, item.uom),
-              formatQty(totalDelivered.toString(), item.uom),
-              formatQty(fromMilli(open), item.uom),
-              overReceived > 0 ? (
-                <span key="ovr" className="rounded bg-warning/20 px-1.5 py-0.5 text-xs font-semibold text-warning">
-                  +{formatQty(overReceived.toString(), item.uom)}
-                </span>
-              ) : (
-                "—"
-              ),
-              money(item.rate),
-            ];
+            return (
+              <article key={item.id} className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+                <header>
+                  <h3 className="text-xl font-semibold">{item.description}</h3>
+                  <p className="mt-1 text-sm font-semibold">Ordered {formatQty(item.qty, item.uom)}</p>
+                </header>
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-5">
+                  {[
+                    { label: "Specifications", value: specs(item) || "-" },
+                    { label: "Delivered", value: formatQty(totalDelivered.toString(), item.uom) },
+                    { label: "Outstanding", value: formatQty(fromMilli(open), item.uom) },
+                    { label: "Over-receipt", value: overReceived > 0
+                      ? <span className="rounded bg-warning/20 px-1.5 py-0.5 text-warning">+{formatQty(overReceived.toString(), item.uom)}</span>
+                      : "-" },
+                    { label: "Rate", value: money(item.rate) },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-xs text-muted">{label}</dt>
+                      <dd className="mt-1 text-sm font-medium leading-relaxed">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </article>
+            );
           })}
-        />
-      </div>
+        </div>
+      </SectionCard>
       {order.receipts.length ? (
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold">Goods receipts</h2>
+        <SectionCard title="Goods receipts" count={order.receipts.length}>
           <SimpleTable
             columns={["GRN", "Status", "Received", "Posted"]}
             rowKeys={order.receipts.map((receipt) => receipt.id)}
@@ -176,9 +180,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               when(receipt.postedAt),
             ])}
           />
-        </div>
+        </SectionCard>
       ) : null}
-      <div className="flex flex-wrap gap-3">
+      <div className="lead-action-buttons flex flex-wrap items-center gap-2">
         {order.status !== "cancelled" && (
           <PurchaseOrderShare id={order.id} number={order.number} version={order.updatedAt.toISOString()}
             supplier={supplier.name} email={supplier.email} phone={supplier.phone} message={message} />
@@ -209,8 +213,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         ) : null}
       </div>
       {showCancel ? <CancelPurchaseOrderForm orderId={order.id} /> : null}
-      </div>
-      </SectionCard>
       <SectionCard title="Purchase history" count={history.length}>
         {!history.length && <p className="text-sm text-muted">No other orders for this supplier.</p>}
         <div className="space-y-3">

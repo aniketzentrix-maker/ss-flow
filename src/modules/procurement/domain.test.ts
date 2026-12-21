@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { initialPoApproval, canRequestPoApproval } from "./order-approval";
@@ -332,9 +333,10 @@ test("PO accepts active catalog Sheet with archived stock but rejects direct arc
     numberSequence: { upsert: async () => ({ value: 1 }) },
     auditEvent: { create: async () => ({}) },
   };
-  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
-  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaConstructor?: typeof PrismaClient; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaConstructor: cache.prismaConstructor, prismaUrl: cache.prismaUrl };
   t.after(() => Object.assign(cache, previous));
+  cache.prismaConstructor = PrismaClient;
   cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
   cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
   const line = { productId, qty: "500", uom: "MT", rate: "100", grade: "202", width: "3", finish: "2B FINISH" };
@@ -373,9 +375,10 @@ test("inline supplier save returns a reusable purchase order selection and retri
       create: async ({data}: {data: {response: unknown}}) => { cached = data; },
     },
   };
-  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaUrl?: string };
-  const previous = { prisma: cache.prisma, prismaUrl: cache.prismaUrl };
+  const cache = globalThis as typeof globalThis & { prisma?: unknown; prismaConstructor?: typeof PrismaClient; prismaUrl?: string };
+  const previous = { prisma: cache.prisma, prismaConstructor: cache.prismaConstructor, prismaUrl: cache.prismaUrl };
   t.after(() => Object.assign(cache, previous));
+  cache.prismaConstructor = PrismaClient;
   cache.prismaUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
   cache.prisma = { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
   assert.equal(prisma.supplier, tx.supplier);

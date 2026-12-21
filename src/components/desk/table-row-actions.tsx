@@ -2,9 +2,11 @@
 
 import React from "react";
 import Link from "next/link";
-import type { LucideIcon } from "lucide-react";
+import { Eye, Pencil, Trash2, type LucideIcon } from "lucide-react";
 import { toast } from "@/components/toast";
 import { useConfirmModal, type ConfirmOptions } from "@/components/confirmation-modal";
+
+const rowActionIcons = { view: Eye, edit: Pencil, delete: Trash2 } satisfies Record<string, LucideIcon>;
 
 export type RowActionConfirm = Omit<ConfirmOptions, "onConfirm">;
 
@@ -12,7 +14,7 @@ export type RowAction = {
   label: string;
   href?: string;
   onClick?: () => void | Promise<unknown>;
-  icon: LucideIcon;
+  icon: keyof typeof rowActionIcons;
   tone?: "default" | "danger";
   disabled?: boolean;
   confirm?: RowActionConfirm;
@@ -63,7 +65,8 @@ export function TableRowActions({ actions }: { actions: RowAction[] }) {
             action.tone === "danger"
               ? "text-red-600 hover:bg-red-50 hover:text-red-700"
               : "text-[var(--ink-muted)] hover:bg-[var(--bg)] hover:text-[var(--ink)]";
-          const content = <action.icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden />;
+          const Icon = rowActionIcons[action.icon];
+          const content = <Icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden />;
           if (action.href && !action.disabled) {
             return (
               <Link

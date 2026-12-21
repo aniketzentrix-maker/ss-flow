@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
+  prismaConstructor?: typeof PrismaClient;
   prismaUrl?: string;
 };
 
@@ -17,11 +18,13 @@ export function normalizeDatabaseUrl(url: string | undefined): string | undefine
 
 function currentClient() {
   const url = normalizeDatabaseUrl(process.env.DATABASE_URL);
-  if (!globalForPrisma.prisma || globalForPrisma.prismaUrl !== url) {
+  // Hot reload can retain a client built from the previous generated schema.
+  if (!globalForPrisma.prisma || globalForPrisma.prismaConstructor !== PrismaClient || globalForPrisma.prismaUrl !== url) {
     void globalForPrisma.prisma?.$disconnect();
     globalForPrisma.prisma = new PrismaClient({
       datasources: { db: { url } },
     });
+    globalForPrisma.prismaConstructor = PrismaClient;
     globalForPrisma.prismaUrl = url;
   }
   return globalForPrisma.prisma;

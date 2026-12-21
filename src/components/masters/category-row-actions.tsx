@@ -1,6 +1,5 @@
 "use client";
 
-import { Eye, Pencil, Trash2 } from "lucide-react";
 import { TableRowActions } from "@/components/desk/table-row-actions";
 import { usePost } from "@/components/use-post";
 
@@ -9,11 +8,11 @@ export function CategoryRowActions({ id, canDelete }: { id: string; canDelete: b
   return (
     <TableRowActions
       actions={[
-        { label: "View", href: `/categories/${id}`, icon: Eye },
-        { label: "Edit", href: `/categories/${id}/edit`, icon: Pencil },
+        { label: "View", href: `/categories/${id}`, icon: "view" },
+        { label: "Edit", href: `/categories/${id}/edit`, icon: "edit" },
         {
           label: "Delete",
-          icon: Trash2,
+          icon: "delete",
           tone: "danger",
           disabled: !canDelete || pending,
           confirm: {

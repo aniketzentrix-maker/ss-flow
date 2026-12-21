@@ -16,7 +16,7 @@ type FormValues = {
   email: string;
   phone: string;
   password?: string;
-  roleCode: (typeof USER_CREATE_ROLES)[number];
+  roleCode: (typeof USER_CREATE_ROLES)[number] | "customer";
   staffRoleCode: string;
   employeeCode: string;
   designationId: string;
@@ -27,7 +27,13 @@ type FormValues = {
   addressLine: string;
 };
 
-export function UserCreateForm({ options }: { options: UserFormOptions }) {
+export function UserCreateForm({ options, userId, contact, initial }: {
+  options: UserFormOptions;
+  userId?: string;
+  contact?: { id: string; role: "supplier" | "customer" };
+  initial?: Partial<FormValues>;
+}) {
+  const editing = Boolean(userId || contact);
   const { post, error, success, pending } = usePost();
   const [visible, setVisible] = useState(false);
   const form = useForm<FormValues>({
@@ -45,6 +51,7 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
       shiftId: "",
       supervisorId: "",
       addressLine: "",
+      ...initial,
     },
   });
   const roleCode = useWatch({ control: form.control, name: "roleCode" });
@@ -54,23 +61,21 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
       className="grid gap-4 md:grid-cols-2"
       onSubmit={form.handleSubmit((values) =>
         post(
-          "/api/v1/users",
-          {
+          contact ? "/api/v1/users/contact" : userId ? "/api/v1/users/" + userId : "/api/v1/users",
+          contact ? { ...contact, name: values.name, email: values.email, phone: values.phone, addressLine: values.addressLine } : {
             ...values,
+            password: values.password || undefined,
             designationId: undefined,
             departmentId: values.departmentId || undefined,
             shiftId: values.shiftId || undefined,
-            supervisorId:
-              values.roleCode === "employee" && values.supervisorId
-                ? values.supervisorId
-                : undefined,
+            supervisorId: values.roleCode === "employee" ? values.supervisorId || "" : undefined,
             newDesignation: values.newDesignation?.trim() || undefined,
             employeeCode: values.employeeCode || undefined,
-            addressLine: values.roleCode === "supplier" ? values.addressLine || undefined : undefined,
+            addressLine: values.roleCode === "supplier" ? values.addressLine : undefined,
           },
           {
             redirectTo: "/users",
-            successMessage: "User created successfully.",
+            successMessage: editing ? "Changes saved." : "User created successfully.",
           },
         ),
       )}
@@ -78,13 +83,17 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
       <Field label="Name" required>
         <input className={controlClass} required {...form.register("name")} />
       </Field>
-      <Field label="Email" required>
-        <input className={controlClass} {...emailInputProps} required autoComplete="off" {...form.register("email", emailValidation)} />
+      <Field label="Email" required={!contact}>
+        <input className={controlClass} {...emailInputProps} required={!contact} autoComplete="off" {...form.register("email", emailValidation)} />
       </Field>
       <Field label="Phone">
         <input className={controlClass} {...mobileInputProps} autoComplete="off" {...form.register("phone", mobileValidation)} />
       </Field>
-      <Field label="Account type" required>
+      {contact ? (
+        <Field label="Account type">
+          <input className={controlClass} readOnly value={ROLE_LABELS[contact.role] ?? contact.role} />
+        </Field>
+      ) : <Field label="Account type" required>
         <select className={controlClass} required {...form.register("roleCode")}>
           {USER_CREATE_ROLES.map((code) => (
             <option key={code} value={code}>
@@ -92,14 +101,14 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
             </option>
           ))}
         </select>
-      </Field>
-      {roleCode === "employee" && (
-        <Field label="Password" required>
+      </Field>}
+      {!contact && (
+        <Field label={editing ? "New password (leave blank to keep current)" : "Password"} required={!editing}>
           <div className="flex gap-2">
             <input
               className={controlClass}
               type={visible ? "text" : "password"}
-              required
+              required={!editing}
               autoComplete="new-password"
               {...form.register("password")}
             />
@@ -113,12 +122,13 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
         control={form.control}
         register={form.register}
         setValue={form.setValue}
+        editing={editing}
         options={options}
       />
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button type="submit" pending={pending}>
-          Create user
+          {editing ? "Save changes" : "Create user"}
         </Button>
       </div>
     </form>

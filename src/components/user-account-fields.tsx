@@ -47,30 +47,27 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   register,
   setValue,
   options,
-  employeeCodeReadOnly = false,
-  employeeCodeValue,
+  editing = false,
   excludeEmployeeId,
 }: {
   control: Control<T>;
   register: UseFormRegister<T>;
   setValue?: UseFormSetValue<T>;
   options: UserFormOptions;
-  /** When editing an existing employee, Employee ID must stay fixed. */
-  employeeCodeReadOnly?: boolean;
-  employeeCodeValue?: string;
+  editing?: boolean;
   /** Hide this employee from Reporting to (self). */
   excludeEmployeeId?: string;
 }) {
   const roleCode = useWatch({ control, name: "roleCode" as Path<T> });
   const supervisorId = (useWatch({ control, name: "supervisorId" as Path<T> }) as string | undefined) ?? "";
 
-  if (roleCode === "supplier") {
+  if (roleCode === "supplier" || roleCode === "customer") {
     return (
       <div className="md:col-span-2 rounded-xl border border-border bg-muted/15 p-4">
-        <p className="mb-3 text-sm font-semibold">Supplier profile</p>
-        <p className="mb-4 text-xs text-muted">
+        <p className="mb-3 text-sm font-semibold">{roleCode === "customer" ? "Customer" : "Supplier"} profile</p>
+        {!editing && <p className="mb-4 text-xs text-muted">
           Creates the supplier master record and portal login together so this supplier appears on purchase orders.
-        </p>
+        </p>}
         <Field label="Address line">
           <input
             className={controlClass}
@@ -87,21 +84,13 @@ export function UserAccountTypeFields<T extends FieldValues & AccountFields>({
   return (
     <div className="md:col-span-2 rounded-xl border border-border bg-muted/15 p-4">
       <p className="mb-3 text-sm font-semibold">Employee profile</p>
-      <p className="mb-4 text-xs text-muted">
+      {!editing && <p className="mb-4 text-xs text-muted">
         Creates the HR employee record and a shop-floor login. Grant extra screens later from Employees.
         Employees can access all factories — no factory assignment is required.
-      </p>
+      </p>}
       <div className="grid gap-3 md:grid-cols-2">
         <Field label="Employee ID">
-          {employeeCodeReadOnly ? (
-            <input className={controlClass} value={employeeCodeValue ?? ""} readOnly disabled />
-          ) : (
-            <input
-              className={controlClass}
-              placeholder="Auto-generated if blank"
-              {...register("employeeCode" as Path<T>)}
-            />
-          )}
+          <input className={controlClass} placeholder="Auto-generated if blank" {...register("employeeCode" as Path<T>)} />
         </Field>
         <Field label="Department">
           <select className={controlClass} {...register("departmentId" as Path<T>)}>
