@@ -1,14 +1,12 @@
-import { requirePermission, plantIdsForSession } from "@/lib/access";
+import { requirePermission } from "@/lib/rbac/authz";
+import { requireAnyPermission, plantIdsForSession } from "@/lib/access";
 import { assertSameOrigin, jsonData, jsonError } from "@/lib/api";
 import { AppError } from "@/lib/errors";
 import { createFileAssetRecord } from "@/lib/storage/file-asset-repo";
 import { assertR2Configured } from "@/lib/storage/r2-client";
 import { deleteFile, uploadFile } from "@/lib/storage/storage-service";
 import type { StorageModule, StorageVisibility } from "@/lib/storage/storage-types";
-import {
-  DEFAULT_MAX_UPLOAD_BYTES,
-  DEFAULT_MAX_UPLOAD_COUNT,
-} from "@/lib/storage/upload-config";
+import { DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_MAX_UPLOAD_COUNT } from "@/lib/storage/upload-config";
 
 export const runtime = "nodejs";
 
@@ -29,7 +27,7 @@ export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     assertR2Configured();
-    const session = await requirePermission("lead.manage");
+    const session = await requireAnyPermission("lead.manage", "purchase.manage");
     const plantIds = await plantIdsForSession(session);
     const plantId = plantIds[0] ?? null;
 
@@ -38,40 +36,42 @@ export async function POST(request: Request) {
     const purpose = String(formData.get("purpose") ?? "files");
     const entityId = String(formData.get("entityId") ?? "") || null;
     const visibilityRaw = String(formData.get("visibility") ?? "private");
-    const visibility: StorageVisibility =
-      visibilityRaw === "public" ? "public" : "private";
+    const visibility: StorageVisibility = visibilityRaw === "public" ? "public" : "private";
 
     if (!MODULES.has(moduleRaw as StorageModule)) {
       throw new AppError(400, "VALIDATION", `Unknown storage module "${moduleRaw}".`);
     }
-    const module = moduleRaw as StorageModule;
+    const storageModule = moduleRaw as StorageModule;
+    requirePermission(session, storageModule === "purchasing" ? "purchase.manage" : "lead.manage");
+    if (storageModule === "purchasing" && (!plantId || purpose !== "grn" || entityId))
+      throw new AppError(400, "VALIDATION", "Upload a private GRN document.");
 
     // Public only for explicitly non-sensitive company/masters assets.
-    if (visibility === "public" && module !== "company" && module !== "masters") {
-      throw new AppError(
-        400,
-        "VALIDATION",
-        "Public visibility is only allowed for company/masters assets.",
-      );
+    if (visibility === "public" && storageModule !== "company" && storageModule !== "masters") {
+      throw new AppError(400, "VALIDATION", "Public visibility is only allowed for company/masters assets.");
     }
 
     const files = formData.getAll("files").concat(formData.getAll("file"));
-    const uploadFiles = files.filter(
-      (item): item is File => typeof item !== "string" && item.size > 0,
-    );
+    const uploadFiles = files.filter((item): item is File => typeof item !== "string" && item.size > 0);
     if (uploadFiles.length === 0) {
       throw new AppError(400, "VALIDATION", "No files provided for upload.");
     }
     if (uploadFiles.length > DEFAULT_MAX_UPLOAD_COUNT) {
-      throw new AppError(
-        400,
-        "VALIDATION",
-        `Maximum ${DEFAULT_MAX_UPLOAD_COUNT} files per request.`,
-      );
+      throw new AppError(400, "VALIDATION", `Maximum ${DEFAULT_MAX_UPLOAD_COUNT} files per request.`);
     }
 
     const saved = [];
     for (const file of uploadFiles) {
+      if (
+        storageModule === "purchasing" &&
+        (file.size > DEFAULT_MAX_UPLOAD_BYTES ||
+          !(
+            (/\.pdf$/i.test(file.name) && file.type === "application/pdf") ||
+            (/\.jpe?g$/i.test(file.name) && file.type === "image/jpeg") ||
+            (/\.png$/i.test(file.name) && file.type === "image/png")
+          ))
+      )
+        throw new AppError(400, "VALIDATION", "Use a PDF, JPEG or PNG up to 10 MB.");
       const buffer = Buffer.from(await file.arrayBuffer());
       const stored = await uploadFile(
         {
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
           originalName: file.name,
           mimeType: file.type || "application/octet-stream",
           sizeBytes: buffer.length,
-          module,
+          module: storageModule,
           entityId,
           purpose,
           visibility,
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
 
       const asset = await createFileAssetRecord({
         storage: stored,
-        module,
+        module: storageModule,
         entityId,
         purpose,
         uploadedById: session.userId,

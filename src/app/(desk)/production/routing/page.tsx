@@ -1,3 +1,4 @@
+import { Planner } from "@/components/inventory/production-panels";
 import { catalogOptions } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { primaryPlant, requirePage } from "@/lib/access";
@@ -14,6 +15,8 @@ export default async function ProductionRouting() {
   });
   return <div className="space-y-5">
     <PageHeader title="Production routing" detail="Set the stage sequence for future order releases. Existing jobs keep their original steps." />
+    <Planner plantId={plantId} master/>
+    <h2 className="font-semibold">Job card routing</h2>
     <RouteEditor products={products.map(p => ({ ...p, route: routes.find(r => r.productId === p.id) }))} />
   </div>;
 }

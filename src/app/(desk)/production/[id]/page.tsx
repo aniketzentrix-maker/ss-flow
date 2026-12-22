@@ -1,3 +1,4 @@
+import { OrderStages } from "@/components/inventory/production-panels";
 import { notFound } from "next/navigation";
 import { IdAction } from "@/components/forms";
 import { PageHeader, SimpleTable, TextLink } from "@/components/ui";
@@ -33,6 +34,7 @@ export default async function ProductionDetailPage({
           label="Release and reserve material"
         />
       ) : null}
+      {order.stagePlan ? <OrderStages order={order} canMove={session.permissions.has("inventory.move")} canReverse={session.permissions.has("plant.manage")}/> : <>
       {order.salesOrderId ? (
         <p className="text-sm text-muted">
           Linked to sales order — assign job cards from{" "}
@@ -56,6 +58,7 @@ export default async function ProductionDetailPage({
           ];
         })}
       />
+    </>}
     </div>
   );
 }

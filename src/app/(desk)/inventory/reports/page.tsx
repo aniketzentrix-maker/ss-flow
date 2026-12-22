@@ -35,7 +35,7 @@ export default async function InventoryReportsPage({
   return (
     <DeskListShell
       title="Inventory reports"
-      detail="Quantity reports from posted balances and the stock ledger. Monetary valuation is not shown because the ERP has no FIFO, weighted-average, or landed-cost policy yet."
+      detail="Quantity reports from posted balances and the stock ledger. Use Batch and production reports for individual lot costs."
       action={
         canExport ? (
           <span className="flex flex-wrap gap-2">

@@ -12,6 +12,7 @@ export type Buckets = {
 };
 
 export type MovementType =
+  | "wip_in" | "wip_out" | "supplier_return" | "disposal" | "reserve_finished"
   | "stock_in"
   | "stock_out"
   | "receipt"
@@ -80,6 +81,20 @@ export function applyMovement(buckets: Buckets, type: MovementType, qty: bigint)
   }
   const next = { ...buckets };
   switch (type) {
+    case "wip_in":
+      next.wip += qty;
+      break;
+    case "wip_out":
+      take(next, "wip", qty);
+      break;
+    case "supplier_return":
+    case "disposal":
+      take(next, "rejected", qty);
+      break;
+    case "reserve_finished":
+      take(next, "finished", qty);
+      next.reserved += qty;
+      break;
     case "stock_in":
       next.available += qty;
       break;

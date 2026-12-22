@@ -40,6 +40,8 @@ export async function POST(request: Request) {
     const plantId = plantIds[0] ?? null;
     const body = await readJson(request, bodySchema);
 
+    if(body.module==="purchasing" || body.objectKey.startsWith(STORAGE_ROOT_PREFIX+"/purchasing/"))
+      throw new AppError(403,"FORBIDDEN","Use the private receipt upload.");
     if (!isR2ObjectKey(body.objectKey) || !body.objectKey.startsWith(`${STORAGE_ROOT_PREFIX}/`)) {
       throw new AppError(400, "VALIDATION", "Invalid object key.");
     }

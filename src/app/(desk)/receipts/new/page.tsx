@@ -13,62 +13,103 @@ export default async function ReceiptPage({ searchParams }: { searchParams: Prom
   const plantId = primaryPlant(await requirePage("purchase.manage"));
   const { order: orderId } = await searchParams;
   const catalog = await catalogStock([plantId]);
-  const materialId = { in: catalog.ids() };
-  const orders = await prisma.purchaseOrder.findMany({
-    where: { plantId, items: { some: { materialId } }, status: { in: RECEIVABLE_PO_STATUSES } },
-    select: { id: true, number: true, supplier: { select: { name: true } } },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
-  const selected = orders.find(row => row.id === orderId);
-  const [order, locations] = await Promise.all([
-    selected ? prisma.purchaseOrder.findFirst({
-      where: { id: selected.id, plantId, status: { in: RECEIVABLE_PO_STATUSES } },
-      select: {
-        id: true,
+  const [openOrders, allLocations] = await Promise.all([
+    prisma.purchaseOrder.findMany({
+      where: { plantId, status: { in: RECEIVABLE_PO_STATUSES } },
+      include: {
+        supplier: true,
         items: {
-          where: { materialId },
           orderBy: { id: "asc" },
-          select: {
-            grade: true, finish: true, thickness: true, width: true,
-            id: true, materialId: true, qty: true, receivedQty: true, rejectedQty: true, rate: true, uom: true,
-            receiptItems: { where: { receipt: { status: "draft" } }, select: { acceptedQty: true } },
+          include: {
+            receiptItems: { where: { receipt: { status: "draft" } }, select: { deliveredQty: true } },
           },
         },
       },
-    }) : null,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
     listLocations([plantId]),
   ]);
+  const locations = allLocations.filter((l) => l.active);
+  const orders = openOrders
+    .map((o) => ({
+      ...o,
+      items: o.items.map((i) => ({
+        ...i,
+        remaining: i.receiptItems.reduce(
+          (n, l) => n.minus(l.deliveredQty),
+          i.qty.minus(i.receivedQty).minus(i.pendingQcQty),
+        ),
+      })),
+    }))
+    .filter((o) => o.items.some((i) => !i.closedAt && i.remaining.gt(0)));
+  const order = orders.find((o) => o.id === orderId);
   return (
     <div className="space-y-5">
-      <PageHeader title="Add stock" detail="Select a PO and enter the quantities received today. Accepted quantities become available immediately." />
-      <StockOrderPicker selected={selected?.id} orders={orders.map(row => ({
-        id: row.id, label: row.number + " / " + row.supplier.name,
-      }))} />
-      {orderId && !order && <p role="alert">This order is unavailable for receiving. Select another PO.</p>}
-      {!locations.length && <p role="alert">Add a warehouse location for this plant before receiving stock.</p>}
-      <ReceiptForm supplier={order ? selected?.supplier.name ?? "" : ""} orderId={order?.id ?? ""}
-        locations={locations.map(row => ({
+      <PageHeader
+        title="Add stock"
+        detail="Select a PO and enter the quantities received today. Accepted quantities become available immediately."
+      />
+      <StockOrderPicker
+        selected={order?.id}
+        orders={orders.map((row) => ({
           id: row.id,
-          label: locations.some(other => other.id !== row.id && other.warehouseId === row.warehouseId)
+          label: [
+            row.number,
+            row.supplier.name,
+            row.createdAt.toISOString().slice(0, 10),
+            row.items
+              .filter((i) => !i.closedAt && i.remaining.gt(0))
+              .map((i) => formatQty(i.remaining, i.uom))
+              .join(", ") + " open",
+          ].join(" / "),
+        }))}
+      />
+      {orderId && !order && <p role="alert">This order is unavailable for receiving. Select another PO.</p>}
+      {!locations.length && (
+        <p role="alert">Add a warehouse location for this plant before receiving stock.</p>
+      )}
+      <ReceiptForm
+        key={orderId}
+        supplier={order?.supplier.name ?? ""}
+        orderId={order?.id ?? ""}
+        locations={locations.map((row) => ({
+          id: row.id,
+          label: locations.some((other) => other.id !== row.id && other.warehouseId === row.warehouseId)
             ? stockDestination(row.warehouse.name) + " / " + row.name
             : stockDestination(row.warehouse.name),
         }))}
-        lines={(order?.items ?? []).map(item => {
-          const remaining = item.receiptItems.reduce(
-            (open, draft) => open.minus(draft.acceptedQty), item.qty.minus(item.receivedQty),
-          );
+        lines={(order?.items ?? []).map((item) => {
           return {
-            id: item.id, uom: item.uom,
-            rate: item.rate.toString(), product: catalog.byMaterial.get(item.materialId)!.name,
-            grade: item.grade || "-", finish: item.finish || "-",
-            thickness: item.thickness?.toString() ?? "-",
-            width: item.width?.toString() ?? "-",
+            id: item.id,
+            uom: item.uom,
+            rate: item.rate.toString(),
+            tax: item.taxPct.toString(),
+            product: catalog.byMaterial.get(item.materialId)?.name ?? item.description,
+            specs: [
+              item.grade,
+              item.finish,
+              item.thickness && item.thickness + " mm thick",
+              item.width && item.width + " mm wide",
+              item.length && item.length + " mm long",
+              item.diameter && "Ø " + item.diameter,
+            ]
+              .filter(Boolean)
+              .join(" / "),
             ordered: formatQty(item.qty, item.uom),
-            received: formatQty(item.receivedQty.plus(item.rejectedQty), item.uom),
-            remainingQty: remaining.isNegative() ? "0" : remaining.toFixed(3),
-            open: formatQty(remaining.isNegative() ? 0 : remaining, item.uom) + (item.receiptItems.length ? " after drafts" : ""),
+            received:
+              "Accepted " +
+              item.receivedQty +
+              " · Rejected " +
+              item.rejectedQty +
+              " · QC " +
+              item.pendingQcQty,
+            open: item.closedAt
+              ? "Closed"
+              : formatQty(item.remaining, item.uom) + (item.receiptItems.length ? " after drafts" : ""),
+            closed: !!item.closedAt || !item.remaining.gt(0),
           };
-        })} />
+        })}
+      />
     </div>
   );
 }

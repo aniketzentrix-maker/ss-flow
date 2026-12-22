@@ -1,3 +1,4 @@
+import { ReasonAction } from "@/components/inventory/lot-controls";
 import { isAdminSession } from "@/lib/rbac/authz";
 import { canRequestPoApproval } from "@/modules/procurement/order-approval";
 import { prisma } from "@/db";
@@ -138,7 +139,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             const open = outstanding(item);
             const postedItems = item.receiptItems?.filter((r) => r.receipt?.status === "posted") ?? [];
             const totalDelivered = postedItems.reduce((sum, r) => sum + Number(r.deliveredQty), 0);
-            const overReceived = totalDelivered > orderedQty ? totalDelivered - orderedQty : 0;
+            const overReceived = Math.max(0,Number(item.receivedQty)-orderedQty);
 
             return (
               <article key={item.id} className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:p-6">
@@ -150,7 +151,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   {[
                     { label: "Specifications", value: specs(item) || "-" },
                     { label: "Delivered", value: formatQty(totalDelivered.toString(), item.uom) },
-                    { label: "Outstanding", value: formatQty(fromMilli(open), item.uom) },
+                    { label:"Accepted",value:formatQty(item.receivedQty,item.uom) },
+                    { label:"Pending QC",value:formatQty(item.pendingQcQty,item.uom) },
+                    { label:"Rejected",value:formatQty(item.rejectedQty,item.uom) },
+                    { label:"Replacement due",value:formatQty(item.closedAt?0:Math.max(0,Math.min(Number(item.rejectedQty),orderedQty-Number(item.receivedQty)-Number(item.pendingQcQty))),item.uom) },
+                    { label: "Outstanding", value: item.closedAt?"Closed":formatQty(fromMilli(open), item.uom) },
                     { label: "Over-receipt", value: overReceived > 0
                       ? <span className="rounded bg-warning/20 px-1.5 py-0.5 text-warning">+{formatQty(overReceived.toString(), item.uom)}</span>
                       : "-" },
@@ -162,6 +167,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     </div>
                   ))}
                 </dl>
+                {session.permissions.has("purchase.approve")&&!item.closedAt&&open>0n&&["approved","sent","partial"].includes(order.status)&&<ReasonAction command={{action:"closeLine",orderId:id,itemId:item.id}} label="Close outstanding quantity"/>}
               </article>
             );
           })}
@@ -170,7 +176,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       {order.receipts.length ? (
         <SectionCard title="Goods receipts" count={order.receipts.length}>
           <SimpleTable
-            columns={["GRN", "Status", "Received", "Posted"]}
+            columns={["GRN", "Status", "Received", "Posted", "Invoice", "Rate variance"]}
             rowKeys={order.receipts.map((receipt) => receipt.id)}
             rowHrefs={order.receipts.map((receipt) => `/receipts/${receipt.id}`)}
             rows={order.receipts.map((receipt) => [
@@ -178,6 +184,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               labelFor(receipt.status),
               when(receipt.receivedAt),
               when(receipt.postedAt),
+              receipt.invoiceAssetId?<a href={"/api/v1/storage/download/"+receipt.invoiceAssetId}>{receipt.invoiceNo||"Invoice"}</a>:receipt.invoiceNo||"-",
+              receipt.items.map(i=>money((i.invoiceRate?.minus(order.items.find(l=>l.id===i.orderItemId)!.rate))??0)).join(", "),
             ])}
           />
         </SectionCard>

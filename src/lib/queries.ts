@@ -112,7 +112,7 @@ export async function batchDetail(id: string, plantIds: string[]) {
     prisma.$transaction(async (tx) => {
       const { withPgSchema } = await import("@/lib/db/pg-schema");
       return withPgSchema(tx, () =>
-        tx.$queryRaw<{ batch_no: string; qty: string; link_type: string; depth: number }[]>`
+        tx.$queryRaw<{ id:string; batch_no: string; qty: string; link_type: string; depth: number }[]>`
           WITH RECURSIVE chain AS (
             SELECT parent_batch_id, qty::text, link_type, 1 AS depth
             FROM batch_links WHERE child_batch_id = CAST(${id} AS uuid)
@@ -121,8 +121,9 @@ export async function batchDetail(id: string, plantIds: string[]) {
             FROM batch_links b JOIN chain c ON b.child_batch_id = c.parent_batch_id
             WHERE c.depth < 20
           )
-          SELECT mb.batch_no, chain.qty, chain.link_type, chain.depth
+          SELECT mb.id,mb.batch_no, chain.qty, chain.link_type, chain.depth
           FROM chain JOIN material_batches mb ON mb.id = chain.parent_batch_id
+          WHERE mb.plant_id = ${batch.plantId}::uuid
           ORDER BY chain.depth
         `,
       );
@@ -146,7 +147,7 @@ export async function batchDetail(id: string, plantIds: string[]) {
     receivedUom: batch.receivedUom,
     actualWeightKg: batch.actualWeightKg?.toString() ?? null,
     sources: batch.receiptItems.map((item) => ({
-      invoiceNo: item.receipt.invoiceNo,
+      receiptId:item.receipt.id,invoiceNo: item.receipt.invoiceNo,
       receiptNo: item.receipt.number,
       purchaseOrderNo: item.receipt.order.number,
       supplier: item.receipt.order.supplier.name,
@@ -162,7 +163,8 @@ export async function batchDetail(id: string, plantIds: string[]) {
       finish: item.finish,
     })),
     issues: batch.productionIssues.map((issue) => ({
-      jobNo: issue.job?.number ?? "—",
+      orderId:issue.productionOrderId,
+      jobNo: issue.noteNo ?? issue.job?.number ?? "—",
       jobName: issue.job?.name ?? "—",
       requestedMaterial: issue.requestedMaterial?.name ?? issue.materialMasterId,
       substitution: issue.substitutionRequest ? `${issue.substitutionRequest.status}: ${issue.substitutionRequest.reason}` : null,
@@ -182,7 +184,7 @@ export async function batchDetail(id: string, plantIds: string[]) {
       uom: row.uom,
       available: qtyText(row.availableQty), reserved: qtyText(row.reservedQty), hold: qtyText(row.qcHoldQty), wip: qtyText(row.wipQty), finished: qtyText(row.finishedQty), scrap: qtyText(row.scrapQty), rejected: qtyText(row.rejectedQty),
     })),
-    ledger: ledger.map((row) => ({ id: row.id, type: row.movementType, qty: qtyText(row.qty), when: row.createdAt.toISOString() })),
+    ledger: ledger.map((row) => ({ id: row.id, uom:row.uom, kg:row.weightKg?.toString(), cost:row.movementValue?.toString(), reference:row.referenceType, document:row.referenceId,type: row.movementType, qty: qtyText(row.qty), when: row.createdAt.toISOString() })),
     audits: audits.map((row) => ({ action: row.action, when: row.createdAt.toISOString(), reason: row.reason })),
   };
 }
@@ -942,7 +944,7 @@ export async function finishedBatches(plantIds: string[]) {
   const rows: { id: string; label: string }[] = [];
   for (const row of finished) {
     seen.add(row.batchId);
-    rows.push({ id: row.batchId, label: `${row.batch.batchNo} · ${qtyText(row.finishedQty)} finished` });
+    rows.push({ id: row.batchId, label: `${row.batch.batchNo} · ${qtyText(row.finishedQty)} ${row.uom} finished` });
   }
   for (const row of reservedSales) {
     if (row.salesOrderItem?.productId !== row.batch.materialId) continue;
@@ -950,7 +952,7 @@ export async function finishedBatches(plantIds: string[]) {
     seen.add(row.batchId);
     rows.push({
       id: row.batchId,
-      label: `${row.batch.batchNo} · ${qtyText(row.qty)} reserved ${catalog.byMaterial.get(row.batch.materialId)!.name}`,
+      label: `${row.batch.batchNo} · ${qtyText(row.qty)} ${row.uom} reserved ${catalog.byMaterial.get(row.batch.materialId)!.name}`,
     });
   }
   return rows;

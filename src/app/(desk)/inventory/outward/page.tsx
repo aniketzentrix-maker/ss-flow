@@ -1,3 +1,4 @@
+import { PickPanel } from "@/components/inventory/production-panels";
 import { inventoryProductOptions } from "@/modules/inventory/product-options";
 import { issueStockWhere } from "@/modules/inventory/issue-stock";
 import { catalogStock } from "@/modules/masters/catalog-stock";
@@ -43,6 +44,11 @@ export default async function StockOutPage({ searchParams }: { searchParams: Pro
   return (
     <DeskListShell title="Stock Out" detail="Issue available stock directly. For an issue already recorded against a job or dispatch, skip this entry."
       action={<CreateDialog label="Issue stock" title="Stock Out"><StockOutForm choices={choices} /></CreateDialog>}>
+      <details className="rounded-xl border border-border bg-card p-4">
+        <summary className="cursor-pointer font-semibold text-accent">Issue material to a work order</summary>
+        <p className="my-3 text-sm">Only valued, QC-passed stock is eligible. Plant managers can approve opening values on older batch records.</p>
+        <PickPanel plantId={plantId} mode="issue"/>
+      </details>
       <ListingCards cards={[["Stock Out entries", list.total], ...["Production", "Customer", "Other"].map(
         (name): [string, number] => [name, list.counts?.[name] ?? 0])]} />
       <InventoryFilterBar action="/inventory/outward" fields={["q", "material", "from", "to"]} options={{ catalogProducts, plants: [], categories: [], grades: [], uoms: [] }} />

@@ -58,6 +58,8 @@ export default async function StockMovementsPage({
           { id: "source", header: "Source", cell: (row) => row.source },
           { id: "dest", header: "Destination", cell: (row) => row.destination },
           { id: "ref", header: "Reference", cell: (row) => row.reason ?? row.referenceType ?? "—" },
+          { id:"kg",header:"kg",cell:row=>row.kg??"-" },
+          { id:"value",header:"Movement value",cell:row=>row.value??"-" },
           { id: "user", header: "By", cell: (row) => row.performedBy },
         ]}
         rows={list.rows}

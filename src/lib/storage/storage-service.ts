@@ -21,6 +21,7 @@ import {
   isR2Configured,
 } from "@/lib/storage/r2-client";
 import {
+  STORAGE_ROOT_PREFIX,
   buildObjectKey,
   DEFAULT_SIGNED_URL_TTL_SECONDS,
   defaultVisibilityForModule,
@@ -31,6 +32,17 @@ import type {
   StorageUploadInput,
   StorageVisibility,
 } from "@/lib/storage/storage-types";
+
+// A public CDN on the shared bucket would bypass authenticated downloads.
+function objectBucket(key:string) {
+  const shared=getR2Bucket();
+  if (!key.startsWith(STORAGE_ROOT_PREFIX+"/purchasing/") || !key.includes("/grn/")) return shared;
+  const privateBucket=process.env.R2_GRN_PRIVATE_BUCKET?.trim();
+  if (getR2Config().publicBaseUrl && (!privateBucket || privateBucket===shared)) {
+    throw new AppError(503,"PRIVATE_STORAGE_REQUIRED","Configure a private R2_GRN_PRIVATE_BUCKET for receipt documents.");
+  }
+  return privateBucket || shared;
+}
 
 function asciiMetadata(value: string): string {
   return value.replace(/[^\x20-\x7E]/g, "_").slice(0, 200);
@@ -71,7 +83,7 @@ export async function uploadFile(
   });
 
   const client = getR2Client();
-  const bucket = getR2Bucket();
+  const bucket = objectBucket(objectKey);
   const meta: Record<string, string> = {
     "original-name": asciiMetadata(originalName),
     module: asciiMetadata(input.module),
@@ -114,7 +126,7 @@ export async function deleteFile(objectKey: string): Promise<void> {
   }
   await getR2Client().send(
     new DeleteObjectCommand({
-      Bucket: getR2Bucket(),
+      Bucket: objectBucket(objectKey),
       Key: objectKey,
     }),
   );
@@ -142,7 +154,7 @@ export async function getFileMetadata(objectKey: string) {
   assertR2Configured();
   const head = await getR2Client().send(
     new HeadObjectCommand({
-      Bucket: getR2Bucket(),
+      Bucket: objectBucket(objectKey),
       Key: objectKey,
     }),
   );
@@ -164,7 +176,7 @@ export async function getObjectBuffer(objectKey: string): Promise<{
   assertR2Configured();
   const result = await getR2Client().send(
     new GetObjectCommand({
-      Bucket: getR2Bucket(),
+      Bucket: objectBucket(objectKey),
       Key: objectKey,
     }),
   );
@@ -183,7 +195,7 @@ export async function createSignedDownloadUrl(
   assertR2Configured();
   const expiresIn = options?.expiresInSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS;
   const command = new GetObjectCommand({
-    Bucket: getR2Bucket(),
+    Bucket: objectBucket(objectKey),
     Key: objectKey,
     ...(options?.filename
       ? {
@@ -207,7 +219,7 @@ export async function createSignedUploadUrl(input: {
   assertR2Configured();
   const expiresIn = input.expiresInSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS;
   const command = new PutObjectCommand({
-    Bucket: getR2Bucket(),
+    Bucket: objectBucket(input.objectKey),
     Key: input.objectKey,
     ContentType: input.mimeType,
   });

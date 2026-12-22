@@ -1,27 +1,81 @@
-# Inventory and production
+# SS Metals stock and process work orders
 
-The desk Inventory menu sits immediately above Product Catalog. Existing role and plant access still apply. No plant, product, stage or route is seeded by these changes.
+## Rollout
 
-## Receive material
+Use the intended database and schema for both DATABASE_URL and DIRECT_URL. Run `npx prisma migrate deploy`, `npm run db:generate`, then restart the app. Migration `20261222200000_lot_production` adds lot, receipt, issue, valuation and work-order fields plus plant_processes and stage_receipts. It leaves prior transactions and the catalogue intact. Old ledger rows have unknown valuation unless a value was recorded at posting.
 
-Open Inventory > Stock Inward / GRN (/inventory/inward) with purchase.manage. Search by GRN, supplier, purchase order, invoice, challan or posted batch. Select New receipt, choose an open purchase order and enter the receiving warehouse location. Add batch repeats the selected order line. Enter delivered and rejected quantities in the order unit. Leaving accepted blank calculates the difference. Internal batch numbers are generated when blank. Supplier batch and heat numbers are separate.
+Use Production → Manage processes and locations with plant.manage. Choose existing warehouses, add RM as a location if needed and set up department racks. Review the CTL, SL and LASER template selections against the active catalogue. Save downstream processes before configuring their predecessors. ACC has no assumed meaning, inputs or outputs. Keep it inactive until the client supplies them. A saved process authorizes its configured material transformations, including intermediate processing of otherwise purchased products. The existing job-card routing editor remains available. The catalogue seed in prisma/seeds/ss-metals-product-catalog.ts contains eight products. No ninth SKU is assumed.
 
-POST /api/v1/purchasing/receipts accepts the document fields and lines. A draft does not post stock. Posting puts accepted material in QC hold and rejected quantities in the rejected bucket. Inspect incoming batches before issue. Gross less tare gives net weight. Enter either KG or MT per line. Weights are persisted in KG. For partial rejection use weights of the accepted portion for valuation and stock reporting. Receipt detail shows the accepted quantity times the PO rate plus freight, handling and other charges before tax.
+### Policy settings
 
-Migration 20261218120000_grn_traceability extends GoodsReceipt and GoodsReceiptItem and indexes plant and invoice number. Existing documents retain null values for missing details.
+| Setting | Default | Effect |
+| --- | --- | --- |
+| GRN_RATE_VARIANCE_PCT | 0 | Absolute rate variance above this percentage requires purchase.approve and a recorded reason. A change from a zero PO price always requires approval. |
+| GRN_OVER_RECEIPT_PCT | 0 | Zero disables excess receipts. A positive limit permits up to this percentage of the ordered quantity above the open amount with purchase.approve and a reason. Closed lines remain closed. |
+| GRN_GST_TREATMENT | recoverable | Use capitalize to include PO-line GST in new lot cost. Confirm the accounting policy before rollout. |
+| R2_GRN_PRIVATE_BUCKET | Shared private R2 bucket | Use a separate private bucket if R2_PUBLIC_BASE_URL is configured. Keep its name stable. Disable anonymous access to the invoice bucket at the provider. |
 
-## Cut material
+The existing R2 account needs read and write access. Receipt uploads accept PDF, PNG and JPEG up to 10 MB. The server checks content and the upload owner's plant before binding each private asset to the receipt. Unsubmitted uploads can remain unbound. Include these in storage housekeeping.
 
-On an inspected batch open Cut / split with inventory.view and inventory.move. Select the exact source balance. Only available KG stock for KG materials is supported. Enter input, scrap, processing loss and up to twelve child weights and dimensions. Their combined weight including scrap and loss must equal the input. The remainder stays available.
+## Receive and trade
 
-POST /api/v1/inventory/split uses the existing idempotency key and transaction wrapper. StockBalance is locked for each posting. StockLedger records split_out, split_in and any scrap. The audit payload includes loss, reason and output numbers. BatchLink preserves ancestry. Each child inherits the source material, supplier and heat. A new incoming inspection holds the output until release. The split does not convert products or issue to an order.
+1. Open Inventory → Stock In → Add Stock. Search by PO, date, supplier or remaining quantity. Select the destination and add batches, invoice details and charges. A batch may override the header destination. The existing #STK sequence is the GRN number. The session supplies the receiver.
+2. Enter delivered quantity, rejected quantity and pending QC. Accepted is the remainder. For KG and MT quantities the system derives kg and checks any entered scale weight. For other units enter net kg and the corresponding split weights for mixed outcomes. Use separate batches for different quality decisions. The pending portion stays unavailable in the QC bucket at its recorded rack. The rejected portion stays in quarantine.
+3. Save a draft for approval or post immediately. The posting user must have any required approvals. Authorized staff may approve their own entry. A draft reserves delivery capacity and posts no inventory. Cancel and recreate a mistaken draft. Use the PO detail for authorized short closure. QC decisions update accepted and rejected PO totals while retaining the original GRN split. Inspect held lots under Inventory → QC. Rejection opens replacement capacity. A QC decision maker can approve a supplier return or disposal on the batch.
+4. For direct sales open Dispatch, reserve available purchased stock or finished stock against an open matching sales line, then pick that batch and enter the dispatch quantity and ship-to address. Use one allocation at a time. Each dispatch reduces that line's reservation. Job cards are unnecessary.
 
-## Production
+Invoice subtotal uses delivered quantity at the actual rate. GST uses the PO tax percentage. Shared charges are allocated by delivered kg using cumulative rounding to currency cents. Freight included in the unit price cannot also be charged separately. Value follows each bucket including rejected stock until disposition. A supplier credit or GST journal remains an accounting operation outside this stock ledger.
 
-Production Routing (/production/routing) requires plant.manage. POST /api/v1/production/routing saves ordered RoutingOperation records in a new RoutingHeader. Activating a version retires the previous active routes for that product and sets the material default. Existing jobs retain their steps. A machine type describes the operation and does not assign a particular machine.
+## Manufacture and reconcile
 
-Production orders (/production) require production.manage. Choose an active manufactured product and a passed source batch at the correct location. The manual order flow uses a common unit for input and target. Release reserves stock and copies the current route into dependent jobs. The existing single Process fallback applies when no operations are configured. Use the order and stage filters to review job quantities by unit. Stage totals can include intermediate output and should not be added together as finished stock.
+1. Create a process work order under Production. Specify input kg, product unit target and target kg, route, cost, operator, date and optional BOM or matching sales line. The order snapshots the process rules and rates at release. BOM quantities are planning information.
+2. Under Inventory → Stock Out choose Issue material to a work order. Pick a passed, valued batch. A plant manager can initialize an old unvalued available balance on the batch with measured kg, carrying amount and a reason. Historical movements retain their original values. The free-form Production destination is blocked to prevent untracked write-offs.
+3. Record partial or full issues. On the order, return unused material to its source or have a plant manager reverse an untouched issue with a reason. Both create compensating movements. Record consumed quantities by issue and measured outputs by batch. Separate scrap, remnants, rework and rejected outputs. Enter loss explicitly. A shortfall above the process allowance, extra cost or scrap recovery requires plant.manage and a reason. No positive weight discrepancy is allowed.
+4. QC pass transfers intermediate stock to the next planned department automatically. A passed final lot enters finished goods and passed remnants become available. Rejected and rework lots remain identified separately in quarantine. Close the work order after WIP and QC clear. Closing synchronizes an optional sales line.
+5. Inventory → Batch and production reports covers stock, ageing, yield, finished costs and purchase variance. Follow a batch's parents, receipts, issues and movements for provenance. The ledger shows both sides of transfers. Summing movement amounts across both sides would double count.
+
+Consumed kg must equal all output kg plus approved loss. Each issue retains the remaining kg and cost after consumption and returns. Material cost plus process rate per consumed kg and approved additional cost forms the stage cost. Scrap receives the approved recovery, default zero. The remaining cost, including loss, follows non-scrap output kg. An all-scrap stage carries the entire cost in scrap. Allocations reconcile to six decimal places. The last withdrawal takes the residual. Pieces are independent stock units for PCS products. A piece count on a mass-based lot is descriptive.
+
+## API and source map
+
+| Area | Entry point |
+| --- | --- |
+| Receipts | POST /api/v1/purchasing/receipts and /api/v1/purchasing/receipts/[id]/post, src/modules/procurement/goods-receipts.ts and src/lib/schemas.ts |
+| Attachments | POST /api/v1/storage/upload with module purchasing and purpose grn, GET /api/v1/storage/download/[id] |
+| Process commands | POST /api/v1/inventory/lots, src/modules/production/lot-schema.ts and lot-flow.ts |
+| Movement balances | src/lib/domain/buckets.ts and src/lib/inventory/{post,measures}.ts |
+| Inspection and dispatch | Existing commands in src/lib/commands.ts |
+| Desk | src/app/(desk)/inventory, receipts, purchase-orders, production and dispatch with src/components/inventory |
+
+Send a stable Idempotency-Key for each business command and reuse it only for retries. Plant and permission checks run on the server. The lots endpoint accepts one action per request.
+
+| Actions | Permission |
+| --- | --- |
+| location, process, openingValue | plant.manage |
+| plan, complete, close | production.manage |
+| issue, return | inventory.move, plus plant.manage for full reversal |
+| reserve | dispatch.manage |
+| dispose | qc.decide |
+| closeLine | purchase.approve |
+| cancelDraft | purchase.manage |
 
 ## Verification
 
-Run npm test, the local TypeScript compiler with --noEmit, and ESLint on the changed files. Database integration fixtures require an isolated seeded database and PROCUREMENT_INTEGRATION=1. They create and delete fixture records. Before rollout, test draft and posted receipts, concurrent splits, QC release, issue and output on an isolated copy, including retries with the same Idempotency-Key.
+Run `npx prisma validate`, `npx tsc --noEmit`, `npm test` and `npm run lint`. For database tests use a disposable local PostgreSQL cluster only. The lot suite checks the URL below and retains fixtures for inspection. Never use the deployment database or run the demo seed on it.
+
+```powershell
+$env:DATABASE_URL='postgresql://flowtest@127.0.0.1:55842/postgres?schema=public'
+$env:DIRECT_URL=$env:DATABASE_URL
+$env:ADMIN_EMAIL='local@flow.test'
+$env:ADMIN_PASSWORD=[guid]::NewGuid().ToString()
+$env:DEMO_USER_PASSWORD=[guid]::NewGuid().ToString()
+npx prisma migrate deploy
+npm run db:generate
+npm run db:seed
+$env:PROCUREMENT_INTEGRATION='1'
+$env:LOT_INTEGRATION='1'
+$tests=Get-ChildItem -Recurse src -Filter *.test.ts | ForEach-Object FullName
+node --import tsx --test --test-concurrency=3 $tests
+```
+
+The scenario receives 5,000 kg at ₹50/kg plus ₹5,000 freight. A 1,000 kg issue leaves 4,000 kg available. Processing at ₹2/kg adds ₹2,000 to ₹51,000 material cost. With zero scrap recovery, 950 kg finished output carries ₹53,000 or ₹55.789474/kg. Scrap holds 50 kg, yield is 95% and WIP is zero. PO email runs in log-only mode. Verify private R2 access and live mail delivery separately in the deployment environment.

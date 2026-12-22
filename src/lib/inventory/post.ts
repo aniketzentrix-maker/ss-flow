@@ -1,3 +1,4 @@
+import { moveMeasures } from "./measures";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/db";
 import { applyMovement, type MovementType } from "../domain/buckets";
@@ -21,6 +22,7 @@ function qtyText(value: { toString(): string }) {
 export async function runCommand<T extends Prisma.InputJsonObject>(options: {
   userId: string;
   route: string;
+  serializeRetries?: boolean;
   key: string | null;
   run: (tx: Tx) => Promise<T>;
   /** Override interactive-transaction wait/timeout (Neon round-trips add up for chatty commands). */
@@ -30,32 +32,34 @@ export async function runCommand<T extends Prisma.InputJsonObject>(options: {
     throw new AppError(400, "IDEMPOTENCY_KEY_REQUIRED", "Send an Idempotency-Key header.");
   }
   try {
-    return await prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.idempotencyKey.findUnique({
-          where: {
-            userId_route_key: {
-              userId: options.userId,
-              route: options.route,
-              key: options.key!,
-            },
-          },
-        });
-        if (existing) return existing.response as T;
-        const result = await options.run(tx);
-        await tx.idempotencyKey.create({
-          data: {
-            id: uuidv7(),
+    return await prisma.$transaction(async (tx) => {
+      // Serialize identical retries before reading business state.
+      if (options.serializeRetries) {
+        const token = JSON.stringify([options.userId, options.route, options.key]);
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${token},0))`;
+      }
+      const existing = await tx.idempotencyKey.findUnique({
+        where: {
+          userId_route_key: {
             userId: options.userId,
             route: options.route,
             key: options.key!,
-            response: result,
           },
-        });
-        return result;
-      },
-      options.txOpts ?? COMMAND_TX_OPTS,
-    );
+        },
+      });
+      if (existing) return existing.response as T;
+      const result = await options.run(tx);
+      await tx.idempotencyKey.create({
+        data: {
+          id: uuidv7(),
+          userId: options.userId,
+          route: options.route,
+          key: options.key!,
+          response: result,
+        },
+      });
+      return result;
+    }, options.txOpts ?? COMMAND_TX_OPTS);
   } catch (error) {
     if (error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002") {
       const existing = await prisma.idempotencyKey.findUnique({
@@ -87,7 +91,19 @@ async function lockBalance(tx: Tx, plantId: string, batchId: string, locationId:
   `;
   const row = await tx.stockBalance.findUnique({
     where: { batchId_locationId: { batchId, locationId } },
-    select: { id: true, uom: true, availableQty: true, reservedQty: true, qcHoldQty: true, wipQty: true, finishedQty: true, scrapQty: true, rejectedQty: true, inTransitQty: true },
+    select: {
+      id: true,
+      measures: true,
+      uom: true,
+      availableQty: true,
+      reservedQty: true,
+      qcHoldQty: true,
+      wipQty: true,
+      finishedQty: true,
+      scrapQty: true,
+      rejectedQty: true,
+      inTransitQty: true,
+    },
   });
   if (!row) throw new AppError(500, "STOCK_MISSING", "Stock balance could not be locked.");
   return row;
@@ -100,6 +116,8 @@ export async function postMovement(
     batchId: string;
     locationId: string;
     destLocationId?: string | null;
+    weightKg?: string;
+    movementValue?: string;
     type: MovementType;
     qty: string;
     uom?: string;
@@ -127,28 +145,37 @@ export async function postMovement(
   if (normalizeUom(row.uom) !== uom) {
     throw new AppError(409, "UOM_MISMATCH", `Stock for this batch is recorded in ${row.uom}.`);
   }
+  if (uom === "PCS" && qty % 1000n !== 0n) throw new AppError(400, "QTY_INVALID", "Enter whole pieces.");
+  if (input.type === "adjust" && qty > 0n && (row.measures as Record<string, unknown>).available)
+    throw new AppError(409, "LOT_BALANCE", "Receive additional valued material on a new batch.");
+  const before = {
+    available: toMilli(qtyText(row.availableQty)),
+    reserved: toMilli(qtyText(row.reservedQty)),
+    qcHold: toMilli(qtyText(row.qcHoldQty)),
+    wip: toMilli(qtyText(row.wipQty)),
+    finished: toMilli(qtyText(row.finishedQty)),
+    scrap: toMilli(qtyText(row.scrapQty)),
+    rejected: toMilli(qtyText(row.rejectedQty)),
+    inTransit: toMilli(qtyText(row.inTransitQty ?? "0")),
+  };
   let next;
   try {
-    next = applyMovement(
-      {
-        available: toMilli(qtyText(row.availableQty)),
-        reserved: toMilli(qtyText(row.reservedQty)),
-        qcHold: toMilli(qtyText(row.qcHoldQty)),
-        wip: toMilli(qtyText(row.wipQty)),
-        finished: toMilli(qtyText(row.finishedQty)),
-        scrap: toMilli(qtyText(row.scrapQty)),
-        rejected: toMilli(qtyText(row.rejectedQty)),
-        inTransit: toMilli(qtyText(row.inTransitQty ?? "0")),
-      },
-      input.type,
-      qty,
-    );
+    next = applyMovement(before, input.type, qty);
   } catch (error) {
     stockError(error);
   }
+  const { measures, weightKg, movementValue } = moveMeasures(
+    row.measures,
+    before,
+    next,
+    qty < 0n ? -qty : qty,
+    input.weightKg ?? (uom === "KG" ? fromMilli(qty < 0n ? -qty : qty) : undefined),
+    input.movementValue,
+  );
   await tx.stockBalance.update({
     where: { id: row.id },
     data: {
+      measures,
       availableQty: fromMilli(next.available),
       reservedQty: fromMilli(next.reserved),
       qcHoldQty: fromMilli(next.qcHold),
@@ -166,6 +193,8 @@ export async function postMovement(
       batchId: input.batchId,
       locationId: input.locationId,
       destLocationId: input.destLocationId ?? null,
+      weightKg,
+      movementValue,
       movementType: input.type,
       qty: fromMilli(qty < 0n ? -qty : qty),
       uom,
@@ -176,7 +205,7 @@ export async function postMovement(
       performedBy: input.performedBy,
     },
   });
-  return { ledgerId: ledger.id };
+  return { ledgerId: ledger.id, weightKg, movementValue };
 }
 
 export async function nextNumber(tx: Tx, plantId: string, prefix: string) {
@@ -206,7 +235,14 @@ export async function addDaily(tx: Tx, plantId: string, receipts: string, output
 
 export async function audit(
   tx: Tx,
-  input: { userId: string; action: string; resource: string; resourceId?: string; reason?: string; payload?: Prisma.InputJsonObject },
+  input: {
+    userId: string;
+    action: string;
+    resource: string;
+    resourceId?: string;
+    reason?: string;
+    payload?: Prisma.InputJsonObject;
+  },
 ) {
   await tx.auditEvent.create({
     data: {
@@ -223,7 +259,14 @@ export async function audit(
 
 export async function notifyUsers(
   tx: Tx,
-  input: { userIds: string[]; type: string; title: string; body: string; href?: string; payload?: Prisma.InputJsonObject },
+  input: {
+    userIds: string[];
+    type: string;
+    title: string;
+    body: string;
+    href?: string;
+    payload?: Prisma.InputJsonObject;
+  },
 ) {
   const unique = [...new Set(input.userIds)];
   if (unique.length) {

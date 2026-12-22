@@ -7,7 +7,7 @@ import { InventoryCards } from "@/components/listing-cards";
 import { ListingPagination } from "@/components/listing-pagination";
 import { PageHeader, SimpleTable, controlClass } from "@/components/ui";
 import { prisma } from "@/db";
-import { primaryPlant, requirePage } from "@/lib/access";
+import { primaryPlant, requireAnyPage } from "@/lib/access";
 import { formatQty, labelFor, money, when } from "@/lib/format";
 import { listPage } from "@/lib/listing";
 import { RECEIPT_STATUSES } from "@/modules/procurement/domain";
@@ -21,7 +21,8 @@ function stockInStatusLabel(status: string) {
 export default async function Inward({ searchParams }: {
   searchParams: Promise<{ q?: string; page?: string; status?: string }>;
 }) {
-  const plantId = primaryPlant(await requirePage("purchase.manage"));
+  const session = await requireAnyPage("purchase.manage","purchase.approve");
+  const plantId=primaryPlant(session);
   const params = await searchParams;
   const q = String(params.q ?? "").trim().slice(0, 100);
   const page = listPage(params.page);
@@ -87,7 +88,7 @@ export default async function Inward({ searchParams }: {
   return (
     <div className="space-y-5">
       <PageHeader title="Stock In" detail="Warehouse receipts, newest first. Material value uses accepted quantity at the PO rate."
-        action={<Link className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white" href="/receipts/new">Add Stock</Link>} />
+        action={session.permissions.has("purchase.manage")&&<Link className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white" href="/receipts/new">Add Stock</Link>} />
       <InventoryCards label="Stock In records" list={{ total, counts }} />
       <AutoFilters className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
         <label className="grid min-w-48 flex-1 gap-1 text-sm">Search

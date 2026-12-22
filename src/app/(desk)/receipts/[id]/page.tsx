@@ -1,3 +1,4 @@
+import { ReasonAction } from "@/components/inventory/lot-controls";
 import { FieldGrid, SectionCard } from "@/components/detail";
 import { DeskPageLabel } from "@/components/desk-page-label";
 import { catalogStock } from "@/modules/masters/catalog-stock";
@@ -10,7 +11,7 @@ import { AlertCallout } from "@/components/alert-callout";
 import { IdAction } from "@/components/forms";
 import { PageHeader } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
-import { requirePage } from "@/lib/access";
+import { requireAnyPage } from "@/lib/access";
 import { formatQty, money, labelFor, toneFor, when } from "@/lib/format";
 import { receiptDetail } from "@/lib/queries";
 
@@ -19,7 +20,7 @@ function recorded(fields: { label: string; value: React.ReactNode }[]) {
 }
 
 export default async function ReceiptDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await requirePage("purchase.manage");
+  const session = await requireAnyPage("purchase.manage","purchase.approve");
   const { id } = await params;
   const receipt = await receiptDetail(id, session.plantIds);
   if (!receipt) notFound();
@@ -36,8 +37,8 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
     }),
   ]);
   const destinations = new Map(locations.map(loc => [loc.id, stockDestination(loc.warehouse.name)]));
-  const value = receipt.items.reduce((sum, row) => sum.plus(row.acceptedQty.mul(row.orderItem.rate)), new Decimal(0));
-  const landed = value.plus(receipt.freight ?? 0).plus(receipt.handling ?? 0).plus(receipt.otherCharges ?? 0);
+  const value = receipt.items.reduce((sum, row) => sum.plus(row.subtotal ?? row.acceptedQty.mul(row.orderItem.rate)), new Decimal(0));
+  const landed = receipt.items.every(i=>i.landedValue!==null) ? receipt.items.reduce((s,i)=>s.plus(i.landedValue!),new Decimal(0)) : value.plus(receipt.freight ?? 0).plus(receipt.handling ?? 0).plus(receipt.otherCharges ?? 0);
   const hasFactoryMismatch = receipt.intendedPlantId && receipt.intendedPlantId !== receipt.plantId;
 
   return (
@@ -76,11 +77,22 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           { label: "Invoice number", value: receipt.invoiceNo },
           { label: "Invoice date", value: receipt.invoiceDate?.toISOString().slice(0, 10) },
           { label: "Challan number", value: receipt.challanNo },
-          { label: "Material value", value: money(value) },
+          { label: "Invoice subtotal", value: money(value) },
+          { label: "Invoice including tax", value: money(receipt.items.reduce((s,i)=>s.plus(i.taxAmount??0),value)) },
+          { label: "Goods date", value: receipt.receiptDate?.toISOString().slice(0,10) },
+          { label: "Vehicle / LR / e-way", value: receipt.vehicleRef },
+          { label: "QC responsible", value: receipt.qcOwner },
+          { label: "Loading", value: receipt.loading && money(receipt.loading) },
+          { label: "Insurance", value: receipt.insurance && money(receipt.insurance) },
+          { label: "Freight included", value: receipt.freightIncluded?"Yes":"No" },
+          { label: "Approval", value: receipt.approvalReason },
+          { label: "Approved by", value: receipt.approvedBy },
+          { label: "Invoice", value: receipt.invoiceAssetId && <a className="text-accent" href={"/api/v1/storage/download/"+receipt.invoiceAssetId}>Download invoice</a> },
+          { label: "Attachment", value: receipt.attachmentId && <a className="text-accent" href={"/api/v1/storage/download/"+receipt.attachmentId}>Download document</a> },
           { label: "Freight", value: receipt.freight?.gt(0) ? money(receipt.freight) : null },
           { label: "Handling", value: receipt.handling?.gt(0) ? money(receipt.handling) : null },
           { label: "Other charges", value: receipt.otherCharges?.gt(0) ? money(receipt.otherCharges) : null },
-          { label: "Landed cost before tax", value: landed.eq(value) ? null : money(landed) },
+          { label: receipt.taxRecoverable?"Landed value excluding GST":"Landed value including GST", value: money(landed) },
           { label: "Remarks", value: receipt.notes },
         ])} />
       </SectionCard>
@@ -95,7 +107,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
               <article key={item.id} className="rounded-xl border border-border p-4">
                 <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-semibold">{catalog.byMaterial.get(line.materialId)?.name ?? line.description}</h3>
-                  <span className="font-semibold">{money(item.acceptedQty.mul(line.rate))}</span>
+                  <span className="font-semibold">{money(item.subtotal ?? item.acceptedQty.mul(line.rate))}</span>
                 </header>
                 <FieldGrid columns={3} fields={recorded([
                   { label: "Batch number", value: item.batch
@@ -103,13 +115,24 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
                     : item.internalBatchNo },
                   { label: "Destination", value: item.locationId && destinations.get(item.locationId) },
                   { label: "Purchase rate", value: money(line.rate) + " / " + item.uom },
+                  { label:"Invoice rate / variance",value:item.invoiceRate && money(item.invoiceRate)+" / "+money(item.invoiceRate.minus(line.rate)) },
+                  { label:"Tax",value:item.taxAmount && money(item.taxAmount) },
+                  { label:"Charge allocation",value:item.allocatedCharges && money(item.allocatedCharges) },
+                  { label:"Landed per "+item.uom,value:item.landedValue && money(item.landedValue.div(item.deliveredQty)) },
+                  { label:"Net kg",value:item.actualWeight?.toString() },
+                  { label:"Accepted / rejected / held kg at receipt",value:[item.acceptedKg,item.rejectedKg,item.pendingKg].join(" / ") },
+                  { label:"Pending QC at receipt",value:formatQty(item.pendingQty,item.uom) },
+                  { label:"Pieces",value:item.pieces },
+                  { label:"Heat / supplier batch",value:[item.heatNo,item.batchNo].filter(Boolean).join(" / ") },
+                  { label:"Manufacturer / MTC",value:[item.manufacturer,item.certificate].filter(Boolean).join(" / ") },
+                  { label:"Certificate",value:item.certificateAssetId && <a className="text-accent" href={"/api/v1/storage/download/"+item.certificateAssetId}>Download MTC</a> },
                   { label: "Grade", value: item.grade || line.grade },
                   { label: "Finish", value: item.finish || line.finish },
                   { label: "Thickness", value: thickness && thickness.toString() + " mm" },
                   { label: "Width", value: width && width.toString() + " mm" },
                   { label: "PO line quantity", value: formatQty(line.qty, line.uom) },
                   { label: "Received quantity", value: formatQty(item.deliveredQty, item.uom) },
-                  { label: "Accepted quantity", value: rejected ? formatQty(item.acceptedQty, item.uom) : null },
+                  { label: "Accepted quantity", value: formatQty(item.acceptedQty, item.uom) },
                   { label: "Rejected quantity", value: rejected ? formatQty(item.rejectedQty, item.uom) : null },
                   { label: "Rejection reason", value: rejected ? item.rejectionReason : null },
                 ])} />
@@ -125,7 +148,8 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
         >
           View purchase order
         </Link>
-        {receipt.status === "draft" && (session.permissions.has("inventory.receive") || session.permissions.has("purchase.manage")) ? (
+        {receipt.status==="draft"&&session.permissions.has("purchase.manage")&&<ReasonAction command={{action:"cancelDraft",receiptId:id}} label="Cancel draft"/>}
+        {receipt.status === "draft" && (session.permissions.has("purchase.approve") || session.permissions.has("inventory.receive") || session.permissions.has("purchase.manage")) ? (
           <IdAction url={`/api/v1/purchasing/receipts/${receipt.id}/post`} label="Post to inventory" />
         ) : null}
       </div>}

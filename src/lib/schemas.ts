@@ -62,6 +62,12 @@ export const purchaseEditSchema = purchaseOrderSchema.pick({ lines: true }).exte
 });
 
 export const receiptLineSchema = z.object({
+  locationId: z.string().uuid().optional(),
+  pendingQty: optionalQty, pendingKg: optionalQty, acceptedKg: optionalQty, rejectedKg: optionalQty,
+  pieces: z.coerce.number().int().positive().max(2147483647).optional(),
+  manufacturer: z.string().max(120).optional(), certificate: z.string().max(120).optional(),
+  certificateAssetId: z.string().uuid().optional(),
+  invoiceRate: z.string().regex(/^\d{1,16}(\.\d{1,2})?$/).optional(),
   orderItemId: z.string().uuid(),
   qty: qty.optional(),
   deliveredQty: qty.optional(),
@@ -89,6 +95,10 @@ export const receiptLineSchema = z.object({
 
 const charge = z.string().regex(/^\d{1,16}(\.\d{1,2})?$/).or(z.literal("")).optional();
 export const receiptSchema = z.object({
+  receiptDate: z.string().date().optional(), vehicleRef: z.string().max(180).optional(),
+  qcOwner: z.string().max(100).optional(), approvalReason: z.string().trim().max(500).optional(),
+  loading: charge, insurance: charge, freightIncluded: z.boolean().optional(),
+  invoiceAssetId: z.string().uuid().optional(), attachmentId: z.string().uuid().optional(),
   invoiceNo: z.string().trim().max(100).optional(),
   challanNo: z.string().trim().max(100).optional(),
   invoiceDate: z.string().date().or(z.literal("")).optional(),

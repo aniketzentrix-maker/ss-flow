@@ -1,6 +1,8 @@
 import type { MovementType } from "@/lib/domain/buckets";
 
 export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
+  wip_in: "Process issue", wip_out: "Process return", supplier_return: "Return to supplier",
+  disposal: "Approved disposal", reserve_finished: "Reserve finished goods",
   stock_in: "Stock In",
   stock_out: "Stock Out",
   receipt: "GRN receipt",

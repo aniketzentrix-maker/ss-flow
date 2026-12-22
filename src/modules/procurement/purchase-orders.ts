@@ -220,6 +220,9 @@ export async function updatePurchaseOrder(
         where: { orderId },
         include: { receiptItems: { where: { receipt: { status: { not: "cancelled" } } }, select: { id: true }, take: 1 } },
       });
+      if(current.some(item=>item.pendingQcQty.gt(0))) {
+        throw new AppError(409,"INVALID_STATE","Complete pending incoming QC before revising the order.");
+      }
       const remaining = new Map(current.map(item => [item.id, item]));
       const editable: PoLineInput[] = [];
       for (const line of input.lines) {
@@ -229,19 +232,16 @@ export async function updatePurchaseOrder(
           continue;
         }
         // Only change the commercial requirement. Receipt and stock snapshots stay intact.
-        if (!validRevisedQuantity(line.qty, previous.qty.toString(), previous.receivedQty.toString())) {
+        if (!validRevisedQuantity(line.qty, previous.qty.toString(), previous.receivedQty.plus(previous.pendingQcQty).toString())) {
           throw new AppError(400, "VALIDATION", "Quantity must be positive and cannot be reduced below received quantity.");
         }
+        if ((previous.closedAt && !previous.qty.eq(line.qty)) || !previous.rate.eq(line.rate) ||
+          (line.grade!==undefined && (line.grade.trim()||null)!==previous.grade) ||
+          (line.thickness!==undefined && Number(line.thickness)!==Number(previous.thickness))) {
+          throw new AppError(409,"INVALID_STATE","Keep the rate and specifications of received lines unchanged.");
+        }
         remaining.delete(previous.id);
-        await tx.purchaseOrderItem.update({
-          where: { id: previous.id },
-          data: {
-            qty: line.qty,
-            rate: line.rate,
-            grade: line.grade === undefined ? undefined : line.grade.trim() || null,
-            thickness: line.thickness === undefined ? undefined : line.thickness || null,
-          },
-        });
+        await tx.purchaseOrderItem.update({where:{id:previous.id},data:{qty:line.qty}});
       }
       const materials = await loadMaterials(tx, editable, order.plantId);
       for (const [index, line] of editable.entries()) {
@@ -384,10 +384,10 @@ export async function deletePurchaseOrder(session: SessionUser, orderId: string,
     run: async tx => {
       const order = await findPurchaseOrder(tx, session, orderId);
       const result = await tx.purchaseOrder.updateMany({
-        where: { id: order.id, plantId: order.plantId, status: order.status },
+        where: { id: order.id, plantId: order.plantId, status: order.status, receipts:{none:{status:{in:["draft","posted"]}}} },
         data: { status: "deleted" },
       });
-      if (!result.count) throw new AppError(409, "INVALID_STATE", "Order changed. Refresh and try again.");
+      if (!result.count) throw new AppError(409, "INVALID_STATE", "Cannot delete a changed order or an order with receipts.");
       await audit(tx, {
         userId: session.userId,
         action: "purchase.delete",

@@ -650,7 +650,7 @@ export async function listStockMovements(filters: InventoryFilters, groupByDesti
   const createdAt = createdAtFilter(filters);
   const where: Prisma.StockLedgerWhereInput = {
     plantId: { in: filters.plantIds },
-    ...(filters.movementType ? { movementType: filters.movementType } : {}),
+    ...(groupByDestination ? {AND:[{OR:[{movementType:"stock_out"},{movementType:"transfer_out",referenceType:"production_issue"}]}]} : filters.movementType ? { movementType: filters.movementType } : {}),
     ...(createdAt ? { createdAt } : {}),
     ...(filters.reference
       ? {
@@ -712,7 +712,7 @@ export async function listStockMovements(filters: InventoryFilters, groupByDesti
   return {
     total: groups.reduce((sum, row) => sum + row._count, 0),
     counts: groups.reduce<Record<string, number>>((counts, row) => {
-      const key = groupByDestination ? row.referenceType ?? "Other" : row.movementType;
+      const key = groupByDestination ? row.referenceType==="production_issue" ? "Production" : row.referenceType ?? "Other" : row.movementType;
       counts[key] = (counts[key] ?? 0) + row._count;
       return counts;
     }, {}),
@@ -722,6 +722,7 @@ export async function listStockMovements(filters: InventoryFilters, groupByDesti
       id: row.id,
       when: row.createdAt.toISOString(),
       type: row.movementType,
+      kg:row.weightKg?.toString(), value:row.movementValue?.toString(),
       qty: qty(milliOf(row.qty)),
       uom: row.uom,
       reason: row.reason,

@@ -1,3 +1,4 @@
+import { hasPermission } from "@/lib/rbac/authz";
 import { requireAnyPermission, plantIdsForSession } from "@/lib/access";
 import { assertSameOrigin, jsonData, jsonError } from "@/lib/api";
 import { AppError } from "@/lib/errors";
@@ -11,12 +12,14 @@ export async function GET(
 ) {
   try {
     assertSameOrigin(request);
-    const session = await requireAnyPermission("lead.manage", "lead.view");
+    const session = await requireAnyPermission("lead.manage", "lead.view","purchase.manage","purchase.view","purchase.approve");
     const plantIds = await plantIdsForSession(session);
     const { id } = await context.params;
 
     const asset = await findFileAssetForAccess(id, plantIds);
-    if (!asset) throw new AppError(404, "NOT_FOUND", "File not found.");
+    if (!asset || (asset.module==="purchasing"
+      ? !asset.plantId || !plantIds.includes(asset.plantId) || !["purchase.manage","purchase.view","purchase.approve"].some(p=>hasPermission(session,p))
+      : !hasPermission(session,"lead.manage") && !hasPermission(session,"lead.view"))) throw new AppError(404, "NOT_FOUND", "File not found.");
 
     return jsonData({
       id: asset.id,

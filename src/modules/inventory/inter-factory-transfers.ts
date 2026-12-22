@@ -1,3 +1,4 @@
+import {allocate} from "@/lib/inventory/measures";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import { assertPlant, plantIdsForSession } from "@/lib/access";
@@ -94,8 +95,8 @@ export async function approveInterFactoryTransfer(
         throw new AppError(409, "INSUFFICIENT_STOCK", `Available stock is ${balance.availableQty} ${transfer.uom}, cannot dispatch ${input.dispatchedQty}.`);
       }
 
-      // Create ledger movements: deduct from available, add to in-transit
-      await postMovement(tx, {
+      // Carry lot valuation through transit.
+      const debit=await postMovement(tx, {
         plantId: transfer.sourcePlantId,
         batchId: transfer.batchId,
         locationId: transfer.sourceLocationId,
@@ -112,7 +113,7 @@ export async function approveInterFactoryTransfer(
         plantId: transfer.sourcePlantId,
         batchId: transfer.batchId,
         locationId: transfer.sourceLocationId,
-        type: "inter_factory_dispatch_in",
+        type: "inter_factory_dispatch_in",weightKg:debit.weightKg,movementValue:debit.movementValue,
         qty: input.dispatchedQty,
         uom: transfer.uom,
         reason: `Transfer ${transfer.id}`,
@@ -198,7 +199,7 @@ export async function receiveInterFactoryTransfer(
       });
       const destMaterialId = destMaterial?.id ?? transfer.batch.materialId;
 
-      await postMovement(tx, {
+      const debit=await postMovement(tx, {
         plantId: transfer.sourcePlantId,
         batchId: transfer.batchId,
         locationId: transfer.sourceLocationId,
@@ -211,6 +212,9 @@ export async function receiveInterFactoryTransfer(
         performedBy: session.userId,
       });
 
+      const portions=[new Decimal(input.receivedQty),new Decimal(rejectedQtyText)];
+      const costs=debit.movementValue?allocate(new Decimal(debit.movementValue),portions,6):[];
+      const weights=debit.weightKg?allocate(new Decimal(debit.weightKg),portions,3):[];
       const destBatch = await tx.materialBatch.create({
         data: {
           id: uuidv7(),
@@ -226,7 +230,7 @@ export async function receiveInterFactoryTransfer(
           length: transfer.batch.length,
           diameter: transfer.batch.diameter,
           finish: transfer.batch.finish,
-          weight: new Decimal(input.receivedQty),
+          lotValue:debit.movementValue,actualWeightKg:debit.weightKg,weight: debit.weightKg ?? new Decimal(input.receivedQty),
           specs: transfer.batch.specs as Prisma.InputJsonObject,
           qualityStatus: received > 0n ? "pending" : "rejected",
           supplierId: transfer.batch.supplierId,
@@ -238,7 +242,7 @@ export async function receiveInterFactoryTransfer(
           plantId: transfer.destinationPlantId,
           batchId: destBatch.id,
           locationId: transfer.destLocationId,
-          type: "receipt",
+          type: "receipt",movementValue:costs[0]?.toFixed(6),weightKg:weights[0]?.toFixed(3),
           qty: input.receivedQty,
           uom: transfer.uom,
           reason: `Transfer ${transfer.id}`,
@@ -262,7 +266,7 @@ export async function receiveInterFactoryTransfer(
           plantId: transfer.destinationPlantId,
           batchId: destBatch.id,
           locationId: transfer.destLocationId,
-          type: "receipt_reject",
+          type: "receipt_reject",movementValue:costs[1]?.toFixed(6),weightKg:weights[1]?.toFixed(3),
           qty: rejectedQtyText,
           uom: transfer.uom,
           reason: input.notes ?? `Transfer ${transfer.id}`,

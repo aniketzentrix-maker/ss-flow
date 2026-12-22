@@ -1,3 +1,6 @@
+import { stagePass } from "@/modules/production/lot-flow";
+import { settleIncoming } from "@/modules/procurement/goods-receipts";
+import { setLocalPgSchema } from "@/lib/db/pg-schema";
 import { resolveStockId } from "@/modules/masters/catalog-base";
 import type { SessionUser } from "@/lib/auth/session";
 import { hashPassword } from "@/lib/auth/password";
@@ -160,7 +163,10 @@ export async function transferStock(
           "STOCK_MISSING",
           "This batch is not stored at the selected source location.",
         );
-      const firstOut = input.fromLocationId < input.toLocationId;
+      await setLocalPgSchema(tx);
+      await tx.$executeRaw`SELECT id FROM material_batches WHERE id=${batch.id}::uuid FOR UPDATE`;
+      const transferId=uuidv7();
+      let carried: {weightKg?:string;movementValue?:string}={};
       const move = (type: "transfer_out" | "transfer_in", locationId: string) =>
         postMovement(tx, {
           plantId,
@@ -171,16 +177,12 @@ export async function transferStock(
           qty: input.qty,
           uom: source.uom,
           reason: input.reason,
-          referenceType: "transfer",
+          ...carried, referenceId:transferId, referenceType: "transfer",
           performedBy: session.userId,
         });
-      if (firstOut) {
-        await move("transfer_out", input.fromLocationId);
-        await move("transfer_in", input.toLocationId);
-      } else {
-        await move("transfer_in", input.toLocationId);
-        await move("transfer_out", input.fromLocationId);
-      }
+      const debit = await move("transfer_out",input.fromLocationId);
+      carried={weightKg:debit.weightKg,movementValue:debit.movementValue};
+      await move("transfer_in",input.toLocationId);
       await audit(tx, {
         userId: session.userId,
         action: "inventory.transfer",
@@ -257,9 +259,12 @@ export async function decideInspection(
   const plantId = primaryPlant(session);
   return runCommand({
     userId: session.userId,
+    serializeRetries: true,
     route: "quality.decision",
     key,
     run: async (tx) => {
+      await setLocalPgSchema(tx);
+      await tx.$executeRaw`SELECT id FROM qc_inspections WHERE id=${inspectionId}::uuid FOR UPDATE`;
       const inspection = await tx.qcInspection.findFirst({
         where: { id: inspectionId, plantId },
         include: { batch: true, job: true },
@@ -289,12 +294,14 @@ export async function decideInspection(
         if (toMilli(heldQty) <= 0n) {
           throw new AppError(409, "NO_QC_HOLD", "This batch has no quantity in QC hold at its recorded location.");
         }
-        if (input.decision === "pass") {
+        const pass = input.decision === "pass";
+        const mixed = input.decision !== "hold" && await settleIncoming(tx,inspection.batch.id,pass);
+        if (pass) {
           await postMovement(tx, {
             plantId,
             batchId: inspection.batch.id,
             locationId: inspection.batch.locationId,
-            type: "qc_release",
+            type: inspection.batch.lotKind === "finished" ? "finish_release" : "qc_release",
             qty: heldQty,
             uom: held!.uom,
             referenceType: "qc",
@@ -305,7 +312,8 @@ export async function decideInspection(
             where: { id: inspection.batch.id },
             data: { qualityStatus: "pass" },
           });
-        } else if (input.decision === "fail") {
+          await stagePass(tx,session,inspection.batch,heldQty,held!.uom);
+        } else if (input.decision !== "hold") {
           await postMovement(tx, {
             plantId,
             batchId: inspection.batch.id,
@@ -319,7 +327,7 @@ export async function decideInspection(
           });
           await tx.materialBatch.update({
             where: { id: inspection.batch.id },
-            data: { qualityStatus: "rejected" },
+            data: { qualityStatus: mixed ? "pass" : "rejected", ...(input.decision==="rework" && !mixed ? {lotKind:"rework"} : {}) },
           });
         }
       }
@@ -1899,6 +1907,7 @@ export async function dispatchGoods(
   const plantId = primaryPlant(session);
   return runCommand({
     userId: session.userId,
+    serializeRetries: true,
     route: "dispatch.create",
     key,
     run: async (tx) => {
@@ -1924,6 +1933,8 @@ export async function dispatchGoods(
       const deliveryAddress = input.deliveryAddress?.trim() || null;
       let orderId: string;
       let salesOrderItemId = input.salesOrderItemId ?? null;
+      let dispatchLocation = batch.locationId;
+      let reservationId: string | undefined;
       let dispatchType: "dispatch" | "dispatch_reserved" = "dispatch";
 
       if (salesOrderItemId) {
@@ -1934,6 +1945,8 @@ export async function dispatchGoods(
             "Confirm the delivery address before dispatching this sales order line.",
           );
         }
+        await setLocalPgSchema(tx);
+        await tx.$executeRaw`SELECT id FROM sales_order_items WHERE id=${salesOrderItemId}::uuid FOR UPDATE`;
         const line = await tx.salesOrderItem.findFirst({
           where: { id: salesOrderItemId },
           include: { order: true },
@@ -1946,16 +1959,17 @@ export async function dispatchGoods(
         if (toMilli(input.qty) > open) {
           throw new AppError(409, "QTY_EXCEEDS_OPEN", "Dispatch quantity exceeds the open sales line.");
         }
-        if (line.productId === batch.materialId) {
-          const balance = await tx.stockBalance.findFirst({
-            where: { batchId: batch.id, locationId: batch.locationId },
-          });
-          const finished = toMilli(balance?.finishedQty.toString() ?? "0");
-          const reserved = toMilli(balance?.reservedQty.toString() ?? "0");
-          const need = toMilli(input.qty);
-          if (finished < need && reserved >= need) {
-            dispatchType = "dispatch_reserved";
-          }
+        const material = await tx.materialMaster.findUniqueOrThrow({where:{id:batch.materialId}});
+        if (line.productId !== batch.materialId || normalizeUom(material.uom)!==normalizeUom(line.uom)
+            || ["cancelled","completed","deleted"].includes(line.order.status))
+          throw new AppError(409,"MISMATCH","Choose matching open sales stock and unit.");
+        const reservation=await tx.stockReservation.findFirst({where:{plantId,batchId:batch.id,salesOrderItemId,status:"active",qty:{gte:input.qty}}});
+        if(reservation) {
+          reservationId=reservation.id;
+          dispatchType="dispatch_reserved";
+          dispatchLocation=reservation.locationId;
+        } else if(await tx.stockReservation.count({where:{salesOrderItemId,status:"active",batch:{materialId:batch.materialId}}})) {
+          throw new AppError(409,"RESERVATION","Pick a reserved batch and stay within its allocation.");
         }
         orderId = line.orderId;
         await tx.salesOrderItem.update({
@@ -2031,7 +2045,7 @@ export async function dispatchGoods(
       await postMovement(tx, {
         plantId,
         batchId: batch.id,
-        locationId: batch.locationId,
+        locationId: dispatchLocation,
         type: dispatchType,
         qty: input.qty,
         referenceType: "shipment",
@@ -2040,7 +2054,7 @@ export async function dispatchGoods(
       });
       if (dispatchType === "dispatch_reserved" && salesOrderItemId) {
         const reservation = await tx.stockReservation.findFirst({
-          where: { salesOrderItemId, batchId: batch.id, status: "active" },
+          where: { id:reservationId, salesOrderItemId, batchId: batch.id, status: "active" },
           orderBy: { createdAt: "asc" },
         });
         if (reservation) {

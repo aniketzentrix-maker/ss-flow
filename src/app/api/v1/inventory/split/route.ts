@@ -1,3 +1,5 @@
+import { allocate } from "@/lib/inventory/measures";
+import { Decimal } from "@prisma/client/runtime/library";
 import { action } from "@/lib/action";
 import { primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
@@ -20,10 +22,11 @@ export const POST = action("inventory.move", splitSchema, async (session, input,
     const parent = balance.batch;
     const referenceId = uuidv7();
     const common = { plantId, locationId, performedBy: userId, uom: "KG", referenceId, referenceType: "batch_split", reason };
-    await postMovement(tx, { ...common, batchId, type: "split_out", qty: input.input });
+    const debit = await postMovement(tx, { ...common, batchId, type: "split_out", qty: input.input });
     if (toMilli(input.scrap)) await postMovement(tx, { ...common, batchId, type: "scrap", qty: input.scrap });
     const children: string[] = [];
-    for (const row of input.outputs) {
+    const costs = debit.movementValue ? allocate(new Decimal(debit.movementValue),input.outputs.map(o=>new Decimal(o.kg)),6) : [];
+    for (const [i,row] of input.outputs.entries()) {
       const id = uuidv7();
       const batchNo = await nextNumber(tx, plantId, "BATCH");
       await tx.materialBatch.create({ data: {
@@ -33,11 +36,11 @@ export const POST = action("inventory.move", splitSchema, async (session, input,
         thickness: parent.thickness, diameter: parent.diameter, coating: parent.coating,
         width: row.width || parent.width, length: row.length || parent.length,
         weight: row.kg, actualWeightKg: row.kg, receivedQty: row.kg, receivedUom: "KG",
-        qualityStatus: "pending",
+        lotValue:costs[i],lotKind:"split",qualityStatus: "pending",
       } });
       await tx.batchLink.create({ data: { id: uuidv7(), parentBatchId: batchId, childBatchId: id,
         qty: row.kg, uom: "KG", linkType: "split" } });
-      await postMovement(tx, { ...common, batchId: id, type: "split_in", qty: row.kg });
+      await postMovement(tx, { ...common, batchId: id, type: "split_in", movementValue:costs[i]?.toFixed(6), qty: row.kg });
       await tx.qcInspection.create({ data: { id: uuidv7(), plantId, batchId: id, kind: "incoming", status: "pending" } });
       children.push(batchNo);
     }

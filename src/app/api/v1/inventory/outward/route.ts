@@ -14,6 +14,7 @@ const schema = z.object({
 });
 
 export const POST = action("inventory.move", schema, async (session, input, key) => {
+  if(input.destination==="Production") throw new AppError(409,"WORK_ORDER_REQUIRED","Issue from Stock Out against a work order.");
   const plantId = primaryPlant(session);
   const catalog = await catalogStock([plantId]);
   return runCommand({

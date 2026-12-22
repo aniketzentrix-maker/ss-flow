@@ -119,6 +119,8 @@ model UserPlantAccess {
 }
 
 model Plant {
+  processes PlantProcess[]
+  stageReceipts StageReceipt[]
   id           String            @id @db.Uuid
   code         String            @unique
   name         String
@@ -332,6 +334,8 @@ model Warehouse {
 }
 
 model StorageLocation {
+  processes PlantProcess[]
+  active Boolean @default(true) @map("active")
   id                String         @id @db.Uuid
   warehouseId       String         @map("warehouse_id") @db.Uuid
   code              String
@@ -541,6 +545,10 @@ model MaterialMaster {
 }
 
 model MaterialBatch {
+  lotValue Decimal? @db.Decimal(24, 6) @map("lot_value")
+  lotKind String? @map("lot_kind")
+  stageId String? @db.Uuid @map("stage_id")
+  pieces Int? @map("pieces")
   id           String         @id @db.Uuid
   plantId      String         @map("plant_id") @db.Uuid
   materialId   String         @map("material_id") @db.Uuid
@@ -581,10 +589,12 @@ model MaterialBatch {
   @@unique([plantId, batchNo])
   @@index([plantId, grade, thickness])
   @@index([heatNo])
+  @@index([stageId])
   @@map("material_batches")
 }
 
 model StockBalance {
+  measures Json @default("{}")
   id            String          @id @db.Uuid
   plantId       String          @map("plant_id") @db.Uuid
   batchId       String          @map("batch_id") @db.Uuid
@@ -607,6 +617,8 @@ model StockBalance {
 }
 
 model StockLedger {
+  weightKg Decimal? @db.Decimal(18, 3) @map("weight_kg")
+  movementValue Decimal? @db.Decimal(24, 6) @map("movement_value")
   id             String   @id @db.Uuid
   plantId        String   @map("plant_id") @db.Uuid
   batchId        String   @map("batch_id") @db.Uuid
@@ -696,6 +708,8 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderItem {
+  pendingQcQty Decimal @default(0) @db.Decimal(18, 3) @map("pending_qc_qty")
+  closedAt DateTime? @db.Timestamptz(6) @map("closed_at")
   id          String        @id @db.Uuid
   orderId     String        @map("order_id") @db.Uuid
   materialId  String        @map("material_id") @db.Uuid
@@ -723,6 +737,17 @@ model PurchaseOrderItem {
 }
 
 model GoodsReceipt {
+  receiptDate DateTime? @db.Date @map("receipt_date")
+  vehicleRef String? @map("vehicle_ref")
+  qcOwner String? @map("qc_owner")
+  loading Decimal? @db.Decimal(20, 2) @map("loading")
+  insurance Decimal? @db.Decimal(20, 2) @map("insurance")
+  freightIncluded Boolean @default(false) @map("freight_included")
+  taxRecoverable Boolean @default(true) @map("tax_recoverable")
+  approvalReason String? @map("approval_reason")
+  approvedBy String? @db.Uuid @map("approved_by")
+  invoiceAssetId String? @db.Uuid @map("invoice_asset_id")
+  attachmentId String? @db.Uuid @map("attachment_id")
   id               String             @id @db.Uuid
   plantId          String             @map("plant_id") @db.Uuid
   intendedPlantId  String?            @map("intended_plant_id") @db.Uuid
@@ -752,6 +777,19 @@ model GoodsReceipt {
 }
 
 model GoodsReceiptItem {
+  pendingQty Decimal @default(0) @db.Decimal(18, 3) @map("pending_qty")
+  pendingKg Decimal? @db.Decimal(18, 3) @map("pending_kg")
+  acceptedKg Decimal? @db.Decimal(18, 3) @map("accepted_kg")
+  rejectedKg Decimal? @db.Decimal(18, 3) @map("rejected_kg")
+  pieces Int? @map("pieces")
+  manufacturer String? @map("manufacturer")
+  certificate String? @map("certificate")
+  certificateAssetId String? @db.Uuid @map("certificate_asset_id")
+  invoiceRate Decimal? @db.Decimal(20, 2) @map("invoice_rate")
+  subtotal Decimal? @db.Decimal(20, 2) @map("subtotal")
+  taxAmount Decimal? @db.Decimal(20, 2) @map("tax_amount")
+  allocatedCharges Decimal? @db.Decimal(20, 2) @map("allocated_charges")
+  landedValue Decimal? @db.Decimal(20, 2) @map("landed_value")
   id                String            @id @db.Uuid
   receiptId         String            @map("receipt_id") @db.Uuid
   orderItemId       String            @map("order_item_id") @db.Uuid
@@ -782,6 +820,7 @@ model GoodsReceiptItem {
   tareKg Decimal? @db.Decimal(18, 3) @map("tare_kg")
   innerDiameter Decimal? @db.Decimal(18, 3) @map("inner_diameter")
   outerDiameter Decimal? @db.Decimal(18, 3) @map("outer_diameter")
+  @@index([batchId])
   @@map("goods_receipt_items")
 }
 
@@ -873,6 +912,13 @@ model RoutingOperation {
 }
 
 model ProductionOrder {
+  stageReceipts StageReceipt[]
+  stagePlan Json? @map("stage_plan")
+  targetKg Decimal? @db.Decimal(18, 3) @map("target_kg")
+  plannedCost Decimal? @db.Decimal(20, 2) @map("planned_cost")
+  operator String? @map("operator")
+  remarks String? @map("remarks")
+  targetSpec String? @map("target_spec")
   id          String         @id @db.Uuid
   plantId     String         @map("plant_id") @db.Uuid
   number      String
@@ -909,6 +955,15 @@ model ProductionOrder {
 }
 
 model ProductionMaterialIssue {
+  noteNo String? @map("note_no")
+  step Int? @map("step")
+  sourceId String? @db.Uuid @map("source_id")
+  operator String? @map("operator")
+  issuedBy String? @db.Uuid @map("issued_by")
+  remarks String? @map("remarks")
+  issuedKg Decimal? @db.Decimal(18, 3) @map("issued_kg")
+  remainingKg Decimal? @db.Decimal(18, 3) @map("remaining_kg")
+  remainingCost Decimal? @db.Decimal(24, 6) @map("remaining_cost")
   id                 String          @id @db.Uuid
   plantId            String          @map("plant_id") @db.Uuid
   productionOrderId  String          @map("production_order_id") @db.Uuid
@@ -1940,3 +1995,48 @@ model FileAsset {
 }
 
 
+
+model PlantProcess {
+  plant Plant @relation(fields:[plantId], references:[id], onDelete:NoAction, onUpdate:NoAction)
+  location StorageLocation @relation(fields:[locationId], references:[id], onDelete:NoAction, onUpdate:NoAction)
+  id String @id @db.Uuid
+  plantId String @map("plant_id") @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  locationId String @map("location_id") @db.Uuid
+  inputs String[] @db.Uuid
+  outputs String[] @db.Uuid
+  successors String[] @db.Uuid
+  rate Decimal @db.Decimal(18, 2)
+  toleranceKg Decimal @default(0) @map("tolerance_kg") @db.Decimal(18, 3)
+  @@unique([plantId, code])
+  @@map("plant_processes")
+}
+
+model StageReceipt {
+  plant Plant @relation(fields:[plantId], references:[id], onDelete:NoAction, onUpdate:NoAction)
+  order ProductionOrder @relation(fields:[orderId], references:[id], onDelete:NoAction, onUpdate:NoAction)
+  id String @id @db.Uuid
+  plantId String @map("plant_id") @db.Uuid
+  orderId String @map("order_id") @db.Uuid
+  step Int
+  number String
+  inputs Json
+  consumedKg Decimal @map("consumed_kg") @db.Decimal(18, 3)
+  goodKg Decimal @map("good_kg") @db.Decimal(18, 3)
+  scrapKg Decimal @map("scrap_kg") @db.Decimal(18, 3)
+  lossKg Decimal @map("loss_kg") @db.Decimal(18, 3)
+  materialCost Decimal @map("material_cost") @db.Decimal(24, 6)
+  operationCost Decimal @map("operation_cost") @db.Decimal(20, 2)
+  operator String
+  machine String
+  startedAt DateTime @map("started_at") @db.Timestamptz(6)
+  endedAt DateTime @map("ended_at") @db.Timestamptz(6)
+  reason String?
+  createdBy String @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@unique([plantId, number])
+  @@index([orderId, step])
+  @@map("stage_receipts")
+}

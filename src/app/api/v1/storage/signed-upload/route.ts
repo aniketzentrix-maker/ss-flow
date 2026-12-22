@@ -39,6 +39,7 @@ export async function POST(request: Request) {
     const plantId = plantIds[0] ?? null;
     const body = await readJson(request, bodySchema);
 
+    if(body.module==="purchasing") throw new AppError(403,"FORBIDDEN","Use the private receipt upload.");
     const originalName = sanitizeOriginalFilename(body.originalName);
     assertSafeUpload({
       originalName,

@@ -1,3 +1,5 @@
+import { Planner } from "@/components/inventory/production-panels";
+import { primaryPlant } from "@/lib/access";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { AutoFilters } from "@/components/auto-filters";
 import Link from "next/link";
@@ -26,11 +28,15 @@ export default async function ProductionPage({ searchParams }: {
   const scope = { plantId: { in: session.plantIds } };
   const jobFilter = stage ? { name: { contains: stage, mode: "insensitive" as const } } : {};
   const late = { plannedEnd: { lt: new Date() }, status: { notIn: ["completed", "closed", "cancelled"] } };
+  const matchingSteps = stage ? await prisma.plantProcess.findMany({
+    where:{...scope,OR:[{name:{contains:stage,mode:"insensitive"}},{code:{contains:stage,mode:"insensitive"}}]},
+    select:{id:true},
+  }):[];
   const where: Prisma.ProductionOrderWhereInput = {
     ...scope, productId: { in: catalog.ids() },
     AND: [
       status ? { status } : {},
-      stage ? { jobs: { some: jobFilter } } : {},
+      stage ? { OR:[{jobs:{some:jobFilter}},...matchingSteps.map(p=>({stagePlan:{array_contains:[{id:p.id}]}}))] } : {},
       overdue ? late : {},
       q ? { OR: [{ number: query }, { product: { name: query } }] } : {},
     ],
@@ -52,7 +58,7 @@ export default async function ProductionPage({ searchParams }: {
     <div>
       <PageHeader
         title="Production"
-        detail="Release an order to reserve the source batch and open its jobs."
+        detail="Plan process work orders for batch production or release a job card order."
         action={
           <CreateDialog label="Create production order" title="Create production order">
             <ProductionForm
@@ -62,6 +68,12 @@ export default async function ProductionPage({ searchParams }: {
           </CreateDialog>
         }
       />
+      <div className="my-4 space-y-3">
+        {session.permissions.has("plant.manage") && <Link className="text-accent" href="/production/routing">Manage processes and locations</Link>}
+        <details><summary className="cursor-pointer font-semibold text-accent">New process work order</summary>
+          <Planner plantId={primaryPlant(session)}/>
+        </details>
+      </div>
       <AutoFilters className="my-4 flex flex-wrap items-center gap-3 text-sm">
         <input className="rounded-lg border border-border bg-card p-2" name="q" aria-label="Order or product" placeholder="Order or product" defaultValue={q} />
         <input className="rounded-lg border border-border bg-card p-2" name="stage" aria-label="Stage name" placeholder="Stage name" defaultValue={stage} />
@@ -83,14 +95,15 @@ export default async function ProductionPage({ searchParams }: {
       <SimpleTable
         emptyTitle="No production orders"
         emptyDetail="A production order needs available stock. Create one after incoming QC has released a coil."
-        columns={["Number", "Product", "Input", "Target", "Status"]}
+        columns={["Number", "Product", "Input", "Target","Completed", "Status"]}
         rowKeys={orders.slice(0,25).map((order) => order.id)}
         rowHrefs={orders.slice(0,25).map((order) => `/production/${order.id}`)}
         rows={orders.slice(0,25).map((order) => [
           order.number,
           catalog.byMaterial.get(order.productId)!.name,
-          formatQty(order.inputQty, order.uom),
+          formatQty(order.inputQty, order.stagePlan?"KG":order.uom),
           formatQty(order.targetQty, order.uom),
+          formatQty(order.completedQty, order.uom),
           <StatusBadge
             key={order.id}
             label={labelFor(order.status)}

@@ -9,6 +9,8 @@ import { stockMovementDetail } from "@/modules/inventory/queries";
 
 function referenceHref(type: string | null, id: string | null) {
   if (!type || !id) return null;
+  if(type==="production_issue")return "/production/"+id;
+  if(type==="qc")return "/quality/"+id;
   if (type === "goods_receipt") return `/receipts/${id}`;
   if (type === "stock_transfer") return `/inventory/transfers/${id}`;
   if (type === "job" || type === "job_plan") return `/jobs/${id}`;

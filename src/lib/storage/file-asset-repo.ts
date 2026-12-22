@@ -37,6 +37,7 @@ export async function deleteFileAssetById(id: string, plantIds?: string[]) {
   const record = await prisma.fileAsset.findFirst({
     where: {
       id,
+      module: { not: "purchasing" },
       ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
     },
   });

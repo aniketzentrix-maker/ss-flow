@@ -1,3 +1,5 @@
+import { PickPanel } from "@/components/inventory/production-panels";
+import { primaryPlant } from "@/lib/access";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { DispatchForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
@@ -28,6 +30,9 @@ export default async function DispatchPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Dispatch" detail="Quality-passed finished goods or reserved purchased stock can leave." action={<CreateDialog label="Create customer" title="Create customer"><CustomerForm /></CreateDialog>} />
+      <details><summary className="cursor-pointer text-accent">Reserve and pick stock for a sales line</summary>
+        <PickPanel plantId={primaryPlant(session)} mode="reserve"/>
+      </details>
       {!customers.length ? (
         <EmptyState title="Create a customer first" detail="Dispatch needs a customer and quality-passed stock." />
       ) : !batches.length ? (

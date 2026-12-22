@@ -54,7 +54,7 @@ export function StockOutForm({ choices }: { choices: Choice[] }) {
       <Field label="Destination" required>
         <select className={controlClass} name="destination" required defaultValue="">
           <option value="">Select destination</option>
-          <option>Production</option><option>Customer</option><option>Other</option>
+          <option>Customer</option><option>Other</option>
         </select>
       </Field>
       <Field label="Remarks"><textarea className={controlClass} name="remarks" maxLength={500} /></Field>
