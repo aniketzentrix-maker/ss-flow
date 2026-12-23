@@ -26,6 +26,7 @@ export type LeadDraftUpsertInput = {
   customerName?: string;
   email?: string;
   phone?: string;
+  alternatePhone?: string;
   address?: string;
   companyName?: string;
   customerId?: string;
@@ -122,6 +123,7 @@ export async function upsertLeadDraft(
       const header = {
         customerName,
         email: input.email?.trim() || null,
+        alternatePhone: input.alternatePhone?.trim() || null,
         ...leadIdentityPatch({
           phone,
           email: input.email,

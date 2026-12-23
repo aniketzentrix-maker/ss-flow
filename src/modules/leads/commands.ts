@@ -494,6 +494,7 @@ export async function createLeadManual(
     customerName: string;
     email?: string;
     phone?: string;
+    alternatePhone?: string;
     companyName?: string;
     customerId?: string;
     source: LeadSource;
@@ -630,6 +631,7 @@ export async function createLeadManual(
         })(),
         contactPerson: input.contactPerson?.trim() || null,
         contactDesignation: input.contactDesignation?.trim() || null,
+        alternatePhone: input.alternatePhone?.trim() || null,
         address: input.address?.trim() || null,
         attendedById: input.attendedById ?? null,
         officeRemarks: input.officeRemarks ?? null,

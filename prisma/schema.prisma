@@ -1574,6 +1574,7 @@ model Lead {
   customerName      String    @map("customer_name")
   email             String?
   phone             String
+  alternatePhone    String?   @map("alternate_phone")
   phoneNormalized   String?   @map("phone_normalized")
   gstin             String?
   companyName       String?   @map("company_name")

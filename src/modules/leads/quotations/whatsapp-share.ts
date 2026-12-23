@@ -130,8 +130,6 @@ export function buildQuotationWhatsAppMessage(input: QuotationWhatsAppMessageInp
     "",
     `Greetings from ${signOff}!`,
     "",
-    "Please find our quotation details below:",
-    "",
     `Quotation No: ${input.quotationNumber}`,
   ];
 

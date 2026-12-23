@@ -165,6 +165,7 @@ type FormValues = {
   contactPerson: string;
   contactDesignation: string;
   phone: string;
+  alternatePhone: string;
   email: string;
   address: string;
   companyName: string;
@@ -1681,6 +1682,7 @@ export function LeadCreateForm({
       contactPerson: "",
       contactDesignation: "",
       phone: "",
+      alternatePhone: "",
       email: "",
       address: "",
       companyName: "",
@@ -1741,6 +1743,7 @@ export function LeadCreateForm({
       contactDesignation: values.contactDesignation || undefined,
       customerName: values.contactPerson || values.companyName || undefined,
       phone: values.phone || undefined,
+      alternatePhone: values.alternatePhone || undefined,
       email: values.email || undefined,
       address: values.address || undefined,
       companyName: values.companyName || undefined,
@@ -2106,6 +2109,7 @@ export function LeadCreateForm({
           contactDesignation: values.contactDesignation || undefined,
           customerName: values.contactPerson,
           phone: values.phone?.trim() || undefined,
+          alternatePhone: values.alternatePhone?.trim() || undefined,
           email: values.email?.trim() || undefined,
           address: values.address || undefined,
           companyName: values.companyName || undefined,
@@ -2331,6 +2335,25 @@ export function LeadCreateForm({
                 validate: (value) =>
                   !value ||
                   /^[6-9]\d{9}$/.test(value) ||
+                  "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
+              })}
+            />
+          </LeadField>
+          <LeadField label="Alternate mobile (optional)">
+            <input
+              className={fieldClass}
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              pattern="[6-9][0-9]{9}"
+              onInput={(event) => {
+                const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
+                event.currentTarget.value = digits && !/^[6-9]/.test(digits) ? "" : digits;
+              }}
+              placeholder="10-digit number (optional)"
+              {...form.register("alternatePhone", {
+                validate: (value) =>
+                  !value || /^[6-9]\d{9}$/.test(value) ||
                   "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
               })}
             />
