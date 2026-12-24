@@ -16,6 +16,7 @@ export function Select({
   change,
   multiple = false,
   defaults,
+  placeholder,
 }: {
   name: string;
   label: string;
@@ -25,6 +26,7 @@ export function Select({
   change?: (id: string) => void;
   multiple?: boolean;
   defaults?: string[];
+  placeholder?: string;
 }) {
   return (
     <Field label={label} required={!optional}>
@@ -37,7 +39,7 @@ export function Select({
         name={name}
         onChange={(e) => change?.(e.target.value)}
       >
-        {!multiple && <option value="">{items.length ? "Select…" : "No matching options"}</option>}
+        {!multiple && <option value="">{placeholder ?? (items.length ? "Select…" : "No matching options")}</option>}
         {items.map((o) => (
           <option key={o.id} value={o.id}>
             {o.label}
@@ -55,6 +57,7 @@ export function Input({
   required = false,
   change,
   max,
+  placeholder,
 }: {
   name: string;
   label: string;
@@ -63,6 +66,7 @@ export function Input({
   required?: boolean;
   change?: (v: string) => void;
   max?: string;
+  placeholder?: string;
 }) {
   const numeric = ["qty", "money", "pieces"].includes(type);
   return (
@@ -73,6 +77,7 @@ export function Input({
         className={controlClass}
         type={numeric ? "number" : type}
         defaultValue={initial}
+        placeholder={placeholder}
         min={numeric ? 0 : undefined}
         max={max}
         step={numeric ? (type === "qty" ? "0.001" : type === "money" ? "0.01" : "1") : undefined}

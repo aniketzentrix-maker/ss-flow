@@ -23,7 +23,7 @@ function Document({ name, label }: { name: string; label: string }) {
     [id, setId] = useState(""),
     [error, setError] = useState("");
   return (
-    <Field label={label} detail="PDF, PNG or JPEG · 10 MB">
+    <Field label={label} detail={`Select the ${label.toLowerCase()} file · PDF, PNG or JPEG · 10 MB`}>
       <input type="hidden" name={name} value={id} />
       <input
         type="file"
@@ -91,15 +91,17 @@ function Batch({ line, prefix, locations }: { line: Line; prefix: string; locati
               name={prefix + "deliveredQty"}
               label={"Received · " + line.uom}
               type="qty"
+              placeholder={`e.g. 500 ${line.uom}`}
               change={setQty}
             />
-            <Input name={prefix + "rejectedQty"} label="Rejected" type="qty" change={setReject} />
-            <Input name={prefix + "pendingQty"} label="Pending QC" type="qty" change={setPending} />
+            <Input name={prefix + "rejectedQty"} label="Rejected" type="qty" placeholder={`e.g. 0 ${line.uom}`} change={setReject} />
+            <Input name={prefix + "pendingQty"} label="Pending QC" type="qty" placeholder={`e.g. 0 ${line.uom}`} change={setPending} />
             <Input
               name={prefix + "invoiceRate"}
               label="Invoice rate"
               type="money"
               initial={line.rate}
+              placeholder="e.g. 100.00"
               change={setRate}
             />
             <Input
@@ -107,21 +109,22 @@ function Batch({ line, prefix, locations }: { line: Line; prefix: string; locati
               label={isMassUom(line.uom) ? "Net kg (defaults to delivery)" : "Measured kg"}
               required={!!Number(qty) && !isMassUom(line.uom)}
               type="qty"
+              placeholder={`e.g. 500 ${line.uom}`}
             />
-            <Input name={prefix + "pieces"} label="Pieces / coils" type="pieces" />
+            <Input name={prefix + "pieces"} label="Pieces / coils" type="pieces" placeholder="e.g. 1" />
             {!isMassUom(line.uom) &&
               ["accepted", "rejected", "pending"].map((k) => (
-                <Input key={k} name={prefix + k + "Kg"} type="qty" label={k + " kg"} />
+                <Input key={k} name={prefix + k + "Kg"} type="qty" label={k + " kg"} placeholder="e.g. 25" />
               ))}
-            <Input name={prefix + "internalBatchNo"} label="Batch ID (auto if blank)" />
-            <Input name={prefix + "batchNo"} label="Supplier batch / coil" />
-            <Input name={prefix + "heatNo"} label="Heat" />
-            <Select optional name={prefix + "locationId"} label="Override destination" items={locations} />
-            <Input name={prefix + "manufacturer"} label="Manufacturer" />
-            <Input name={prefix + "certificate"} label="MTC reference" />
+            <Input name={prefix + "internalBatchNo"} label="Batch ID (auto if blank)" placeholder="e.g. BATCH-2026-001" />
+            <Input name={prefix + "batchNo"} label="Supplier batch / coil" placeholder="e.g. COIL-4582" />
+            <Input name={prefix + "heatNo"} label="Heat" placeholder="e.g. HN-240518" />
+            <Select optional name={prefix + "locationId"} label="Override destination" items={locations} placeholder="Default warehouse" />
+            <Input name={prefix + "manufacturer"} label="Manufacturer" placeholder="e.g. JSW Steel" />
+            <Input name={prefix + "certificate"} label="MTC reference" placeholder="e.g. MTC-2026-0145" />
             <Document name={prefix + "certificateAssetId"} label="Test certificate" />
             {Number(reject) > 0 && (
-              <Input name={prefix + "rejectionReason"} label="Rejection reason" required />
+              <Input name={prefix + "rejectionReason"} label="Rejection reason" placeholder="e.g. Surface damage" required />
             )}
           </div>
           <p className="text-sm font-medium" aria-live="polite">
@@ -183,13 +186,13 @@ export function ReceiptForm({
       <div className={panel}>
         <h2 className="font-semibold">{supplier}</h2>
         <div className={grid}>
-          <Select name="locationId" label="Receiving warehouse" items={locations} initial={locations[0].id} />
+          <Select name="locationId" label="Receiving warehouse" items={locations} initial={locations[0].id} placeholder="Select warehouse" />
           <Input name="receiptDate" label="Goods receipt date" type="date" />
-          <Input name="invoiceNo" label="Supplier invoice" />
+          <Input name="invoiceNo" label="Supplier invoice" placeholder="e.g. INV-2026-00123" />
           <Input name="invoiceDate" label="Invoice date" type="date" />
-          <Input name="challanNo" label="Challan" />
-          <Input name="vehicleRef" label="Vehicle / LR / e-way bill" />
-          <Input name="qcOwner" label="QC responsible" />
+          <Input name="challanNo" label="Challan" placeholder="e.g. CH-12345" />
+          <Input name="vehicleRef" label="Vehicle / LR / e-way bill" placeholder="e.g. UP16AB1234 or LR-98765" />
+          <Input name="qcOwner" label="QC responsible" placeholder="e.g. Rahul Sharma" />
           <Document name="invoiceAssetId" label="Invoice" />
           <Document name="attachmentId" label="Supporting document" />
         </div>
@@ -227,10 +230,10 @@ export function ReceiptForm({
             ["insurance", "Insurance"],
             ["otherCharges", "Other charges"],
           ].map(([name, label]) => (
-            <Input key={name} type="money" name={name} label={label} />
+            <Input key={name} type="money" name={name} label={label} placeholder="e.g. 2500.00" />
           ))}
-          <Input name="approvalReason" label="Rate or excess approval reason" />
-          <Input name="notes" label="Notes" />
+          <Input name="approvalReason" label="Rate or excess approval reason" placeholder="e.g. Supplier rate revised per approval" />
+          <Input name="notes" label="Notes" placeholder="e.g. One coil had minor edge damage" />
         </div>
         <p className="text-sm">
           Save a draft for an authorized approver if the rate differs or the delivery exceeds policy.
