@@ -17,8 +17,8 @@ function session(partial: Partial<SessionUser>): SessionUser {
 }
 
 describe("lead report scope", () => {
-  it("managers see all unless assignee filter passed", () => {
-    const s = session({ roles: new Set(["manager"]), permissions: new Set(["lead.view"]) });
+  it("admins see all unless assignee filter passed", () => {
+    const s = session({ roles: new Set(["admin"]), permissions: new Set(["lead.view"]) });
     assert.deepEqual(resolveLeadReportScope(s), { scopedToSelf: false });
     assert.deepEqual(resolveLeadReportScope(s, "other-emp"), {
       assigneeId: "other-emp",
@@ -26,10 +26,9 @@ describe("lead report scope", () => {
     });
   });
 
-  it("view-only sales exec sees own assignee only", () => {
+  it("non-admin reports use lead access regardless of assignee filter", () => {
     const s = session({ permissions: new Set(["lead.view"]), employeeId: "emp1" });
     assert.deepEqual(resolveLeadReportScope(s, "other"), {
-      assigneeId: "emp1",
       scopedToSelf: true,
     });
   });

@@ -1,3 +1,6 @@
+import { cache } from "react";
+import type { SessionUser } from "@/lib/auth/session";
+import { leadScope } from "@/modules/leads/access";
 import { catalogOptions, catalogStock } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { requiredMaterialsForJob } from "@/modules/production/job-material";
@@ -596,7 +599,8 @@ export async function listAllEmployeesForReporting() {
   });
 }
 
-export async function listDirectoryContacts(plantIds: string[]) {
+export async function listDirectoryContacts(session: SessionUser) {
+  const plantIds = session.plantIds;
   const scope = { plantId: { in: plantIds }, isDemo: false, directoryDeletedAt: null };
   const select = { id: true, name: true, code: true, phone: true };
   const [suppliers, customers] = await Promise.all([
@@ -609,7 +613,7 @@ export async function listDirectoryContacts(plantIds: string[]) {
       select: {
         ...select, email: true,
         leads: {
-          where: { plantId: scope.plantId, deletedAt: null },
+          where: leadScope(session),
           orderBy: { createdAt: "desc" }, take: 1,
           select: { phone: true, email: true, contactPerson: true },
         },
@@ -765,13 +769,14 @@ export async function listSalesOrderCustomers(plantIds: string[]) {
 }
 
 /** Customers for lead create, with fields to autofill Query & customer information. */
-export async function listLeadFormCustomers(plantIds: string[]) {
+export async function listLeadFormCustomers(session: SessionUser) {
+  const plantIds = session.plantIds;
   const rows = await prisma.customer.findMany({
     where: { plantId: { in: plantIds } },
     include: {
       portalUser: { select: { email: true, name: true, phone: true } },
       leads: {
-        where: { deletedAt: null },
+        where: leadScope(session),
         orderBy: { createdAt: "desc" },
         take: 1,
         select: {
@@ -887,16 +892,39 @@ export async function listMaintenance(plantIds: string[]) {
   return prisma.maintenanceWorkOrder.findMany({ where: { plantId: { in: plantIds } }, include: { machine: true }, orderBy: { createdAt: "desc" }, take: 30 });
 }
 
-export async function listNotifications(userId: string, take = 30) {
+// Old alerts may predate lead isolation or refer to a revoked transfer.
+const notificationScope = cache(async (session: SessionUser) => {
+  const userId = session.userId;
+  const links = await prisma.notification.findMany({
+    where: { userId, href: { startsWith: "/leads/" } },
+    select: { href: true }, distinct: ["href"],
+  });
+  if (!links.length) return { userId };
+  const ids = new Map<string, string>();
+  for (const { href } of links) {
+    if (!href) continue;
+    const url = new URL(href, "http://local");
+    const id = url.pathname === "/leads/new" ? url.searchParams.get("draftId") : url.pathname.split("/")[2];
+    if (id && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) ids.set(href, id);
+  }
+  const visible = await prisma.lead.findMany({
+    where: { id: { in: [...new Set(ids.values())] }, ...leadScope(session) }, select: { id: true },
+  });
+  const allowed = new Set(visible.map(row => row.id));
+  const hrefs = [...ids].filter(([, id]) => allowed.has(id)).map(([href]) => href);
+  return { userId, OR: [{ href: null }, { NOT: { href: { startsWith: "/leads/" } } }, { href: { in: hrefs } }] };
+});
+
+export async function listNotifications(session: SessionUser, take = 30) {
   return prisma.notification.findMany({
-    where: { userId },
+    where: await notificationScope(session),
     orderBy: { createdAt: "desc" },
     take,
   });
 }
 
-export async function unreadCount(userId: string) {
-  return prisma.notification.count({ where: { userId, readAt: null } });
+export async function unreadCount(session: SessionUser) {
+  return prisma.notification.count({ where: { ...await notificationScope(session), readAt: null } });
 }
 
 export async function plantSetup(plantIds: string[]) {

@@ -12,7 +12,7 @@ import { directoryEntry, type DirectoryRoute } from "../entry";
 
 export default async function UserEditPage(route: DirectoryRoute) {
   const session = await requirePage("user.manage");
-  const { id, user, contact } = await directoryEntry(route, session.plantIds);
+  const { id, user, contact } = await directoryEntry(route, session);
   if (contact) {
     const { role, name, phone, email, addressLine } = contact;
     return (

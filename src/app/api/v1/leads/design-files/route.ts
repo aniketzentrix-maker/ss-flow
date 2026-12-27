@@ -1,6 +1,8 @@
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
+import { leadScope } from "@/modules/leads/access";
 import path from "node:path";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { requireAnyPermission, requirePermission, plantIdsForSession } from "@/lib/access";
+import { requireAnyPermission, plantIdsForSession } from "@/lib/access";
 import { assertSameOrigin, jsonData, jsonError } from "@/lib/api";
 import { prisma } from "@/db";
 import { AppError } from "@/lib/errors";
@@ -51,7 +53,7 @@ async function deleteLegacyLocalFile(storageKey: string) {
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
-    const session = await requirePermission("lead.manage");
+    const session = await requireLeadPermission("lead.manage");
     const plantIds = await plantIdsForSession(session);
     const plantId = plantIds[0];
     if (!plantId) throw new AppError(403, "FORBIDDEN", "No plant is assigned to this user.");
@@ -230,7 +232,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     assertSameOrigin(request);
-    const session = await requirePermission("lead.manage");
+    const session = await requireLeadPermission("lead.manage");
     const plantIds = await plantIdsForSession(session);
     const id = new URL(request.url).searchParams.get("id");
     if (!id) throw new AppError(400, "VALIDATION", "Design file ID is required.");
@@ -271,7 +273,10 @@ export async function GET(request: Request) {
     if (!id) throw new AppError(400, "VALIDATION", "Design file ID is required.");
 
     const record = await prisma.leadDesignFile.findFirst({
-      where: { id, plantId: { in: plantIds } },
+      where: { id, plantId: { in: plantIds }, OR: [
+        { leadItemId: null, uploadedById: session.userId },
+        { leadItem: { lead: leadScope(session) } },
+      ] },
     });
     if (!record) throw new AppError(404, "NOT_FOUND", "Design file not found.");
 

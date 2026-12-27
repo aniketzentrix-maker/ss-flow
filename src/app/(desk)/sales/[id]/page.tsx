@@ -1,3 +1,4 @@
+import { leadScope } from "@/modules/leads/access";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,7 +26,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   const catalog = await catalogStock([order.plantId]);
   const displayProduct = (line: typeof order.items[number]) => catalog.byMaterial.get(line.productId) ?? line.product;
   const sourceLead = await prisma.lead.findFirst({
-    where: { salesOrderId: order.id, plantId: order.plantId, deletedAt: null },
+    where: { salesOrderId: order.id, ...leadScope(session) },
     select: { id: true, leadNumber: true, status: true, address: true },
   });
   const showProduction =

@@ -17,7 +17,8 @@ export async function runQuotationExpiryJob() {
       lead: {
         select: {
           leadNumber: true,
-          assignee: { select: { userId: true } },
+          createdById: true,
+          transfers: { select: { userId: true } },
         },
       },
     },
@@ -33,7 +34,8 @@ export async function runQuotationExpiryJob() {
       if (!claimed.count) return;
 
       const userIds = new Set<string>();
-      if (quote.lead.assignee?.userId) userIds.add(quote.lead.assignee.userId);
+      if (quote.lead.createdById) userIds.add(quote.lead.createdById);
+      for (const recipient of quote.lead.transfers) userIds.add(recipient.userId);
 
       if (userIds.size) {
         await notifyUsers(tx, {

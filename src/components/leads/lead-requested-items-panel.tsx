@@ -1,5 +1,7 @@
 "use client";
 
+import { savePricing } from "./save-pricing";
+
 import { formatShortInputDate } from "@/lib/format";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -28,6 +30,7 @@ import {
 } from "@/modules/leads/estimate-item-weight";
 
 export type LeadRequestedItemDraft = {
+  pricingVersion: string;
   id: string;
   category: string;
   description: string;
@@ -166,6 +169,7 @@ export function LeadRequestedItemsPanel({
 }) {
   const router = useRouter();
   const idempotencyKeyRef = useRef(crypto.randomUUID());
+  const original = useRef<LeadRequestedItemDraft | null>(null);
   const [draft, setDraft] = useState<LeadRequestedItemDraft | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -264,7 +268,23 @@ export function LeadRequestedItemsPanel({
       const estimatedWeight =
         calculation.status === "calculated" ? calculation.totalWeightKg : "";
 
-      const response = await fetch(`/api/v1/leads/${leadId}/items`, {
+      const previous = original.current;
+      if (!previous) return;
+      const rateChanged = offerRate !== previous.offerRate.trim();
+      // The panel also shows values inferred from the product. Send only edited specs.
+      const fields = [
+        "sku", "grade", "thickness", "finish", "width", "length", "diameter", "sizeMm",
+        "breadth", "outerDiameterMm", "wireDiameterMm", "cutLengthMm", "crossSection", "cutProfile",
+      ] as const;
+      const changes = Object.fromEntries(fields
+        .filter(field => draft[field] !== previous[field])
+        .map(field => [field, draft[field].trim() || null]));
+      const dimensions = ["dimensions", "dimensionsInputUnit", "dimensionsInch", "dimensionsCm",
+        "dimensionsConvertedMm", ...(draft.weightConfigId === "farma" ? ["lengthEnteredMm", "breadthEnteredMm"] : [])];
+      const changedDimensions = Object.fromEntries(dimensions
+        .filter(field => draft.baseSpecs[field] !== previous.baseSpecs[field])
+        .map(field => [field, draft.baseSpecs[field] ?? null]));
+      const response = await savePricing(`/api/v1/leads/${leadId}/items`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -274,65 +294,29 @@ export function LeadRequestedItemsPanel({
           items: [
             {
               id: draft.id,
+              pricingVersion: draft.pricingVersion,
               notes: draft.notes.trim() || null,
               itemDescription: draft.description.trim() || null,
-              sku: draft.sku.trim() === items.find((item) => item.id === draft.id)?.sku
-                ? undefined
-                : draft.sku.trim() || null,
+              ...changes,
+              ...changedDimensions,
               quantity: draft.quantity.trim(),
               uom: draft.uom.trim() || "PCS",
-              grade: draft.grade.trim() || null,
-              thickness: draft.thickness.trim() || null,
-              finish: draft.finish.trim() || null,
               packing: draft.packing.trim() || null,
-              width: draft.width.trim() || null,
-              length: draft.length.trim() || null,
-              diameter: draft.diameter.trim() || null,
-              sizeMm: draft.sizeMm.trim() || null,
-              breadth: draft.breadth.trim() || null,
-              ...(draft.weightConfigId === "farma" && {
-                lengthEnteredMm: draft.baseSpecs.lengthEnteredMm ?? null,
-                breadthEnteredMm: draft.baseSpecs.breadthEnteredMm ?? null,
-              }),
-              outerDiameterMm: draft.outerDiameterMm.trim() || null,
-              wireDiameterMm: draft.wireDiameterMm.trim() || null,
-              cutLengthMm: draft.cutLengthMm.trim() || null,
-              crossSection: draft.crossSection.trim() || null,
-              cutProfile: draft.cutProfile.trim() || null,
-              dimensions:
-                typeof draft.baseSpecs.dimensions === "string"
-                  ? draft.baseSpecs.dimensions
-                  : null,
-              dimensionsInputUnit:
-                typeof draft.baseSpecs.dimensionsInputUnit === "string"
-                  ? draft.baseSpecs.dimensionsInputUnit
-                  : null,
-              dimensionsInch:
-                typeof draft.baseSpecs.dimensionsInch === "string"
-                  ? draft.baseSpecs.dimensionsInch
-                  : null,
-              dimensionsCm:
-                typeof draft.baseSpecs.dimensionsCm === "string"
-                  ? draft.baseSpecs.dimensionsCm
-                  : null,
-              dimensionsConvertedMm:
-                typeof draft.baseSpecs.dimensionsConvertedMm === "string"
-                  ? draft.baseSpecs.dimensionsConvertedMm
-                  : null,
               estimatedWeight: estimatedWeight || null,
-              priceOffered: offerRate || null,
-              marketPrice: offerRate || null,
-              pricingBasis: effectivePricingBasis(draft.pricingBasis, draft.uom),
+              ...(rateChanged && { priceOffered: offerRate || null, marketPrice: offerRate || null }),
+              pricingBasis: draft.pricingBasis !== previous.pricingBasis || draft.uom !== previous.uom
+                ? effectivePricingBasis(draft.pricingBasis, draft.uom) : undefined,
               requiredDeliveryDate: draft.requiredDeliveryDate || null,
               promisedDeliveryDate: draft.promisedDeliveryDate || null,
               designFileIds: (draft.designFiles ?? []).map((file) => file.id),
-              laserCosting: isLaserCutFarma(draft.weightConfigId)
+              laserCosting: isLaserCutFarma(draft.weightConfigId) && draft.laserCosting !== previous.laserCosting
                 ? draft.laserCosting ?? null
                 : undefined,
             },
           ],
         }),
       });
+      if (!response) return;
       const json = await response.json().catch(() => null);
       if (!response.ok) {
         toast.error(json?.error?.message ?? "Could not update requested item.");
@@ -405,7 +389,7 @@ export function LeadRequestedItemsPanel({
                 type="button"
                 className="btn-ghost inline-flex shrink-0 items-center gap-2"
                 aria-label={`Edit ${row.description || "item"}`}
-                onClick={() => setDraft({ ...row })}
+                onClick={() => { original.current = row; setDraft({ ...row }); }}
               >
                 <Pencil size={15} /> Edit item
               </button>

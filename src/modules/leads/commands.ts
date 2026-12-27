@@ -1,3 +1,5 @@
+import { itemPricingVersion, lockLeadPricing } from "./quotations/pricing-guard";
+import { leadScope, transferEvent } from "@/modules/leads/access";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
@@ -5,7 +7,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession, primaryPlant } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
-import { audit, nextNumber, notifyUsers, runCommand } from "@/lib/inventory/post";
+import { audit, nextNumber, runCommand } from "@/lib/inventory/post";
 import { createCustomerInTx } from "@/lib/masters";
 import { allow } from "@/modules/shared/allow";
 import { leadEmailSubject, notifyLeadByEmail, notifyLeadStatusEmail } from "@/modules/leads/lead-email";
@@ -26,6 +28,7 @@ import {
 import {
   markQuotationAccepted,
   notifyLeadCreatorOfSeniorPriceChange,
+  refreshLeadPricing,
 } from "@/modules/leads/quotations/commands";
 import { quotationCanAcceptOnConvert } from "@/modules/leads/quotations/status";
 import { formatLostReasonLegacyColumn } from "@/modules/leads/lost-reason";
@@ -81,7 +84,7 @@ function randomPortalPassword() {
 async function leadForSession(tx: Tx, leadId: string, session: SessionUser) {
   const plantIds = await plantIdsForSession(session);
   if (!plantIds.length) throw new AppError(404, "NOT_FOUND", "Lead not found.");
-  const lead = await tx.lead.findFirst({ where: { id: leadId, plantId: { in: plantIds }, deletedAt: null } });
+  const lead = await tx.lead.findFirst({ where: { id: leadId, ...leadScope(session, "manage") } });
   if (!lead) throw new AppError(404, "NOT_FOUND", "Lead not found.");
   return lead;
 }
@@ -161,19 +164,6 @@ function leadItemMfgData(line: LeadItemInput) {
   };
 }
 
-async function notifyAssignee(tx: Tx, plantId: string, assigneeId: string | null, leadId: string, leadNumber: string) {
-  if (!assigneeId) return;
-  const employee = await tx.employee.findUnique({ where: { id: assigneeId }, select: { userId: true } });
-  if (!employee?.userId) return;
-  await notifyUsers(tx, {
-    userIds: [employee.userId],
-    type: "lead.assigned",
-    title: "Lead assigned to you",
-    body: `${leadNumber} needs follow-up.`,
-    href: `/leads/${leadId}`,
-  });
-}
-
 const variantSelectForLead = {
   id: true,
   productId: true,
@@ -196,7 +186,7 @@ const variantSelectForLead = {
   },
 } as const;
 
-async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: LeadItemInput[]) {
+async function createLeadItems(tx: Tx, userId: string, leadId: string, plantId: string, items: LeadItemInput[]) {
   const variantIds = [...new Set(items.map((line) => line.productVariantId).filter((id): id is string => Boolean(id)))];
   const parentIds = [...new Set(items.map((line) => line.parentProductId).filter((id): id is string => Boolean(id)))];
 
@@ -476,7 +466,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
 
     if (incomingDesignFileIds.length > 0) {
       await tx.leadDesignFile.updateMany({
-        where: { id: { in: incomingDesignFileIds }, plantId },
+        where: { id: { in: incomingDesignFileIds }, plantId, uploadedById: userId, leadItemId: null },
         data: { leadItemId: createdItem.id },
       });
     }
@@ -486,6 +476,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
 export async function createLeadManual(
   session: SessionUser,
   input: {
+    directOrder?: boolean;
     queryDate?: string;
     queryTime?: string;
     contactPerson?: string;
@@ -520,6 +511,13 @@ export async function createLeadManual(
 ) {
   allow(session, "lead.manage");
   const plantId = primaryPlant(session);
+  if (input.directOrder) {
+    allow(session, "lead.direct_order");
+    allow(session, "lead.convert");
+    if (input.result !== "SUCCESS" || !input.email?.trim()) {
+      throw new AppError(400, "VALIDATION", "Select Success and enter a valid customer email.");
+    }
+  }
   // Hash outside the command transaction — bcrypt must not hold a DB connection open.
   const needsPortalUser = !input.customerId && Boolean(input.email?.trim());
   const portalPasswordHash = needsPortalUser
@@ -530,10 +528,6 @@ export async function createLeadManual(
     route: "lead.create",
     key,
     run: async (tx) => {
-      if (input.assigneeId) {
-        const emp = await tx.employee.findFirst({ where: { id: input.assigneeId, plantId } });
-        if (!emp) throw new AppError(400, "VALIDATION", "Assignee not found.");
-      }
       if (input.attendedById) {
         const emp = await tx.employee.findFirst({ where: { id: input.attendedById, plantId } });
         if (!emp) throw new AppError(400, "VALIDATION", "Attended by employee not found.");
@@ -618,7 +612,7 @@ export async function createLeadManual(
         orderType: normalizeLeadOrderType(input.orderType),
         status: "NEW" as const,
         priority,
-        assigneeId: input.assigneeId ?? null,
+        assigneeId: session.employeeId,
         nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
         notes: input.notes ?? null,
         queryDate: input.queryDate ? new Date(input.queryDate) : null,
@@ -655,7 +649,7 @@ export async function createLeadManual(
           where: { id },
           data: headerData,
         });
-        await createLeadItems(tx, id, plantId, input.items);
+        await createLeadItems(tx, session.userId, id, plantId, input.items);
         await recordLeadStatus(tx, id, session.userId, "DRAFT", "NEW", "Draft submitted as new lead", {
           skipLeadUpdate: true,
         });
@@ -679,7 +673,7 @@ export async function createLeadManual(
             ...headerData,
           },
         });
-        await createLeadItems(tx, id, plantId, input.items);
+        await createLeadItems(tx, session.userId, id, plantId, input.items);
         // Lead row already has status/lastActivityAt/nextFollowUpAt from create.
         await recordLeadStatus(tx, id, session.userId, null, "NEW", "Lead created", {
           skipLeadUpdate: true,
@@ -693,9 +687,8 @@ export async function createLeadManual(
           skipLeadUpdate: true,
         });
       }
-      await notifyAssignee(tx, plantId, input.assigneeId ?? null, id, leadNumber);
       await audit(tx, { userId: session.userId, action: "lead.create", resource: "lead", resourceId: id });
-      return { id, leadNumber };
+      return { id, leadNumber, ...(input.directOrder ? { directEmail: input.email!.trim() } : {}) };
     },
   });
 }
@@ -714,6 +707,7 @@ export async function changeLeadStatus(
     nextFollowUpAt?: string;
   },
   key: string | null,
+  notifyCustomer = true,
 ) {
   allow(session, "lead.manage");
   return runCommand({
@@ -853,7 +847,7 @@ export async function changeLeadStatus(
       };
     },
   }).then(async (result) => {
-    if (result.emailLead?.email) {
+    if (notifyCustomer && result.emailLead?.email) {
       await notifyLeadStatusEmail(result.emailLead, result.status as LeadStatus);
     }
     return { id: result.id, status: result.status };
@@ -899,38 +893,6 @@ export async function updateLeadNegotiation(
         activityType: "negotiation",
         description: "Updated competitor / target rate intelligence.",
       });
-      return { id: leadId };
-    },
-  });
-}
-
-export async function assignLead(
-  session: SessionUser,
-  leadId: string,
-  input: { assigneeId: string | null },
-  key: string | null,
-) {
-  allow(session, "lead.manage");
-  return runCommand({
-    userId: session.userId,
-    route: "lead.assign",
-    key,
-    run: async (tx) => {
-      const lead = await leadForSession(tx, leadId, session);
-      const plantId = lead.plantId;
-      if (lead.status === "CONVERTED") throw new AppError(409, "INVALID_STATE", "Lead already converted.");
-      if (input.assigneeId) {
-        const emp = await tx.employee.findFirst({ where: { id: input.assigneeId, plantId } });
-        if (!emp) throw new AppError(400, "VALIDATION", "Employee not found.");
-      }
-      await tx.lead.update({ where: { id: leadId }, data: { assigneeId: input.assigneeId } });
-      await addLeadActivity(tx, {
-        leadId,
-        userId: session.userId,
-        activityType: "assignment",
-        description: input.assigneeId ? "Lead reassigned." : "Lead unassigned.",
-      });
-      await notifyAssignee(tx, plantId, input.assigneeId, leadId, lead.leadNumber);
       return { id: leadId };
     },
   });
@@ -1033,9 +995,8 @@ export async function convertLeadToSalesOrder(
 
   // Free-spec lead lines (parent + specs + rate, no MaterialMaster yet) must be linked before
   // SalesOrderItem.productId is written — do this outside the convert tx.
-  const plantIdsForEnsure = await plantIdsForSession(session);
   const leadForEnsure = await prisma.lead.findFirst({
-    where: { id: leadId, plantId: { in: plantIdsForEnsure }, deletedAt: null },
+    where: { id: leadId, ...leadScope(session, "manage") },
     select: {
       items: {
         select: {
@@ -1108,9 +1069,8 @@ export async function convertLeadToSalesOrder(
     route: "lead.convert",
     key,
     run: async (tx) => {
-      const plantIds = await plantIdsForSession(session);
       const lead = await tx.lead.findFirst({
-        where: { id: leadId, plantId: { in: plantIds }, deletedAt: null },
+        where: { id: leadId, ...leadScope(session, "manage") },
         include: {
           items: {
             include: {
@@ -1476,7 +1436,7 @@ export async function addLeadActivityManual(
       await addLeadActivity(tx, {
         leadId,
         userId: session.userId,
-        activityType: input.activityType,
+        activityType: input.activityType === transferEvent ? "note" : input.activityType,
         description: input.description.trim(),
         nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
       });
@@ -1486,6 +1446,7 @@ export async function addLeadActivityManual(
 }
 
 export type LeadItemPatchInput = {
+  pricingVersion: string;
   id: string;
   sku?: string | null;
   itemDescription?: string | null;
@@ -1609,12 +1570,6 @@ export async function updateLeadHeader(
       if (!isValidGstin(input.gstin)) {
         throw new AppError(400, "VALIDATION", "Enter a valid 15-character GSTIN.");
       }
-      if (input.assigneeId) {
-        const emp = await tx.employee.findFirst({
-          where: { id: input.assigneeId, plantId: lead.plantId },
-        });
-        if (!emp) throw new AppError(400, "VALIDATION", "Assignee not found.");
-      }
       if (input.attendedById) {
         const emp = await tx.employee.findFirst({
           where: { id: input.attendedById, plantId: lead.plantId },
@@ -1720,8 +1675,6 @@ export async function updateLeadHeader(
             ? { orderType: normalizeLeadOrderType(input.orderType) }
             : {}),
           priority,
-          assigneeId:
-            input.assigneeId !== undefined ? input.assigneeId || null : undefined,
           notes: input.notes !== undefined ? input.notes.trim() || null : undefined,
           contactPerson: contactPerson || null,
           contactDesignation:
@@ -1797,7 +1750,7 @@ export async function updateLeadHeader(
 export async function updateLeadItems(
   session: SessionUser,
   leadId: string,
-  input: { items: LeadItemPatchInput[] },
+  input: { items: LeadItemPatchInput[]; confirmReset?: string },
   key: string | null,
 ) {
   allow(session, "lead.manage");
@@ -1806,6 +1759,7 @@ export async function updateLeadItems(
     route: "lead.items",
     key,
     run: async (tx) => {
+      await lockLeadPricing(tx, leadId);
       const lead = await leadForSession(tx, leadId, session);
       if (lead.status === "CONVERTED" || lead.salesOrderId) {
         throw new AppError(409, "INVALID_STATE", "Converted leads cannot change requested items.");
@@ -1834,9 +1788,14 @@ export async function updateLeadItems(
         }
       }
 
+      const changed = new Set<string>();
+      const details: { itemId: string; before: string | null; after: string | null }[] = [];
       let offerRatesChanged = false;
       for (const line of input.items) {
         const current = byId.get(line.id)!;
+        if (line.pricingVersion !== itemPricingVersion(current)) {
+          throw new AppError(409, "CONFLICT", "This item has changed. Refresh the page and check the latest price.");
+        }
         const specs = { ...parseSpecifications(current.specifications) };
 
         setOrClearSpec(specs, "requestedSku", line.sku);
@@ -1973,7 +1932,7 @@ export async function updateLeadItems(
           if (prevBasis !== nextBasis) offerRatesChanged = true;
         }
 
-        await tx.leadItem.update({
+        const saved = await tx.leadItem.update({
           where: { id: line.id },
           data: {
             itemDescription: description,
@@ -2004,6 +1963,14 @@ export async function updateLeadItems(
           },
         });
 
+        if (itemPricingVersion(saved) !== itemPricingVersion(current)) {
+          changed.add(line.id);
+          details.push({
+            itemId: line.id, before: current.priceOffered?.toFixed(2) ?? null,
+            after: saved.priceOffered?.toFixed(2) ?? null,
+          });
+        }
+
         if (line.designFileIds !== undefined) {
           const nextIds = line.designFileIds;
           await tx.leadDesignFile.updateMany({
@@ -2019,7 +1986,7 @@ export async function updateLeadItems(
               where: {
                 id: { in: nextIds },
                 plantId: lead.plantId,
-                OR: [{ leadItemId: null }, { leadItemId: line.id }],
+                OR: [{ leadItemId: null, uploadedById: session.userId }, { leadItemId: line.id }],
               },
               data: { leadItemId: line.id },
             });
@@ -2056,6 +2023,12 @@ export async function updateLeadItems(
         description: `Updated ${input.items.length} requested item line(s).`,
       });
 
+      if (changed.size) {
+        await refreshLeadPricing(tx, session, leadId, changed, input.confirmReset);
+        await audit(tx, { userId: session.userId, action: "lead.pricing_changed",
+          resource: "lead", resourceId: leadId, payload: { details } });
+      }
+
       if (offerRatesChanged) {
         await notifyLeadCreatorOfSeniorPriceChange(tx, {
           session,
@@ -2076,7 +2049,7 @@ export async function updateLeadItems(
 export async function addLeadItems(
   session: SessionUser,
   leadId: string,
-  input: { items: LeadItemInput[] },
+  input: { items: LeadItemInput[]; confirmReset?: string },
   key: string | null,
 ) {
   allow(session, "lead.manage");
@@ -2085,6 +2058,7 @@ export async function addLeadItems(
     route: "lead.items.add",
     key,
     run: async (tx) => {
+      await lockLeadPricing(tx, leadId);
       const lead = await leadForSession(tx, leadId, session);
       if (lead.status === "CONVERTED" || lead.salesOrderId) {
         throw new AppError(409, "INVALID_STATE", "Converted leads cannot add requested items.");
@@ -2100,7 +2074,8 @@ export async function addLeadItems(
         throw new AppError(400, "VALIDATION", "Provide at least one product to add.");
       }
 
-      await createLeadItems(tx, leadId, lead.plantId, input.items);
+      await createLeadItems(tx, session.userId, leadId, lead.plantId, input.items);
+      await refreshLeadPricing(tx, session, leadId, new Set(), input.confirmReset);
 
       const refreshed = await tx.leadItem.findMany({
         where: { leadId },

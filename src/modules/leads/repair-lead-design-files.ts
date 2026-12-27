@@ -23,12 +23,12 @@ export async function repairLeadDesignFileLinks(lead: {
   for (const item of lead.items) {
     if (item.designFiles.length > 0) continue;
     const ids = extractDesignFileIds(parseSpecifications(item.specifications));
-    if (ids.length === 0) continue;
+    if (ids.length === 0 || !lead.createdById) continue;
     const result = await prisma.leadDesignFile.updateMany({
       where: {
         id: { in: ids },
         plantId: lead.plantId,
-        OR: [{ leadItemId: null }, { leadItemId: item.id }],
+        OR: [{ leadItemId: null, uploadedById: lead.createdById }, { leadItemId: item.id }],
       },
       data: { leadItemId: item.id },
     });

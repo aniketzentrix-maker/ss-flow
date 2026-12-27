@@ -304,30 +304,10 @@ export async function usersWithPermission(tx: Tx, plantId: string, permission: s
 
 /** Desk users who should be alerted for a new website lead (includes plant admins). */
 export async function usersForPlantLeadAlerts(tx: Tx, plantId: string) {
-  const [plantScoped, admins] = await Promise.all([
-    tx.user.findMany({
-      where: {
-        disabledAt: null,
-        plantAccess: { some: { plantId } },
-        userRoles: {
-          some: {
-            role: {
-              permissions: {
-                some: { permission: { code: { in: ["lead.manage", "lead.view"] } } },
-              },
-            },
-          },
-        },
-      },
-      select: { id: true },
-    }),
-    tx.user.findMany({
-      where: {
-        disabledAt: null,
-        userRoles: { some: { role: { code: ADMIN_ROLE_CODE } } },
-      },
-      select: { id: true },
-    }),
-  ]);
-  return [...new Set([...plantScoped.map((r) => r.id), ...admins.map((r) => r.id)])];
+  const admins = await tx.user.findMany({
+    where: { disabledAt: null, deletedAt: null, plantAccess: { some: { plantId } },
+      userRoles: { some: { role: { code: ADMIN_ROLE_CODE } } } },
+    select: { id: true },
+  });
+  return admins.map(row => row.id);
 }

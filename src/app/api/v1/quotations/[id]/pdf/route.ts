@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePermission, plantIdsForSession } from "@/lib/access";
+import { requirePermission } from "@/lib/access";
 import { jsonError } from "@/lib/api";
 import { quotationDetail } from "@/modules/leads/quotations/queries";
 import { quotationDocumentFilename } from "@/modules/leads/quotations/pdf-html";
@@ -14,8 +14,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   try {
     const session = await requirePermission("lead.view");
     const { id } = await ctx.params;
-    const plantIds = await plantIdsForSession(session);
-    const quote = await quotationDetail(id, plantIds);
+    const quote = await quotationDetail(id, session);
     if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
 
     const { searchParams } = new URL(request.url);

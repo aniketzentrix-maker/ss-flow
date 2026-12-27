@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     const session = await requirePermission("lead.view");
     const plantIds = await plantIdsForSession(session);
     const { searchParams } = new URL(request.url);
-    const result = await listLeads({
+    const result = await listLeads(session, {
       plantIds,
       productId: searchParams.get("productId") ?? undefined,
       q: searchParams.get("q") ?? undefined,

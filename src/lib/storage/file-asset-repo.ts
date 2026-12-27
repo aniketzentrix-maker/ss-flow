@@ -1,3 +1,5 @@
+import type { SessionUser } from "@/lib/auth/session";
+import { leadScope } from "@/modules/leads/access";
 import { prisma } from "@/db";
 import { uuidv7 } from "@/lib/ids";
 import type { StorageObject, StorageModule, StorageVisibility } from "@/lib/storage/storage-types";
@@ -33,15 +35,9 @@ export async function createFileAssetRecord(input: {
 /**
  * Delete DB row + R2 object. Compensates: if DB delete succeeds but R2 fails, log only.
  */
-export async function deleteFileAssetById(id: string, plantIds?: string[]) {
-  const record = await prisma.fileAsset.findFirst({
-    where: {
-      id,
-      module: { not: "purchasing" },
-      ...(plantIds?.length ? { plantId: { in: plantIds } } : {}),
-    },
-  });
-  if (!record) return null;
+export async function deleteFileAssetById(id: string, session: SessionUser) {
+  const record = await findFileAssetForAccess(id, session, "manage");
+  if (!record || record.module === "purchasing") return null;
 
   await prisma.fileAsset.delete({ where: { id: record.id } });
   try {
@@ -52,13 +48,27 @@ export async function deleteFileAssetById(id: string, plantIds?: string[]) {
   return record;
 }
 
-export async function findFileAssetForAccess(id: string, plantIds: string[]) {
-  return prisma.fileAsset.findFirst({
+export async function findFileAssetForAccess(id: string, session: SessionUser, access: "view" | "manage" = "view") {
+  const plantIds = session.plantIds;
+  const asset = await prisma.fileAsset.findFirst({
     where: {
       id,
       OR: [{ plantId: { in: plantIds } }, { plantId: null }],
     },
   });
+  if (!asset || asset.module !== "leads") return asset;
+  const file = await prisma.leadDesignFile.findUnique({ where: { id }, select: { leadItemId: true } });
+  if (file?.leadItemId) {
+    const item = await prisma.leadItem.findFirst({
+      where: { id: file.leadItemId, lead: leadScope(session, access) }, select: { id: true },
+    });
+    return item ? asset : null;
+  }
+  if (asset.entityId) {
+    const lead = await prisma.lead.findFirst({ where: { id: asset.entityId, ...leadScope(session, access) }, select: { id: true } });
+    return lead ? asset : null;
+  }
+  return asset.uploadedById === session.userId ? asset : null;
 }
 
 export type { StorageVisibility };

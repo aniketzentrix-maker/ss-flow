@@ -13,7 +13,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
     const deskItems = deskNavForSession(session.permissions, session.roles, session.employeeId);
     if (!deskItems.length) redirect("/shop");
   }
-  if (!session.permissions.has("dashboard.view") && session.permissions.has("job.execute")) redirect("/shop");
+  if (!session.hasReceivedLeads && !session.permissions.has("dashboard.view") && session.permissions.has("job.execute")) redirect("/shop");
   const shell = await loadDeskShellProps(session, "desk");
   return <DeskShell {...shell}>{children}</DeskShell>;
 }

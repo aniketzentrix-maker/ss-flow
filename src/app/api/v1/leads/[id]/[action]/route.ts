@@ -1,10 +1,11 @@
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
+import { transferLead } from "@/modules/leads/transfer";
 import { jsonData, jsonError, readJson } from "@/lib/api";
 import { idempotencyKey } from "@/lib/api";
 import { requirePermission } from "@/lib/access";
 import {
   deliveryDatesSchema,
   leadActivitySchema,
-  leadAssignSchema,
   leadConvertSchema,
   leadHeaderUpdateSchema,
   leadItemsAddSchema,
@@ -15,7 +16,6 @@ import {
 } from "@/lib/schemas";
 import {
   addLeadActivityManual,
-  assignLead,
   changeLeadStatus,
   convertLeadToSalesOrder,
   verifyLead,
@@ -29,6 +29,8 @@ import { finalizeSuccessfulLeadDeal } from "@/modules/leads/finalize-success";
 import { z } from "zod";
 
 const finalizeSuccessSchema = z.object({
+  stage: z.enum(["generate", "send", "order"]).optional(),
+  updatedAt: z.string().datetime().optional(),
   mode: z.enum(["quotation", "sales_order"]).default("sales_order"),
   validUntil: z.string().optional(),
 });
@@ -39,68 +41,70 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const key = idempotencyKey(request);
 
     if (action === "delete") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       return jsonData(await softDeleteLead(session, id, key));
     }
 
     if (action === "status") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadStatusChangeSchema);
       return jsonData(await changeLeadStatus(session, id, body, key));
     }
-    if (action === "assign") {
+    if (action === "transfer") {
       const session = await requirePermission("lead.manage");
-      const body = await readJson(request, leadAssignSchema);
-      return jsonData(await assignLead(session, id, body, key));
+      const body = await readJson(request, z.object({
+        employeeIds: z.array(z.string().uuid()), updatedAt: z.string().datetime(),
+      }));
+      return jsonData(await transferLead(session, id, body, key));
     }
     if (action === "verify") {
-      const session = await requirePermission("lead.verify");
+      const session = await requireLeadPermission("lead.verify");
       const body = await readJson(request, leadVerifySchema);
       return jsonData(await verifyLead(session, id, body, key));
     }
     if (action === "convert") {
-      const session = await requirePermission("lead.convert");
+      const session = await requireLeadPermission("lead.convert");
       const body = await readJson(request, leadConvertSchema);
       return jsonData(await convertLeadToSalesOrder(session, id, body, key));
     }
     if (action === "dates" || action === "delivery-dates") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, deliveryDatesSchema);
       return jsonData(await updateLeadDeliveryDates(session, id, body, key));
     }
     if (action === "header" || action === "update") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadHeaderUpdateSchema);
       return jsonData(await updateLeadHeader(session, id, body, key));
     }
     if (action === "items") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadItemsUpdateSchema);
       return jsonData(await updateLeadItems(session, id, body, key));
     }
     if (action === "items-add") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadItemsAddSchema);
       // Resolve via namespace import so Turbopack picks up newly added named exports after HMR.
       const { addLeadItems: appendLeadItems } = await import("@/modules/leads/commands");
       return jsonData(await appendLeadItems(session, id, body, key));
     }
     if (action === "activity") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadActivitySchema);
       return jsonData(await addLeadActivityManual(session, id, body, key));
     }
     if (action === "negotiation") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadNegotiationSchema);
       return jsonData(await updateLeadNegotiation(session, id, body, key));
     }
     if (action === "finalize-success") {
-      const session = await requirePermission("lead.manage");
+      const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, finalizeSuccessSchema);
       return jsonData(
         await finalizeSuccessfulLeadDeal(session, id, body.mode, key, {
-          validUntil: body.validUntil,
+          stage: body.stage, updatedAt: body.updatedAt, validUntil: body.validUntil,
         }),
       );
     }

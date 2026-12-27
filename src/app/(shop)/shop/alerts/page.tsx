@@ -6,7 +6,7 @@ import { listNotifications } from "@/lib/queries";
 export default async function AlertsPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  const rows = await listNotifications(session.userId);
+  const rows = await listNotifications(session);
   return (
     <div className="space-y-3">
       <h1 className="text-2xl font-semibold">Notifications</h1>

@@ -215,7 +215,6 @@ export function LeadEditForm({
           source: values.source,
           priority: values.priority,
           gstin: values.gstin.trim(),
-          assigneeId: values.assigneeId || undefined,
           notes: values.notes.trim(),
           queryDate: values.queryDate,
           queryTime: values.queryTime,
@@ -415,16 +414,6 @@ export function LeadEditForm({
               </LeadField>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <LeadField label="Assign to">
-                <select className={fieldClass} {...form.register("assigneeId")}>
-                  <option value="">Unassigned</option>
-                  {employees.map((employee) => (
-                    <option key={employee.id} value={employee.id}>
-                      {employee.name}
-                    </option>
-                  ))}
-                </select>
-              </LeadField>
               <LeadField label="Attended by">
                 <select className={fieldClass} {...form.register("attendedById")}>
                   <option value="">Not set</option>

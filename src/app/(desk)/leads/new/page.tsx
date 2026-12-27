@@ -1,3 +1,4 @@
+import { hasPermission } from "@/lib/rbac/authz";
 import { Suspense } from "react";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
 import { DeskFormPage } from "@/components/desk";
@@ -21,16 +22,10 @@ function NewLeadFormFallback() {
   );
 }
 
-async function NewLeadFormReady({
-  session,
-  draftId,
-}: {
-  session: SessionUser;
-  draftId?: string;
-}) {
+async function loadNewLeadData(session: SessionUser, draftId?: string) {
   const dataStart = performance.now();
   const [customers, employees, catalog, uoms, myDrafts, resumed] = await Promise.all([
-    listLeadFormCustomers(session.plantIds),
+    listLeadFormCustomers(session),
     listLeadFormEmployees(session.plantIds),
     leadProductCatalog(session.plantIds),
     listUoms(session.plantIds),
@@ -46,6 +41,11 @@ async function NewLeadFormReady({
     );
   }
 
+  return { customers, employees, catalog, uoms, myDrafts, resumed };
+}
+
+async function NewLeadFormReady({ session, draftId }: { session: SessionUser; draftId?: string }) {
+  const { customers, employees, catalog, uoms, myDrafts, resumed } = await loadNewLeadData(session, draftId);
   const snapshot =
     resumed?.formSnapshot && typeof resumed.formSnapshot === "object"
       ? (resumed.formSnapshot as Record<string, unknown>)
@@ -64,6 +64,7 @@ async function NewLeadFormReady({
       wide
     >
       <LeadCreateForm
+        canDirectOrder={hasPermission(session, "lead.direct_order") && hasPermission(session, "lead.convert")}
         customers={customers}
         employees={employees}
         defaultAssigneeId={session.employeeId ?? ""}
@@ -93,11 +94,7 @@ async function NewLeadFormReady({
   );
 }
 
-export default async function NewLeadPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ draftId?: string }>;
-}) {
+async function loadNewLeadSession(searchParams: Promise<{ draftId?: string }>) {
   const pageStart = performance.now();
   const session = await requirePage("lead.manage");
   const params = await searchParams;
@@ -107,6 +104,11 @@ export default async function NewLeadPage({
     console.info(`[perf] /leads/new auth=${Math.round(performance.now() - pageStart)}ms`);
   }
 
+  return { session, draftId };
+}
+
+export default async function NewLeadPage({ searchParams }: { searchParams: Promise<{ draftId?: string }> }) {
+  const { session, draftId } = await loadNewLeadSession(searchParams);
   return (
     <Suspense fallback={<NewLeadFormFallback />}>
       <NewLeadFormReady session={session} draftId={draftId} />

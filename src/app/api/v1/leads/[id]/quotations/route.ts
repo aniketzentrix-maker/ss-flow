@@ -1,5 +1,6 @@
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { jsonData, jsonError, idempotencyKey, readJson } from "@/lib/api";
-import { requirePermission, plantIdsForSession } from "@/lib/access";
+import { requirePermission } from "@/lib/access";
 import { prisma } from "@/db";
 import { quotationCreateSchema } from "@/lib/schemas";
 import { createQuotationDraft } from "@/modules/leads/quotations/commands";
@@ -13,8 +14,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
   try {
     const session = await requirePermission("lead.view");
     const { id } = await ctx.params;
-    const plantIds = await plantIdsForSession(session);
-    const rows = await listLeadQuotations(id, plantIds);
+    const rows = await listLeadQuotations(id, session);
     const viewerSkipsPricingApproval = sessionSkipsQuotationPricingApproval(session);
 
     const canApproveCache = new Map<string, boolean>();
@@ -29,7 +29,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       ].join(":");
       let viewerCanApprovePricing = canApproveCache.get(cacheKey);
       if (viewerCanApprovePricing === undefined) {
-        viewerCanApprovePricing = await sessionCanApproveQuotationPricing(prisma, session, {
+        viewerCanApprovePricing = (viewerSkipsPricingApproval || row.pendingApproverUserId === session.userId) && await sessionCanApproveQuotationPricing(prisma, session, {
           id: row.id,
           plantId: row.plantId,
           createdById: row.createdBy.id,
@@ -49,7 +49,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requirePermission("lead.manage");
+    const session = await requireLeadPermission("lead.manage");
     const { id } = await ctx.params;
     const body = await readJson(request, quotationCreateSchema);
     const key = idempotencyKey(request);

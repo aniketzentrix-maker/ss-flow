@@ -1,3 +1,5 @@
+import { leadScope } from "@/modules/leads/access";
+import type { SessionUser } from "@/lib/auth/session";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/db";
 
@@ -57,11 +59,11 @@ export const quotationDetailInclude = {
 
 const SENT_QUOTATION_STATUSES = ["SENT", "ACCEPTED", "EXPIRED", "SUPERSEDED"] as const;
 
-export async function listSentQuotationsForLead(leadId: string, plantIds: string[]) {
+export async function listSentQuotationsForLead(leadId: string, session: SessionUser) {
   const rows = await prisma.quotation.findMany({
     where: {
       leadId,
-      plantId: { in: plantIds },
+      lead: leadScope(session),
       status: { in: [...SENT_QUOTATION_STATUSES] },
       sentAt: { not: null },
     },
@@ -82,9 +84,9 @@ export async function listSentQuotationsForLead(leadId: string, plantIds: string
   }));
 }
 
-export async function listLeadQuotations(leadId: string, plantIds: string[]) {
+export async function listLeadQuotations(leadId: string, session: SessionUser) {
   return prisma.quotation.findMany({
-    where: { leadId, plantId: { in: plantIds }, status: { not: "SUPERSEDED" } },
+    where: { leadId, lead: leadScope(session), status: { not: "SUPERSEDED" } },
     orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
     select: {
       id: true,
@@ -113,9 +115,9 @@ export async function listLeadQuotations(leadId: string, plantIds: string[]) {
   });
 }
 
-export async function quotationDetail(id: string, plantIds: string[]) {
+export async function quotationDetail(id: string, session: SessionUser) {
   return prisma.quotation.findFirst({
-    where: { id, plantId: { in: plantIds } },
+    where: { id, lead: leadScope(session) },
     include: quotationDetailInclude,
   });
 }
@@ -135,6 +137,7 @@ export function serializeQuotationSummary(
     subtotal: row.subtotal.toString(),
     total: row.total.toString(),
     approvalRequired: row.approvalRequired,
+    approvalPending: Boolean(row.approvalRequired && row.pendingApproverUserId && !row.approvedAt),
     approvedAt: row.approvedAt?.toISOString() ?? null,
     approvedBy: row.approvedBy,
     createdBy: row.createdBy,
@@ -172,6 +175,7 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
     includesMtc: row.includesMtc,
     thirdPartyInspection: row.thirdPartyInspection,
     approvalRequired: row.approvalRequired,
+    approvalPending: Boolean(row.approvalRequired && row.pendingApproverUserId && !row.approvedAt),
     approvedAt: row.approvedAt?.toISOString() ?? null,
     approvedBy: row.approvedBy,
     createdBy: row.createdBy
@@ -185,6 +189,7 @@ export function serializeQuotation(row: Awaited<ReturnType<typeof quotationDetai
     sentVia: row.sentVia,
     hasSentCopy: "sentDocumentHtml" in row && Boolean((row as { sentDocumentHtml?: string | null }).sentDocumentHtml),
     createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
     lead: row.lead
       ? {
           ...row.lead,

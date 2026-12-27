@@ -244,7 +244,7 @@ export function deskNavForSession(permissions: Set<string>, roles: Set<string>, 
 
   if (hasPreset) {
     return deskOnly
-      .filter((item) => hrefAllowed(item.href, [...allowedRoots]) && permissions.has(item.permission))
+      .filter((item) => (item.href === "/leads" || hrefAllowed(item.href, [...allowedRoots])) && permissions.has(item.permission))
       .map(deskNavItem);
   }
 

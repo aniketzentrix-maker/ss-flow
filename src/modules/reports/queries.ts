@@ -1,3 +1,5 @@
+import type { SessionUser } from "@/lib/auth/session";
+import { leadScope } from "@/modules/leads/access";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { qtyText } from "@/lib/domain/qty";
@@ -18,7 +20,8 @@ function endOfDay(value?: string) {
   return value ? new Date(`${value}T23:59:59.999Z`) : undefined;
 }
 
-export async function reportAuditTrail(plantIds: string[], filters: AuditTrailFilters = {}) {
+export async function reportAuditTrail(session: SessionUser, filters: AuditTrailFilters = {}) {
+  const plantIds = session.plantIds;
   const memberships = await prisma.userPlantAccess.findMany({
     where: { plantId: { in: plantIds } },
     select: { userId: true },
@@ -36,13 +39,25 @@ export async function reportAuditTrail(plantIds: string[], filters: AuditTrailFi
     orderBy: { createdAt: "desc" },
     take: 500,
   });
+  const resources = ["lead", "lead_item", "quotation"];
+  const ids = rows.filter(row => resources.includes(row.resource)).map(row => row.resourceId).filter((id): id is string => !!id);
+  const visible = new Set<string>();
+  if (ids.length) {
+    const scope = leadScope(session);
+    const [leads, items, quotes] = await Promise.all([
+      prisma.lead.findMany({ where: { id: { in: ids }, ...scope }, select: { id: true } }),
+      prisma.leadItem.findMany({ where: { id: { in: ids }, lead: scope }, select: { id: true } }),
+      prisma.quotation.findMany({ where: { id: { in: ids }, lead: scope }, select: { id: true } }),
+    ]);
+    for (const row of [...leads, ...items, ...quotes]) visible.add(row.id);
+  }
   const userIds = [...new Set(rows.map((row) => row.userId).filter((id): id is string => Boolean(id)))];
   const users = await prisma.user.findMany({
     where: { id: { in: userIds } },
     select: { id: true, name: true, email: true },
   });
   const userById = new Map(users.map((user) => [user.id, user]));
-  return rows.map((row) => ({
+  return rows.filter(row => !resources.includes(row.resource) || visible.has(row.resourceId ?? "")).map((row) => ({
     id: row.id,
     employee: row.userId ? userById.get(row.userId)?.name ?? userById.get(row.userId)?.email ?? "Unknown user" : "System",
     employeeEmail: row.userId ? userById.get(row.userId)?.email ?? "" : "",

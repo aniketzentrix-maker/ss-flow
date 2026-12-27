@@ -1,5 +1,7 @@
 "use client";
 
+import { savePricing } from "./save-pricing";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Field, controlClass } from "@/components/ui";
 import { FormFeedback } from "@/components/form-feedback";
@@ -8,7 +10,6 @@ import {
   computeFinalAmountInclusiveOfGst,
   computeLineAmountForUom,
   computeQuotationTotals,
-  quotationNeedsPricingApproval,
 } from "@/modules/leads/quotations/pricing";
 import { quotationLinePresentation } from "@/modules/leads/quotations/line-description";
 import { formatRateLabel, formatUomLabel, normalizeUom } from "@/lib/domain/uom";
@@ -32,7 +33,11 @@ const QUOTATION_UOM_OPTIONS = [
 ] as const;
 
 type QuotationDetail = {
+  pricingIssue?: string | null;
+  approvalPending: boolean;
+  approvedAt: string | null;
   id: string;
+  updatedAt: string;
   status: string;
   validUntil: string;
   deliveryTimeDays: number | null;
@@ -64,6 +69,7 @@ type QuotationDetail = {
       parentProduct?: { name?: string | null; sku?: string | null } | null;
       productVariant?: { displayName?: string | null; sku?: string | null } | null;
       expectedDeliveryDate?: string | null;
+      estimatedWeight?: string | null;
       weightConfigId?: string | null;
       weightSpecs?: Record<string, string>;
     } | null;
@@ -103,6 +109,8 @@ type LineDraft = {
   qty: string;
   uom: string;
   offerRate: string;
+  savedRate: string;
+  estimatedWeight?: string | null;
   pricingBasis: "" | "PER_KG" | "PER_PIECE";
   gstPercent: "5" | "18";
   expectedDeliveryDate: string;
@@ -148,6 +156,8 @@ function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
     qty: item.qty,
     uom: item.uom,
     offerRate: item.rate,
+    savedRate: item.rate,
+    estimatedWeight: item.leadItem?.estimatedWeight,
     pricingBasis:
       item.pricingBasis === "PER_KG" || item.pricingBasis === "PER_PIECE"
         ? item.pricingBasis
@@ -162,16 +172,23 @@ function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
 
 export function QuotationDraftEditor({
   quotationId,
-  canEdit,
+  canEdit: fullEdit,
+  onApprove,
+  approving,
   skipPricingApproval = false,
   onSaved,
 }: {
   quotationId: string;
   canEdit: boolean;
+  onApprove?: (updatedAt: string) => void;
+  approving?: boolean;
   /** Plant admin: no senior price-approval step before send. */
   skipPricingApproval?: boolean;
   onSaved: () => void;
 }) {
+  const reviewing = !!onApprove;
+  const canEdit = fullEdit && !reviewing;
+  const [snapshot, setSnapshot] = useState<QuotationDetail | null>(null);
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -204,7 +221,8 @@ export function QuotationDraftEditor({
         setError("Only draft quotations can be edited here.");
         return;
       }
-      const past = new Date(data.validUntil).getTime() <= Date.now();
+      setSnapshot(data);
+      const past = !reviewing && new Date(data.validUntil).getTime() <= Date.now();
       setValidityWasPast(past);
       if (past) {
         const refreshed = validUntilIsoFromHours(DEFAULT_QUOTE_VALIDITY_HOURS);
@@ -230,7 +248,7 @@ export function QuotationDraftEditor({
     } finally {
       setLoading(false);
     }
-  }, [quotationId]);
+  }, [quotationId, reviewing]);
 
   useEffect(() => {
     // loadDetail performs an asynchronous fetch and updates the editor from its response.
@@ -253,7 +271,7 @@ export function QuotationDraftEditor({
             rate: line.offerRate,
             quantityUom: line.uom,
             pricingBasis: line.pricingBasis,
-            totalWeightKg: weight.status === "calculated" ? weight.totalWeightKg : null,
+            totalWeightKg: weight.status === "calculated" ? weight.totalWeightKg : line.estimatedWeight ?? null,
           }) ?? "0",
         gstPercent: line.gstPercent,
       };
@@ -264,39 +282,35 @@ export function QuotationDraftEditor({
         : gstPercent || "18";
     return computeQuotationTotals({
       lines: amounts,
-      freightAmount: "0",
-      loadingCharges: "0",
-      gstPercent: dominant,
+      freightAmount: snapshot?.freightAmount ?? "0",
+      loadingCharges: snapshot?.loadingCharges ?? "0",
+      gstPercent: reviewing ? snapshot?.gstPercent ?? dominant : dominant,
     });
-  }, [lines, gstPercent]);
-
-  const needsPricingApproval = useMemo(
-    () =>
-      quotationNeedsPricingApproval(
-        lines.map((line) => ({ rate: line.offerRate || "0" })),
-      ),
-    [lines],
-  );
+  }, [lines, gstPercent, reviewing, snapshot]);
 
   function updateLine(index: number, patch: Partial<LineDraft>) {
+    setSuccess(null);
     setLines((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
-  async function saveDraft() {
+  const modified = lines.filter(line => line.offerRate.trim() !== line.savedRate);
+
+  async function saveDraft(syncFromLead = false) {
     setSaving(true);
     setError(null);
     setSuccess(null);
     const qtyPattern = /^\d+(\.\d{1,3})?$/;
-    const ratePattern = /^\d+(\.\d{1,3})?$/;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+    const ratePattern = reviewing ? /^\d{1,16}(\.\d{1,2})?$/ : /^\d+(\.\d{1,3})?$/;
+    for (const line of syncFromLead ? [] : reviewing ? modified : lines) {
       if (!qtyPattern.test(line.qty.trim())) {
         setError(`${line.title}: enter a valid quantity.`);
         setSaving(false);
         return;
       }
-      if (!ratePattern.test(line.offerRate.trim())) {
-        setError(`${line.title}: enter the offer rate you will send to the customer.`);
+      if (!ratePattern.test(line.offerRate.trim()) || (reviewing && Number(line.offerRate) <= 0)) {
+        setError(reviewing
+          ? `Enter a positive rate with up to two decimal places for ${line.title}.`
+          : `${line.title}: enter the offer rate you will send to the customer.`);
         setSaving(false);
         return;
       }
@@ -306,17 +320,21 @@ export function QuotationDraftEditor({
         return;
       }
     }
-    if (!lines.length) {
+    if (!syncFromLead && !lines.length) {
       setError("No line items on this quotation.");
       setSaving(false);
       return;
     }
 
-    const payload = {
+    const payload = syncFromLead ? { syncFromLead: true, updatedAt: snapshot?.updatedAt } : reviewing ? {
+      updatedAt: snapshot?.updatedAt,
+      items: modified.map(line => ({ id: line.key, rate: line.offerRate.trim() })),
+    } : {
+      updatedAt: snapshot?.updatedAt,
       validUntil: fromDatetimeLocalValue(validUntil),
       deliveryTimeDays: deliveryTimeDays.trim() ? Number(deliveryTimeDays) : undefined,
-      freightAmount: "0",
-      loadingCharges: "0",
+      freightAmount: snapshot?.freightAmount ?? "0",
+      loadingCharges: snapshot?.loadingCharges ?? "0",
       gstPercent:
         lines.length && lines.every((line) => line.gstPercent === lines[0]?.gstPercent)
           ? lines[0]!.gstPercent
@@ -337,6 +355,7 @@ export function QuotationDraftEditor({
         qty: line.qty.trim(),
         uom: line.uom.trim() || "PCS",
         rate: line.offerRate.trim(),
+        listRate: snapshot?.items.find(item => item.id === line.key)?.listRate ?? undefined,
         pricingBasis: line.pricingBasis || undefined,
         gstPercent: line.gstPercent,
         // Keep existing value if present; delivery dates are not edited on the quotation card.
@@ -345,14 +364,16 @@ export function QuotationDraftEditor({
     };
 
     try {
-      const response = await fetch(`/api/v1/quotations/${quotationId}`, {
-        method: "PATCH",
+      const endpoint = "/api/v1/quotations/" + quotationId;
+      const response = await savePricing(reviewing ? endpoint + "/review-rates" : endpoint, {
+        method: reviewing ? "POST" : "PATCH",
         headers: {
           "content-type": "application/json",
           "idempotency-key": idempotencyKeyRef.current,
         },
         body: JSON.stringify(payload),
       });
+      if (!response) return;
       const json = await response.json().catch(() => null);
       if (!response.ok) {
         const message = json?.error?.message ?? "Could not save quotation.";
@@ -361,8 +382,11 @@ export function QuotationDraftEditor({
         return;
       }
       idempotencyKeyRef.current = crypto.randomUUID();
-      setSuccess("Prices saved on this lead and quotation.");
-      toast.success("Prices saved on this lead and quotation.");
+      const message = syncFromLead ? "Draft updated with the latest lead prices." : reviewing
+        ? json.data.changed ? "Rates saved. The employee who requested approval has been notified." : "Rates unchanged."
+        : "Prices saved on this lead and quotation.";
+      setSuccess(message);
+      toast.success(message);
       await loadDetail();
       onSaved();
     } catch {
@@ -377,6 +401,20 @@ export function QuotationDraftEditor({
     return <p className="text-sm text-muted">Loading pricing…</p>;
   }
 
+  if (snapshot?.pricingIssue) {
+    return (
+      <div className="space-y-3" role="alert">
+        <p>{snapshot.pricingIssue}</p>
+        {canEdit && (
+          <Button type="button" pending={saving} onClick={() => void saveDraft(true)}>
+            Use latest lead prices
+          </Button>
+        )}
+        {error && <p className="text-sm text-danger">{error}</p>}
+      </div>
+    );
+  }
+
   if (error && !lines.length) {
     return <p className="text-sm text-danger">{error}</p>;
   }
@@ -387,7 +425,8 @@ export function QuotationDraftEditor({
         <div>
           <h3 className="text-sm font-semibold">Customer pricing</h3>
           <p className="mt-0.5 text-xs text-muted">
-            Update offer rates on this draft — save, then mark sent when ready.
+            {reviewing ? "Save changed rates to notify the requesting employee. Then approve the saved prices." :
+              canEdit ? "Update offer rates on this draft, then save." : "View the saved offer rates."}
           </p>
         </div>
       </div>
@@ -401,7 +440,7 @@ export function QuotationDraftEditor({
             specs: line.weightSpecs,
           });
           const estimatedWeightKg =
-            weight.status === "calculated" ? weight.totalWeightKg : null;
+            weight.status === "calculated" ? weight.totalWeightKg : line.estimatedWeight ?? null;
           const taxableAmount = computeLineAmountForUom({
             qty: line.qty,
             rate: line.offerRate || "0",
@@ -492,13 +531,14 @@ export function QuotationDraftEditor({
                     onChange={(e) => updateLine(index, { weightKg: e.target.value })}
                   />
                 </Field>
-                <Field label={`Offer to customer (${rateUnit})`} required>
+                <Field label={`Offer to customer (${rateUnit})`} required
+                  detail={reviewing ? `Saved rate ₹${line.savedRate}` : undefined}>
                   <input
                     className={controlClass}
                     inputMode="decimal"
                     placeholder="0"
                     value={line.offerRate}
-                    disabled={!canEdit}
+                    disabled={(!canEdit && !reviewing) || saving || approving}
                     onChange={(e) => updateLine(index, { offerRate: e.target.value })}
                   />
                 </Field>
@@ -636,13 +676,23 @@ export function QuotationDraftEditor({
         <p className="text-sm text-muted">
           Quotation total{" "}
           <span className="text-base font-semibold text-foreground">₹{previewTotals.total}</span>
-          {needsPricingApproval && !skipPricingApproval ? (
+          {reviewing && modified.length > 0 ? (
+            <span className="ml-2 text-xs font-medium text-warning">Save changes before approval</span>
+          ) : null}
+          {snapshot && !snapshot.approvedAt && !snapshot.approvalPending && !skipPricingApproval && !reviewing ? (
             <span className="ml-2 text-xs font-medium text-warning">
               · request senior price approval before send
             </span>
           ) : null}
         </p>
-        {canEdit ? (
+        {onApprove && snapshot ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" tone="ghost" pending={saving} disabled={!modified.length || approving}
+              onClick={() => void saveDraft()}>Save prices</Button>
+            <Button type="button" pending={approving} disabled={saving || modified.length > 0}
+              onClick={() => onApprove(snapshot.updatedAt)}>Approve pricing</Button>
+          </div>
+        ) : canEdit ? (
           <Button pending={saving} onClick={() => void saveDraft()}>
             Save prices
           </Button>

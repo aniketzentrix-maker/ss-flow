@@ -22,7 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ name: 
       const { resolveLeadReportScope } = await import("@/modules/leads/report-scope");
       const plantIds = await plantIdsForSession(session);
       const scope = resolveLeadReportScope(session);
-      return jsonData(await reportLeadAnalytics({ plantIds, assigneeId: scope.assigneeId }));
+      return jsonData(await reportLeadAnalytics({ session, plantIds, assigneeId: scope.assigneeId }));
     }
     throw new AppError(404, "NOT_FOUND", "Unknown report.");
   } catch (error) {

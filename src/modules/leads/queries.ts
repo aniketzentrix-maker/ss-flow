@@ -1,3 +1,5 @@
+import { leadScope } from "./access";
+import type { SessionUser } from "@/lib/auth/session";
 import { leadProductFilter } from "./product-filter";
 import { prisma } from "@/db";
 import { findDuplicateMatches } from "@/modules/leads/duplicates";
@@ -238,8 +240,8 @@ export type LeadListFilters = {
   dir?: "asc" | "desc";
 };
 
-export async function leadDashboardStats(plantIds: string[], productId?: string) {
-  const productFilter = await leadProductFilter(plantIds, productId);
+export async function leadDashboardStats(session: SessionUser, plantIds: string[], productId?: string) {
+  const productFilter = { AND: [leadScope(session), await leadProductFilter(plantIds, productId)] };
   const [byStatus, bySource, byAssignee, overdue] = await Promise.all([
     prisma.lead.groupBy({
       by: ["status"],
@@ -283,17 +285,17 @@ export async function leadDashboardStats(plantIds: string[], productId?: string)
   };
 }
 
-export async function listLeads(filters: LeadListFilters) {
+export async function listLeads(session: SessionUser, filters: LeadListFilters) {
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
   const where = {
-    ...await leadProductFilter(filters.plantIds, filters.productId),
+    AND: [leadScope(session), await leadProductFilter(filters.plantIds, filters.productId)],
     plantId: { in: filters.plantIds },
     deletedAt: null,
     // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.
     ...(filters.status ? { status: filters.status } : { status: { notIn: ["DRAFT", "DISCARDED"] } }),
     ...(filters.source ? { source: filters.source } : {}),
-    ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
+    ...(filters.assigneeId ? { createdBy: { employee: { id: filters.assigneeId } } } : {}),
     ...(filters.overdueFollowUp
       ? {
           nextFollowUpAt: { lt: new Date() },
@@ -344,6 +346,8 @@ export async function listLeads(filters: LeadListFilters) {
         assignee: { select: { id: true, name: true } },
         customer: { select: { id: true, code: true, name: true } },
         _count: { select: { items: true } },
+        transfers: { select: { userId: true, user: { select: { name: true } } } },
+        createdBy: { select: { name: true } },
       },
       orderBy: [orderBy, { id: "desc" }],
       skip: (page - 1) * pageSize,
@@ -354,10 +358,12 @@ export async function listLeads(filters: LeadListFilters) {
   return { total, page, pageSize, rows };
 }
 
-export async function leadDetail(id: string, plantIds: string[]) {
+export async function leadDetail(id: string, session: SessionUser, access: "view" | "manage" = "view") {
   return prisma.lead.findFirst({
-    where: { id, plantId: { in: plantIds }, deletedAt: null },
+    where: { id, ...leadScope(session, access) },
     include: {
+      transfers: { select: { userId: true, user: { select: { name: true } } } },
+      createdBy: { select: { name: true } },
       assignee: { select: { id: true, name: true } },
       attendedBy: { select: { id: true, name: true } },
       customer: {
@@ -421,6 +427,7 @@ export async function leadDetail(id: string, plantIds: string[]) {
 }
 
 export async function leadDuplicateMatches(
+  session: SessionUser,
   plantId: string,
   lead: { id: string; phone: string; email: string | null; gstin: string | null },
 ) {
@@ -429,5 +436,6 @@ export async function leadDuplicateMatches(
     email: lead.email,
     gstin: lead.gstin,
     excludeLeadId: lead.id,
+    scope: leadScope(session),
   });
 }

@@ -1,3 +1,5 @@
+import { lockLeadPricing } from "./quotations/pricing-guard";
+import { leadScope } from "@/modules/leads/access";
 import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession } from "@/lib/access";
 import { prisma } from "@/db";
@@ -116,9 +118,10 @@ export async function ensureLeadItemMaterialLink(
 
   // Old leads can still point to a priced stock record. Never generate new options or catalog prices.
   return runCommand({ userId: session.userId, key, route: "lead.link-material", run: async tx => {
+    await lockLeadPricing(tx, input.leadId);
     const item = await tx.leadItem.findFirst({
       where: { id: input.leadItemId, leadId: input.leadId, parentProductId: product.id,
-        lead: { plantId: product.plantId } },
+        lead: leadScope(session, "manage") },
     });
     if (!item) throw new AppError(404, "NOT_FOUND", "Lead item not found.");
     if (item.productId) return { id: item.productId };

@@ -71,9 +71,10 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     name: "Create and manage leads",
     module: "Leads",
     description:
-      "Create leads, edit drafts, assign, update status, send quotations, and add product specification values (grade, thickness, finish, etc.) while quoting.",
+      "Create and manage your leads, transfer access to employees, update status, send quotations and add product specifications.",
   },
   { code: "lead.verify", name: "Verify leads", module: "Leads", description: "Mark leads as verified / qualified." },
+  { code: "lead.direct_order", name: "Create Direct Sales Order Without Approval", module: "Leads", description: "Email a quotation and create a draft sales order from a new Success lead without manager approval." },
   { code: "lead.convert", name: "Convert leads to sales orders", module: "Leads", description: "Convert a qualified lead into a sales order." },
   { code: "quotation.approve", name: "Approve quotation pricing", module: "Leads", description: "Approve customer offer rates before a quotation is marked sent." },
 

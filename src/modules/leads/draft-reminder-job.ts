@@ -9,7 +9,6 @@ import {
   leadDraftResumePath,
   leadDraftResumeUrl,
 } from "@/modules/leads/draft-config";
-import { resolveDraftEscalationTarget } from "@/modules/leads/draft-supervisor";
 
 function inactiveSince(lead: {
   lastMeaningfulActivityAt: Date | null;
@@ -165,11 +164,12 @@ export async function runLeadDraftReminderJob(now = new Date()) {
         });
         if (!still) return;
 
-        const target = await resolveDraftEscalationTarget(tx, {
-          plantId: lead.plantId,
-          ownerEmployeeId: creatorEmployee?.id ?? null,
-          ownerUserId: lead.createdById!,
+        const admin = await tx.user.findFirst({
+          where: { disabledAt: null, deletedAt: null, plantAccess: { some: { plantId: lead.plantId } },
+            userRoles: { some: { role: { code: "admin" } } }, id: { not: lead.createdById! } },
+          select: { id: true, name: true, employee: { select: { id: true } } }, orderBy: { id: "asc" },
         });
+        const target = admin && { userId: admin.id, employeeId: admin.employee?.id, name: admin.name, source: "admin" };
         escalatedToUserId = target?.userId ?? null;
         escalatedToEmployeeId = target?.employeeId ?? null;
         seniorName = target?.name ?? "";
@@ -201,7 +201,7 @@ export async function runLeadDraftReminderJob(now = new Date()) {
           activityType: "draft_escalated",
           description: target
             ? `Draft escalated to ${target.name} (${target.source}).`
-            : "Draft escalation attempted but no senior/fallback recipient was found.",
+            : "Draft escalation attempted but no plant admin was found.",
           skipLeadUpdate: true,
         });
       });

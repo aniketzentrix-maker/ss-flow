@@ -1,7 +1,12 @@
-import type { Prisma } from "@prisma/client";
+import {
+  assertReviewed, confirmApprovalReset, lockLeadPricing, lockQuotationPricing,
+  recordApprovalReset, resetApproval,
+} from "./pricing-guard";
+import { formatRateLabel } from "@/lib/domain/uom";
+import { leadScope } from "@/modules/leads/access";
+import type { LeadItem, Prisma, QuotationItem } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import type { SessionUser } from "@/lib/auth/session";
-import { plantIdsForSession } from "@/lib/access";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit, nextNumber, notifyUsers, runCommand } from "@/lib/inventory/post";
@@ -9,7 +14,7 @@ import { allow, allowAny } from "@/modules/shared/allow";
 import { addLeadActivity, recordLeadStatus } from "@/modules/leads/record";
 import { canTransitionLead } from "@/modules/leads/status";
 import { prisma } from "@/db";
-import { isSmtpConfigured } from "@/lib/mail/send-email";
+import { isSmtpConfigured, sendEmail } from "@/lib/mail/send-email";
 import { leadEmailSubject } from "@/modules/leads/lead-email";
 import { queueCustomerNotification } from "@/modules/leads/customer-notify";
 import { deliverCustomerNotificationById } from "@/modules/leads/deliver-customer-email";
@@ -90,6 +95,9 @@ function dateOnlyIso(value: Date | null | undefined): string | undefined {
 }
 
 export type QuotationHeaderWrite = {
+  updatedAt?: string;
+  confirmReset?: string;
+  syncFromLead?: boolean;
   validUntil?: string;
   paymentTerms?: string;
   deliveryTerms?: string;
@@ -110,9 +118,9 @@ function parseSpecs(value: unknown): Record<string, unknown> {
   return {};
 }
 
-async function loadLeadForQuote(tx: Tx, leadId: string, plantIds: string[]) {
+async function loadLeadForQuote(tx: Tx, leadId: string, session: SessionUser) {
   const lead = await tx.lead.findFirst({
-    where: { id: leadId, plantId: { in: plantIds }, deletedAt: null },
+    where: { id: leadId, ...leadScope(session, "manage") },
     include: {
       items: {
         orderBy: { id: "asc" },
@@ -146,6 +154,7 @@ async function syncLeadItemPricesFromLines(tx: Tx, lines: QuotationLineWrite[] |
           ...(offer ? { priceOffered: new Decimal(offer) } : {}),
           ...(uom ? { uom } : {}),
           ...(qty ? { quantity: new Decimal(qty) } : {}),
+          pricingBasis: line.pricingBasis || null,
         },
       }),
     ];
@@ -163,7 +172,7 @@ async function syncLeadItemPricesFromQuotationItems(
       tx.leadItem.update({
         where: { id: item.leadItemId },
         data: {
-          marketPrice: item.listRate,
+          marketPrice: item.listRate ?? undefined,
           priceOffered: item.rate,
         },
       }),
@@ -226,7 +235,7 @@ function linesFromLeadItems(
   });
 }
 
-async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[]) {
+async function buildItemRows(tx: Tx, plantId: string, leadId: string, lines: QuotationLineWrite[]) {
   const rows: {
     id: string;
     sortOrder: number;
@@ -250,7 +259,7 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
   const leadItemIds = [...new Set(lines.map((line) => line.leadItemId).filter((id): id is string => Boolean(id)))];
   const leadItems = leadItemIds.length
     ? await tx.leadItem.findMany({
-        where: { id: { in: leadItemIds } },
+        where: { leadId, id: { in: leadItemIds } },
         include: {
           product: { select: { name: true, code: true, grade: true, taxRate: true } },
           parentProduct: { select: { name: true, sku: true, gstPercent: true } },
@@ -258,6 +267,9 @@ async function buildItemRows(tx: Tx, plantId: string, lines: QuotationLineWrite[
         },
       })
     : [];
+  if (leadItems.length !== leadItemIds.length) {
+    throw new AppError(400, "VALIDATION", "All quotation items must belong to this lead.");
+  }
   const leadItemById = new Map(leadItems.map((row) => [row.id, row]));
 
   const provisionalProductIds = [
@@ -498,6 +510,72 @@ function mapQuotationItemsToLines(
  * One quotation per lead: prefer an open draft, else the latest revisable quote.
  * Older duplicates (from before this rule) are ignored in favour of the newest.
  */
+// Lead edits and the draft update commit together. Sent quotations stay archived.
+export async function refreshLeadPricing(
+  tx: Tx, session: SessionUser, leadId: string, changed: Set<string>, confirmation?: string,
+) {
+  const drafts = await tx.quotation.findMany({
+    where: { leadId, status: "DRAFT" }, orderBy: { id: "asc" },
+    include: { items: { orderBy: { sortOrder: "asc" } } },
+  });
+  confirmApprovalReset(drafts, confirmation, sessionSkipsQuotationPricingApproval(session));
+  if (!drafts.length) return;
+  const lead = await loadLeadForQuote(tx, leadId, session);
+  const fresh = linesFromLeadItems(lead.items);
+  for (const quote of drafts) {
+    const remaining = new Map(fresh.map(line => [line.leadItemId, line]));
+    const lines = mapQuotationItemsToLines(quote.items).flatMap(line => {
+      if (!line.leadItemId) return [line];
+      const current = remaining.get(line.leadItemId);
+      remaining.delete(line.leadItemId);
+      if (!changed.has(line.leadItemId)) return [line];
+      // A cleared rate must never fall back to the previous quoted price.
+      return current ? [{ ...current, gstPercent: line.gstPercent }] : [];
+    });
+    lines.push(...remaining.values());
+    const rows = await buildItemRows(tx, quote.plantId, leadId, lines);
+    const totals = headerTotals({
+      freightAmount: quote.freightAmount.toString(), loadingCharges: quote.loadingCharges.toString(),
+      gstPercent: quote.gstPercent.toString(),
+    }, rows);
+    await tx.quotation.update({
+      where: { id: quote.id },
+      data: {
+        ...resetApproval, subtotal: totals.subtotal, total: totals.total,
+        taxBreakup: totals.taxBreakup as Prisma.InputJsonObject,
+        items: { deleteMany: {}, create: rows },
+      },
+    });
+    await recordApprovalReset(tx, quote, session.userId);
+  }
+}
+
+// Protect requests that were already out of sync before approval resets were introduced.
+async function checkLeadPricing(tx: Tx, leadId: string, quotationId: string) {
+  const items = await tx.leadItem.findMany({ where: { leadId } });
+  const lines = await tx.quotationItem.findMany({ where: { quotationId } });
+  const issue = pricingIssue(items, lines);
+  if (issue) throw new AppError(409, "CONFLICT", issue);
+  return new Map(items.map(i => [i.id, i]));
+}
+
+function pricingIssue(items: LeadItem[], lines: QuotationItem[]) {
+  if (!lines.length) return "The draft has no priced items. Check the prices on the lead.";
+  const byId = new Map(items.map(i => [i.id, i]));
+  for (const line of lines) {
+    if (!line.leadItemId) continue;
+    const item = byId.get(line.leadItemId);
+    const offer = item?.priceOffered ?? item?.targetPrice ?? item?.marketPrice;
+    const market = item?.marketPrice ?? item?.targetPrice;
+    if (!item || !offer?.equals(line.rate) || (line.listRate && !market?.equals(line.listRate)) ||
+        !item.quantity.equals(line.qty) || item.uom !== line.uom || item.pricingBasis !== line.pricingBasis) {
+      return "The prices or items on the lead and draft are different. Update the draft before requesting approval.";
+    }
+    byId.delete(item.id);
+  }
+  return byId.size ? "Some lead items are missing from the draft. Check the prices on the lead." : null;
+}
+
 async function findReusableQuotationForLead(tx: Tx, leadId: string, plantId: string) {
   const rows = await tx.quotation.findMany({
     where: { leadId, plantId, status: { not: "SUPERSEDED" } },
@@ -518,13 +596,13 @@ export async function createQuotationDraft(
   key: string | null,
 ) {
   allow(session, "lead.manage");
-  const plantIds = await plantIdsForSession(session);
   return runCommand({
     userId: session.userId,
     route: "quotation.create",
     key,
     run: async (tx) => {
-      const lead = await loadLeadForQuote(tx, leadId, plantIds);
+      await lockLeadPricing(tx, leadId);
+      const lead = await loadLeadForQuote(tx, leadId, session);
       const plantId = lead.plantId;
 
       const sourcingFromLeadItems = !input.items?.length && !input.fromQuotationId;
@@ -536,6 +614,12 @@ export async function createQuotationDraft(
 
       const existing = await findReusableQuotationForLead(tx, leadId, plantId);
       if (existing) {
+        if (existing.status === "DRAFT" && (existing.pendingApproverUserId || existing.approvedAt)) {
+          if (input.items?.length || input.fromQuotationId) {
+            throw new AppError(409, "CONFLICT", "Open the existing draft to change prices.");
+          }
+          return { id: existing.id, quotationNumber: existing.quotationNumber, version: existing.version, reused: true as const };
+        }
         const wasReopened = existing.status !== "DRAFT";
         if (wasReopened && !quotationCanRevise(existing.status) && existing.status !== "DRAFT") {
           throw new AppError(
@@ -559,15 +643,15 @@ export async function createQuotationDraft(
           if (!source) throw new AppError(404, "NOT_FOUND", "Source quotation not found.");
           lines = mapQuotationItemsToLines(source.items);
         } else {
-          // Keep saved quote rates; append any new lead items not yet on the quote.
-          const kept = mapQuotationItemsToLines(existing.items);
-          const covered = new Set(kept.map((line) => line.leadItemId).filter(Boolean));
-          const missing = lead.items.filter((item) => !covered.has(item.id));
-          lines =
-            missing.length > 0 ? [...kept, ...linesFromLeadItems(missing)] : kept.length ? kept : linesFromLeadItems(lead.items);
+          const fresh = linesFromLeadItems(lead.items);
+          const saved = new Map(existing.items.map(item => [item.leadItemId, item]));
+          lines = fresh.map(line => ({
+            ...line, weightKg: saved.get(line.leadItemId ?? null)?.weightKg?.toString(),
+          }));
+          lines.push(...mapQuotationItemsToLines(existing.items.filter(item => !item.leadItemId)));
         }
 
-        const itemRows = await buildItemRows(tx, plantId, lines);
+        const itemRows = await buildItemRows(tx, plantId, leadId, lines);
         const totals = headerTotals(
           {
             freightAmount: input.freightAmount ?? existing.freightAmount.toString(),
@@ -624,6 +708,8 @@ export async function createQuotationDraft(
             includesMtc: input.includesMtc ?? existing.includesMtc,
             thirdPartyInspection:
               input.thirdPartyInspection ?? existing.thirdPartyInspection,
+            approvalRequestedById: null,
+            pendingApproverUserId: null,
             approvalRequired,
             approvedById,
             approvedAt,
@@ -708,7 +794,7 @@ export async function createQuotationDraft(
         }
       }
 
-      const itemRows = await buildItemRows(tx, plantId, lines);
+      const itemRows = await buildItemRows(tx, plantId, leadId, lines);
       const totals = headerTotals(input, itemRows);
       const hasOfferRates = quotationNeedsPricingApproval(
         itemRows.map((row) => ({
@@ -841,22 +927,32 @@ export async function updateQuotationDraft(
   key: string | null,
 ) {
   allow(session, "lead.manage");
-  const plantIds = await plantIdsForSession(session);
   return runCommand({
     userId: session.userId,
     route: "quotation.update",
     key,
     run: async (tx) => {
+      await lockQuotationPricing(tx, quotationId);
       const existing = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, lead: leadScope(session, "manage") },
         include: {
-          items: { select: { leadItemId: true, rate: true, listRate: true } },
+          items: { orderBy: { sortOrder: "asc" } },
           lead: { select: { id: true, leadNumber: true, createdById: true } },
         },
       });
       if (!existing) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
       if (!quotationIsEditable(existing.status)) {
         throw new AppError(409, "INVALID_STATE", "Only draft quotations can be edited.");
+      }
+
+      if (input.syncFromLead) {
+        assertReviewed(existing, input.updatedAt);
+        const lead = await loadLeadForQuote(tx, existing.leadId, session);
+        assertLeadItemsPricedForFinalQuotation(lead.items);
+        if (pricingIssue(lead.items, existing.items)) {
+          await refreshLeadPricing(tx, session, lead.id, new Set(lead.items.map(i => i.id)), input.confirmReset);
+        }
+        return { id: quotationId };
       }
 
       // Header-only patch (extend past validity) — keep existing line items as-is.
@@ -881,14 +977,16 @@ export async function updateQuotationDraft(
         return { id: quotationId };
       }
 
-      const lead = await loadLeadForQuote(tx, existing.leadId, [existing.plantId]);
+      const lead = await loadLeadForQuote(tx, existing.leadId, session);
+      assertReviewed(existing, input.updatedAt);
+      await checkLeadPricing(tx, existing.leadId, quotationId);
       const incoming = input.items;
       const coveredLeadItems = new Set(incoming.map((l) => l.leadItemId).filter(Boolean));
       const missingFromLead = lead.items.filter((item) => !coveredLeadItems.has(item.id));
       const mergedLines =
         missingFromLead.length > 0 ? [...incoming, ...linesFromLeadItems(missingFromLead)] : incoming;
 
-      const itemRows = await buildItemRows(tx, existing.plantId, mergedLines);
+      const itemRows = await buildItemRows(tx, existing.plantId, existing.leadId, mergedLines);
       const totals = headerTotals(input, itemRows);
       const hasOfferRates = quotationNeedsPricingApproval(
         itemRows.map((row) => ({
@@ -897,22 +995,28 @@ export async function updateQuotationDraft(
         })),
       );
       const adminSkipsApproval = sessionSkipsQuotationPricingApproval(session);
-      const approvalRequired = hasOfferRates && !adminSkipsApproval;
       const ratesChanged = quotationRatesChanged(existing.items, itemRows);
-      const approvedAt = adminSkipsApproval
-        ? hasOfferRates
-          ? new Date()
-          : null
-        : approvalRequired
-          ? null
-          : existing.approvedAt;
-      const approvedById = adminSkipsApproval
-        ? hasOfferRates
-          ? session.userId
-          : null
-        : approvalRequired
-          ? null
-          : existing.approvedById;
+      const pricingChanged = ratesChanged || existing.items.some((line, i) => {
+        const next = itemRows[i];
+        return !next || line.leadItemId !== next.leadItemId || line.productId !== next.productId ||
+          !line.rate.equals(next.rate) || !line.qty.equals(next.qty) || line.uom !== next.uom ||
+          line.pricingBasis !== next.pricingBasis || !line.gstPercent.equals(next.gstPercent) ||
+          !line.amount.equals(next.amount);
+      }) || !existing.freightAmount.equals(input.freightAmount ?? "0") ||
+        !existing.loadingCharges.equals(input.loadingCharges ?? "0");
+      if (pricingChanged) {
+        confirmApprovalReset([existing], input.confirmReset, adminSkipsApproval);
+        await recordApprovalReset(tx, existing, session.userId);
+        await audit(tx, { userId: session.userId, resource: "quotation", resourceId: quotationId,
+          action: "quotation.pricing_changed", payload: {
+            before: existing.items.map(i => ({ itemId: i.leadItemId, rate: i.rate.toFixed(2) })),
+            after: itemRows.map(i => ({ itemId: i.leadItemId, rate: i.rate.toFixed(2) })),
+          } });
+      }
+      const approval = pricingChanged ? {
+        ...resetApproval, approvalRequired: hasOfferRates && !adminSkipsApproval,
+        ...(adminSkipsApproval && hasOfferRates ? { approvedAt: new Date(), approvedById: session.userId } : {}),
+      } : {};
 
       await tx.quotationItem.deleteMany({ where: { quotationId } });
       await tx.quotation.update({
@@ -931,16 +1035,14 @@ export async function updateQuotationDraft(
           notes: input.notes?.trim() || null,
           includesMtc: input.includesMtc ?? false,
           thirdPartyInspection: input.thirdPartyInspection ?? false,
-          approvalRequired,
-          approvedById,
-          approvedAt,
+          ...approval,
           items: {
-            create: itemRows.map(({ id: itemId, ...row }) => ({ id: itemId, ...row })),
+            create: itemRows,
           },
         },
       });
 
-      await syncLeadItemPricesFromLines(tx, mergedLines);
+      if (pricingChanged) await syncLeadItemPricesFromLines(tx, mergedLines);
 
       if (input.advancePayment !== undefined) {
         const advance = input.advancePayment.trim() || "0";
@@ -978,22 +1080,25 @@ export async function requestQuotationPricingApproval(
   session: SessionUser,
   quotationId: string,
   key: string | null,
+  updatedAt: string,
 ) {
   allow(session, "lead.manage");
-  const plantIds = await plantIdsForSession(session);
   return runCommand({
     userId: session.userId,
     route: "quotation.request_approval",
     key,
     run: async (tx) => {
+      await lockQuotationPricing(tx, quotationId);
       const quote = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, lead: leadScope(session, "manage") },
         select: {
           id: true,
           plantId: true,
           leadId: true,
           status: true,
           approvedAt: true,
+          pendingApproverUserId: true,
+          updatedAt: true,
           createdById: true,
           quotationNumber: true,
           version: true,
@@ -1006,10 +1111,11 @@ export async function requestQuotationPricingApproval(
       if (quote.approvedAt) {
         throw new AppError(409, "INVALID_STATE", "This quotation pricing is already approved.");
       }
-      const itemCount = await tx.quotationItem.count({ where: { quotationId } });
-      if (!itemCount) {
-        throw new AppError(400, "VALIDATION", "Add quotation lines with offer rates before requesting approval.");
+      assertReviewed(quote, updatedAt);
+      if (quote.pendingApproverUserId) {
+        throw new AppError(409, "CONFLICT", "A price request is already pending for this quotation.");
       }
+      await checkLeadPricing(tx, quote.leadId, quotationId);
 
       // Prefer the requester's Reporting to (Neelam → Vishal), not a random plant manager.
       const target = await resolveQuotationPricingApprover(tx, quote, {
@@ -1074,16 +1180,136 @@ export async function requestQuotationPricingApproval(
   });
 }
 
-export async function approveQuotation(session: SessionUser, quotationId: string, key: string | null) {
+/** Pending approvers can change offer rates only. Rebuild amounts from stored
+ * quantities and terms and keep the same quotation lines and approval request. */
+export async function updatePendingOfferRates(
+  session: SessionUser,
+  quotationId: string,
+  input: { updatedAt: string; items: { id: string; rate: string }[] },
+  key: string | null,
+) {
   allowAny(session, "quotation.approve", "lead.manage");
-  const plantIds = await plantIdsForSession(session);
+  return runCommand({
+    userId: session.userId, route: "quotation.review-rates", key,
+    run: async tx => {
+      await lockQuotationPricing(tx, quotationId);
+      const pending = {
+        id: quotationId, status: "DRAFT", approvalRequired: true, approvedAt: null,
+        pendingApproverUserId: session.userId, lead: leadScope(session),
+      };
+      const quote = await tx.quotation.findFirst({
+        where: pending,
+        include: {
+          items: { orderBy: { sortOrder: "asc" } },
+          lead: { select: { leadNumber: true } },
+        },
+      });
+      const requester = quote?.approvalRequestedById;
+      if (!quote || !requester || requester === session.userId) {
+        throw new AppError(404, "NOT_FOUND", "You have no pending price request for this quotation. Refresh the page.");
+      }
+      assertReviewed(quote, input.updatedAt);
+      const leadItems = await checkLeadPricing(tx, quote.leadId, quotationId);
+
+      const changes = new Map<string, Decimal>();
+      for (const { id, rate } of input.items) {
+        if (changes.has(id) || !/^\d{1,16}(\.\d{1,2})?$/.test(rate) || Number(rate) <= 0) {
+          throw new AppError(400, "VALIDATION", "Enter a positive rate with up to two decimal places per item.");
+        }
+        changes.set(id, new Decimal(rate));
+      }
+      const lines = mapQuotationItemsToLines(quote.items);
+      const changed: number[] = [];
+      for (const [i, item] of quote.items.entries()) {
+        const rate = changes.get(item.id);
+        if (!rate) continue;
+        changes.delete(item.id);
+        if (!rate.equals(item.rate)) {
+          lines[i].rate = rate.toString();
+          changed.push(i);
+        }
+      }
+      if (changes.size) throw new AppError(400, "VALIDATION", "Select items from this quotation only.");
+      if (!changed.length) return { id: quotationId, changed: 0 };
+
+      const rows = await buildItemRows(tx, quote.plantId, quote.leadId, changed.map(i => lines[i]));
+      const amounts = new Map(changed.map((itemIndex, i) => [itemIndex, rows[i].amount]));
+      const totals = headerTotals({
+        gstPercent: quote.gstPercent.toString(),
+        freightAmount: quote.freightAmount.toString(),
+        loadingCharges: quote.loadingCharges.toString(),
+      }, quote.items.map((item, index) => ({
+        amount: amounts.get(index) ?? item.amount, gstPercent: item.gstPercent,
+      })));
+      const saved = await tx.quotation.updateMany({
+        where: { ...pending, approvalRequestedById: requester, updatedAt: quote.updatedAt },
+        data: { subtotal: totals.subtotal, total: totals.total, taxBreakup: totals.taxBreakup as Prisma.InputJsonObject },
+      });
+      if (!saved.count) throw new AppError(409, "CONFLICT", "Approval request changed. Refresh before saving.");
+
+      const details = [];
+      for (const [index, row] of rows.entries()) {
+        const item = quote.items[changed[index]];
+        await tx.quotationItem.update({
+          where: { id: item.id },
+          data: { rate: row.rate, amount: row.amount, discountPct: row.discountPct },
+        });
+        if (item.leadItemId) {
+          const current = leadItems.get(item.leadItemId)!;
+          const result = await tx.leadItem.updateMany({
+            where: {
+              id: current.id, leadId: quote.leadId, priceOffered: current.priceOffered,
+              marketPrice: current.marketPrice, targetPrice: current.targetPrice,
+              quantity: current.quantity, uom: current.uom, pricingBasis: current.pricingBasis,
+            },
+            data: { priceOffered: row.rate },
+          });
+          if (!result.count) throw new AppError(409, "CONFLICT", "The lead item changed. Refresh the page and check the latest price.");
+        }
+        details.push({
+          itemId: item.id, product: row.description || item.description || "Item",
+          line: item.sortOrder + 1,
+          unit: formatRateLabel({ pricingBasis: item.pricingBasis, quantityUom: item.uom }),
+          before: (item.leadItemId ? leadItems.get(item.leadItemId)?.priceOffered ?? item.rate : item.rate).toFixed(2),
+          after: row.rate.toFixed(2),
+        });
+      }
+      const summary = details.map(d => `#${d.line} ${d.product} (${d.unit}) ₹${d.before} → ₹${d.after}`).join(", ");
+      const description = `${session.name} changed offer rates on ${quote.lead.leadNumber} · ${quote.quotationNumber}. ${summary}`;
+      await addLeadActivity(tx, {
+        leadId: quote.leadId, userId: session.userId, activityType: "quotation", description,
+      });
+      await audit(tx, {
+        userId: session.userId, action: "quotation.review_rates", resource: "quotation",
+        resourceId: quotationId, payload: { requester, details },
+      });
+      await notifyUsers(tx, {
+        userIds: [requester], type: "quotation.price_updated_by_senior",
+        title: `Price changed on ${quote.lead.leadNumber}`, body: description,
+        href: quotationDeskHref(quote.leadId, quotationId),
+        payload: { leadId: quote.leadId, quotationId, updatedById: session.userId, details },
+      });
+      return { id: quotationId, changed: changed.length };
+    },
+  });
+}
+
+export async function approveQuotation(session: SessionUser, quotationId: string, key: string | null, reviewedAt?: string) {
+  allowAny(session, "quotation.approve", "lead.manage");
   return runCommand({
     userId: session.userId,
     route: "quotation.approve",
     key,
     run: async (tx) => {
-      const quote = await tx.quotation.findFirst({ where: { id: quotationId, plantId: { in: plantIds } } });
-      if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
+      await lockQuotationPricing(tx, quotationId);
+      const quote = await tx.quotation.findFirst({
+        where: {
+          id: quotationId, lead: leadScope(session),
+          ...(sessionSkipsQuotationPricingApproval(session) ? {} : { pendingApproverUserId: session.userId }),
+        },
+        include: { lead: { select: { createdById: true, transfers: { select: { userId: true } } } } },
+      });
+      if (!quote) throw new AppError(404, "NOT_FOUND", "This quotation is unavailable for approval. Refresh the page.");
       if (quote.status !== "DRAFT") throw new AppError(409, "INVALID_STATE", "Only draft quotations can be approved.");
       if (quote.approvedAt) {
         throw new AppError(409, "INVALID_STATE", "This quotation is already approved.");
@@ -1102,12 +1328,10 @@ export async function approveQuotation(session: SessionUser, quotationId: string
           "Only the employee's senior (or admin) can approve quotation pricing.",
         );
       }
-      const itemCount = await tx.quotationItem.count({ where: { quotationId } });
-      if (!itemCount) {
-        throw new AppError(400, "VALIDATION", "Add quotation lines with offer rates before approval.");
-      }
-      await tx.quotation.update({
-        where: { id: quotationId },
+      if (reviewedAt || !sessionSkipsQuotationPricingApproval(session)) assertReviewed(quote, reviewedAt);
+      await checkLeadPricing(tx, quote.leadId, quotationId);
+      const approved = await tx.quotation.updateMany({
+        where: { id: quotationId, updatedAt: quote.updatedAt, status: "DRAFT", approvedAt: null },
         data: {
           approvedById: session.userId,
           approvedAt: new Date(),
@@ -1116,6 +1340,7 @@ export async function approveQuotation(session: SessionUser, quotationId: string
           pendingApproverUserId: null,
         },
       });
+      if (!approved.count) throw new AppError(409, "CONFLICT", "Quotation changed. Refresh before approving.");
       await addLeadActivity(tx, {
         leadId: quote.leadId,
         userId: session.userId,
@@ -1129,9 +1354,11 @@ export async function approveQuotation(session: SessionUser, quotationId: string
         resourceId: quotationId,
       });
 
-      if (quote.createdById !== session.userId) {
+      const recipients = [quote.lead.createdById, ...quote.lead.transfers.map(t => t.userId)]
+        .filter((id): id is string => !!id && id !== session.userId);
+      if (recipients.length) {
         await notifyUsers(tx, {
-          userIds: [quote.createdById],
+          userIds: recipients,
           type: "quotation.approved",
           title: "Quotation pricing approved",
           body: `${quote.quotationNumber} v${quote.version} — pricing approved. You can mark the quotation sent.`,
@@ -1148,12 +1375,17 @@ export async function approveQuotation(session: SessionUser, quotationId: string
 export async function sendQuotation(
   session: SessionUser,
   quotationId: string,
-  input: { sentVia: QuotationSentVia; toEmail?: string },
+  input: { sentVia: QuotationSentVia; toEmail?: string; directVersion?: string },
   key: string | null,
 ) {
   allow(session, "lead.manage");
-  const plantIds = await plantIdsForSession(session);
 
+  const direct = Boolean(input.directVersion);
+  if (direct) {
+    allow(session, "lead.direct_order");
+    allow(session, "lead.convert");
+    if (process.env.SMTP_LOG_ONLY === "1") throw new AppError(503, "SMTP_LOG_ONLY", "Email delivery is disabled in log-only mode.");
+  }
   if (input.sentVia === "EMAIL" && !isSmtpConfigured()) {
     throw new AppError(
       503,
@@ -1162,21 +1394,50 @@ export async function sendQuotation(
     );
   }
 
+  // Resolve document parties before opening the write transaction. Those lookups use
+  // separate database connections and can otherwise exhaust the transaction timeout.
+  let directDocument: string | undefined;
+  if (direct && key) {
+    const previous = await prisma.idempotencyKey.findUnique({
+      where: { userId_route_key: { userId: session.userId, route: "quotation.direct_send", key } },
+    });
+    if (!previous) {
+      const snapshot = await quotationDetail(quotationId, session);
+      if (!snapshot) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
+      assertReviewed(snapshot, input.directVersion);
+      directDocument = await buildQuotationDocumentHtml(snapshot, {
+        archived: true, sentAt: new Date(), sentVia: input.sentVia, crmUserId: session.userId,
+      });
+    }
+  }
+
   return runCommand({
     userId: session.userId,
-    route: "quotation.send",
+    route: direct ? "quotation.direct_send" : "quotation.send",
+    serializeRetries: direct,
+    txOpts: direct ? { maxWait: 15_000, timeout: 60_000 } : undefined,
     key,
     run: async (tx) => {
+      await lockQuotationPricing(tx, quotationId);
       const quote = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, lead: leadScope(session, "manage") },
         include: quotationDetailInclude,
       });
       if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
       if (!quotationCanSend(quote.status)) {
         throw new AppError(409, "INVALID_STATE", "Only draft quotations can be sent.");
       }
+      if (direct) {
+        assertReviewed(quote, input.directVersion);
+        if (quote.pendingApproverUserId || quote.createdById !== session.userId ||
+            quote.lead.email !== input.toEmail || input.sentVia !== "EMAIL") {
+          throw new AppError(409, "CONFLICT", "Check the quotation and customer email before sending.");
+        }
+        await audit(tx, { userId: session.userId, action: "quotation.direct_order", resource: "quotation",
+          resourceId: quotationId, payload: { leadId: quote.leadId, total: quote.total.toString() } });
+      }
       if (!quote.approvedAt) {
-        if (sessionSkipsQuotationPricingApproval(session)) {
+        if (direct || sessionSkipsQuotationPricingApproval(session)) {
           await tx.quotation.update({
             where: { id: quotationId },
             data: {
@@ -1195,13 +1456,14 @@ export async function sendQuotation(
           );
         }
       }
+      await checkLeadPricing(tx, quote.leadId, quotationId);
       if (quote.validUntil.getTime() < Date.now()) {
         throw new AppError(409, "EXPIRED", "Valid-until date is in the past. Update validity before sending.");
       }
 
       const fromRevision = Boolean(quote.parentQuotationId);
       const sentAt = new Date();
-      const sentDocumentHtml = await buildQuotationDocumentHtml(quote, {
+      const sentDocumentHtml = directDocument ?? await buildQuotationDocumentHtml(quote, {
         archived: true,
         sentAt,
         sentVia: input.sentVia,
@@ -1210,15 +1472,15 @@ export async function sendQuotation(
       await tx.quotation.update({
         where: { id: quotationId },
         data: {
-          status: "SENT",
-          sentAt,
+          status: direct ? "EMAIL_PENDING" : "SENT",
+          sentAt: direct ? null : sentAt,
           sentVia: input.sentVia,
         },
       });
       await saveSentDocumentHtml(tx, quotationId, sentDocumentHtml);
 
-      await syncLeadItemPricesFromQuotationItems(tx, quote.items);
-      await syncLeadAfterQuoteSend(
+      if (!direct) await syncLeadItemPricesFromQuotationItems(tx, quote.items);
+      if (!direct) await syncLeadAfterQuoteSend(
         tx,
         quote.lead,
         session.userId,
@@ -1255,7 +1517,9 @@ export async function sendQuotation(
           `Quoted total (incl. charges as per quote): ₹${total}.\n\n` +
           `The quotation document is attached to this email. Contact us for any clarifications.\n\n` +
           `Regards,\nSS Metals`;
-        emailNotificationId = await queueCustomerNotification(tx, {
+        emailNotificationId = direct ? (await tx.customerNotification.create({
+          data: { id: uuidv7(), leadId: quote.leadId, plantId: quote.plantId, channel: "email", status: "ready_direct", message },
+        })).id : await queueCustomerNotification(tx, {
           plantId: quote.plantId,
           leadId: quote.leadId,
           channel: "email",
@@ -1280,6 +1544,57 @@ export async function sendQuotation(
       return { id: result.id, status: result.status };
     }
 
+    if (direct) {
+      const claim = await prisma.customerNotification.updateMany({
+        where: { id: result.emailNotificationId, status: { in: ["ready_direct", "failed"] } },
+        data: { status: "sending" },
+      });
+      let receipt: { messageId: string } | undefined;
+      if (!claim.count) {
+        const sent = await prisma.customerNotification.findUnique({ where: { id: result.emailNotificationId } });
+        if (sent?.status === "sent") return { id: result.id, status: result.status };
+        if (sent?.status === "delivered_direct") {
+          receipt = { messageId: sent.providerRef ?? "" };
+        } else {
+          throw new AppError(409, "EMAIL_PENDING", "Email delivery is not confirmed yet. Check again before continuing.");
+        }
+      }
+      if (!receipt) try {
+        const quote = await quotationDetail(result.id, session);
+        if (!quote || quote.status !== "EMAIL_PENDING" || quote.sentVia !== "EMAIL" || !result.emailTo) {
+          throw new Error("The quotation has changed. Check the lead.");
+        }
+        const { buildQuotationPdfBuffer } = await import("./quotation-pdfkit");
+        const pdf = await buildQuotationPdfBuffer(quote, { archived: true, sentAt: quote.sentAt ?? undefined,
+          sentVia: "EMAIL", crmUserId: session.userId });
+        receipt = await sendEmail({
+          to: result.emailTo, subject: leadEmailSubject(quote.lead.leadNumber, "Quotation " + quote.quotationNumber),
+          text: "Dear " + quote.lead.customerName + ",\n\nPlease find your quotation attached.\n\nRegards,\nSS Metals",
+          attachments: [{ filename: quote.quotationNumber.replace(/[^\w-]/g, "-") + ".pdf", content: pdf, contentType: "application/pdf" }],
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Email delivery failed.";
+        await prisma.customerNotification.update({ where: { id: result.emailNotificationId },
+          data: { status: "failed", errorDetail: detail.slice(0, 500) } });
+        throw new AppError(502, "EMAIL_FAILED", detail);
+      }
+      if (claim.count) {
+        await prisma.customerNotification.update({ where: { id: result.emailNotificationId },
+          data: { status: "delivered_direct", providerRef: receipt.messageId, errorDetail: null } });
+      }
+      const notificationId = result.emailNotificationId;
+      await prisma.$transaction(async tx => {
+        const delivered = await tx.quotation.update({
+          where: { id: result.id, status: "EMAIL_PENDING" },
+          data: { status: "SENT", sentAt: new Date() },
+          include: { lead: { select: { id: true, status: true, orderType: true } } },
+        });
+        await tx.customerNotification.update({ where: { id: notificationId },
+          data: { status: "sent", sentAt: delivered.sentAt, providerRef: receipt.messageId, errorDetail: null } });
+        await syncLeadAfterQuoteSend(tx, delivered.lead, session.userId, delivered.quotationNumber, delivered.version, false);
+      }, { maxWait: 15_000, timeout: 60_000 });
+      return { id: result.id, status: result.status };
+    }
     try {
       await deliverCustomerNotificationById(result.emailNotificationId);
       return { id: result.id, status: result.status, emailTo: result.emailTo };
@@ -1325,14 +1640,14 @@ export async function sendQuotation(
  */
 export async function reviseQuotation(session: SessionUser, quotationId: string, key: string | null) {
   allow(session, "lead.manage");
-  const plantIds = await plantIdsForSession(session);
   return runCommand({
     userId: session.userId,
     route: "quotation.revise",
     key,
     run: async (tx) => {
+      await lockQuotationPricing(tx, quotationId);
       const source = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, lead: leadScope(session, "manage") },
         include: {
           lead: { select: { id: true, status: true, orderType: true } },
         },
@@ -1411,8 +1726,10 @@ export async function markQuotationAccepted(tx: Tx, quotationId: string, userId:
 
 export async function getQuotationForSession(session: SessionUser, id: string) {
   allow(session, "lead.view");
-  const plantIds = await plantIdsForSession(session);
-  const row = await quotationDetail(id, plantIds);
+  const row = await quotationDetail(id, session);
   if (!row) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
-  return serializeQuotation(row);
+  const issue = row.status === "DRAFT"
+    ? pricingIssue(await prisma.leadItem.findMany({ where: { leadId: row.leadId } }), row.items)
+    : null;
+  return { ...serializeQuotation(row), pricingIssue: issue };
 }

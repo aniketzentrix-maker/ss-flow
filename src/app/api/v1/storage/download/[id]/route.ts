@@ -23,7 +23,7 @@ export async function GET(
     const { id } = await context.params;
     const mode = new URL(request.url).searchParams.get("mode");
 
-    const asset = await findFileAssetForAccess(id, plantIds);
+    const asset = await findFileAssetForAccess(id, session);
     if (!asset || (asset.module==="purchasing"
       ? !asset.plantId || !plantIds.includes(asset.plantId) || !["purchase.manage","purchase.view","purchase.approve"].some(p=>hasPermission(session,p))
       : !hasPermission(session,"lead.manage") && !hasPermission(session,"lead.view"))) throw new AppError(404, "NOT_FOUND", "File not found.");

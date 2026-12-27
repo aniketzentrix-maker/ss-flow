@@ -22,6 +22,7 @@ export async function GET(request: Request) {
     }
 
     const data = await reportLeadAnalytics({
+      session,
       plantIds,
       assigneeId: scope.assigneeId,
       from,

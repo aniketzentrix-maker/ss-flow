@@ -62,6 +62,7 @@ type QuotationSummary = {
   validUntil: string;
   total: string;
   approvalRequired: boolean;
+  approvalPending: boolean;
   approvedAt: string | null;
   sentAt: string | null;
   sentVia: string | null;
@@ -98,9 +99,9 @@ const actionPrimaryLinkClass =
 const whatsappButtonClass =
   "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-[#25D366] px-4 text-sm font-semibold text-white transition hover:bg-[#1ebe57] disabled:cursor-not-allowed disabled:opacity-60";
 
-function validityLabel(validUntil: string, status: string) {
+function validityLabel(validUntil: string, status: string, now: number) {
   if (status === "EXPIRED") return { text: "Expired", tone: "text-danger" as const };
-  const ms = new Date(validUntil).getTime() - Date.now();
+  const ms = new Date(validUntil).getTime() - now;
   if (ms <= 0) return { text: "Past validity", tone: "font-medium text-warning" as const };
   const totalMinutes = Math.max(1, Math.floor(ms / (1000 * 60)));
   if (totalMinutes < 60) {
@@ -137,7 +138,8 @@ export function LeadQuotationsPanel({
   const [rows, setRows] = useState<QuotationSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [chosenId, setSelectedId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [sentVia, setSentVia] = useState<"EMAIL" | "WHATSAPP" | "MANUAL">("EMAIL");
   const [sendToEmail, setSendToEmail] = useState((leadEmail ?? "").trim());
   const [sendToPhone, setSendToPhone] = useState(() => prefillWhatsAppNumber(leadPhone));
@@ -163,6 +165,7 @@ export function LeadQuotationsPanel({
         return;
       }
       setError(null);
+      setNow(Date.now());
       setRows(json.data);
     } catch {
       if (!signal?.aborted && version === loadVersion.current) setError("Could not load quotations. Please try again.");
@@ -180,13 +183,9 @@ export function LeadQuotationsPanel({
   }, [load]);
 
   useEffect(() => {
-    setSendToEmail((leadEmail ?? "").trim());
-  }, [leadEmail]);
-
-  useEffect(() => {
-    const prefilled = prefillWhatsAppNumber(leadPhone);
-    if (prefilled) setSendToPhone(prefilled);
-  }, [leadPhone]);
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // One active quotation per lead — if legacy duplicates exist, keep the newest / draft.
   const activeRows = useMemo(() => {
@@ -201,19 +200,9 @@ export function LeadQuotationsPanel({
     return sorted[0] ? [sorted[0]] : rows;
   }, [rows]);
 
-  useEffect(() => {
-    if (!activeRows.length) return;
-    if (
-      focusQuotationId &&
-      activeRows.some((row) => row.id === focusQuotationId)
-    ) {
-      if (selectedId !== focusQuotationId) setSelectedId(focusQuotationId);
-      return;
-    }
-    if (selectedId && activeRows.some((row) => row.id === selectedId)) return;
-    const preferred = activeRows[0];
-    if (preferred) setSelectedId(preferred.id);
-  }, [activeRows, selectedId, focusQuotationId]);
+  const selected = activeRows.find(row => row.id === focusQuotationId)
+    ?? activeRows.find(row => row.id === chosenId) ?? activeRows[0] ?? null;
+  const selectedId = selected?.id;
 
   const timeline = useMemo(() => {
     const byGroup = new Map<string, QuotationSummary[]>();
@@ -227,7 +216,6 @@ export function LeadQuotationsPanel({
     );
   }, [activeRows]);
 
-  const selected = activeRows.find((row) => row.id === selectedId) ?? null;
   const skipsPricingApproval =
     skipPricingApproval ||
     selected?.viewerSkipsPricingApproval ||
@@ -235,7 +223,7 @@ export function LeadQuotationsPanel({
   const selectedValidityPast =
     selected != null &&
     selected.status === "DRAFT" &&
-    new Date(selected.validUntil).getTime() <= Date.now();
+    new Date(selected.validUntil).getTime() <= now;
 
   async function createDraft() {
     const hours = parseValidityHoursInput(quoteValidityHours, DEFAULT_QUOTE_VALIDITY_HOURS);
@@ -290,6 +278,7 @@ export function LeadQuotationsPanel({
   async function runAction(
     action: "send" | "revise" | "approve" | "request-approval",
     id: string,
+    updatedAt?: string,
   ) {
     if (action === "send" && sentVia === "EMAIL" && !sendToEmail.trim()) {
       toast.error("Enter a customer email to send this quotation.");
@@ -305,12 +294,13 @@ export function LeadQuotationsPanel({
             sentVia,
             ...(sentVia === "EMAIL" ? { toEmail: sendToEmail.trim() } : {}),
           }
-        : {};
+        : action === "approve" || action === "request-approval" ? { updatedAt } : {};
     const data = await actionPost.post<{
       id?: string;
       notified?: boolean;
       approver?: { name?: string; source?: string };
     }>(`/api/v1/quotations/${id}/${action}`, body, {
+      ...(action === "approve" && !canManage ? { redirectTo: "/leads", skipRefresh: true } : {}),
       successMessage:
         action === "send"
           ? sentVia === "EMAIL"
@@ -322,6 +312,7 @@ export function LeadQuotationsPanel({
               ? "Price approval request for your senior"
               : "Pricing approved. Quotation can be sent.",
     });
+    if (action === "approve" && !canManage && data) return;
     if (action === "revise" && data?.id) setSelectedId(data.id);
     if (action === "request-approval" && data?.approver?.name) {
       toast.success(`Notified ${data.approver.name} for price approval.`);
@@ -441,7 +432,9 @@ export function LeadQuotationsPanel({
                 : skipsPricingApproval
                   ? "Generate the quotation once, set offer rates, then mark sent. You can edit and re-send the same quote."
                   : "Generate the quotation once, set offer rates, request senior approval, then mark sent."
-              : "Quotation history for this lead (view / download)."}
+              : selected?.viewerCanApprovePricing
+                ? "Review the offer rates below and approve pricing."
+                : "Quotation history for this lead (view / download)."}
           </p>
         </div>
         {canManage && !hasAnyQuote ? (
@@ -509,7 +502,7 @@ export function LeadQuotationsPanel({
                     {chain[0]?.quotationNumber}
                   </span>
                   {chain.map((row) => {
-                    const validity = validityLabel(row.validUntil, row.status);
+                    const validity = validityLabel(row.validUntil, row.status, now);
                     const active = selectedId === row.id;
                     return (
                       <button
@@ -549,7 +542,7 @@ export function LeadQuotationsPanel({
                       selected.status === "DRAFT" &&
                       !skipsPricingApproval ? (
                         <span className="ml-1 font-medium text-warning">
-                          · Senior approval needed
+                          · {selected.approvalPending ? "Price approval pending" : "Senior approval needed"}
                         </span>
                       ) : null}
                     </p>
@@ -593,29 +586,12 @@ export function LeadQuotationsPanel({
                         Preview
                       </a>
                     )}
-                    {canManage &&
-                    selected.status === "DRAFT" &&
-                    !selected.approvedAt &&
-                    !skipsPricingApproval ? (
-                      selected.viewerCanApprovePricing ? (
-                        <Button
-                          type="button"
-                          tone="ghost"
-                          pending={actionPost.pending}
-                          onClick={() => void runAction("approve", selected.id)}
-                        >
-                          Approve pricing
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          tone="ghost"
-                          pending={actionPost.pending}
-                          onClick={() => void runAction("request-approval", selected.id)}
-                        >
-                          Request approval
-                        </Button>
-                      )
+                    {canManage && !selected.viewerCanApprovePricing && selected.status === "DRAFT" &&
+                    !selected.approvedAt && !selected.approvalPending && !skipsPricingApproval ? (
+                      <Button type="button" tone="ghost" pending={actionPost.pending}
+                        onClick={() => void runAction("request-approval", selected.id, selected.updatedAt)}>
+                        Request approval
+                      </Button>
                     ) : null}
                     {canManage && canReopenSelected ? (
                       <Button
@@ -789,8 +765,13 @@ export function LeadQuotationsPanel({
 
                 {selected.status === "DRAFT" ? (
                   <QuotationDraftEditor
+                    key={selected.id + selected.updatedAt}
                     quotationId={selected.id}
                     canEdit={canManage}
+                    approving={actionPost.pending}
+                    onApprove={selected.viewerCanApprovePricing && !skipsPricingApproval && !selected.approvedAt && selected.approvalRequired
+                      ? updatedAt => void runAction("approve", selected.id, updatedAt)
+                      : undefined}
                     skipPricingApproval={skipsPricingApproval}
                     onSaved={() => {
                       void load();

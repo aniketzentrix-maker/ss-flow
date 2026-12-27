@@ -17,7 +17,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const session = await requirePage("user.manage");
   const [users, contacts] = await Promise.all([
     listDeskUsers(session.plantIds),
-    listDirectoryContacts(session.plantIds),
+    listDirectoryContacts(session),
   ]);
   const byId = new Map(contacts.map(contact => [contact.role + ":" + contact.id, contact]));
   const roleOptions = roleCodesForSelect(true);

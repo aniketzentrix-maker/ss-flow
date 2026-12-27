@@ -1,5 +1,5 @@
 import { prisma } from "@/db";
-import { notifyUsers, usersWithPermission } from "@/lib/inventory/post";
+import { notifyUsers } from "@/lib/inventory/post";
 import {
   isFollowUpOverdue,
   isOpenLeadStatus,
@@ -23,10 +23,10 @@ export async function runLeadFollowUpAlerts() {
       plantId: true,
       leadNumber: true,
       status: true,
-      assigneeId: true,
       nextFollowUpAt: true,
       lastActivityAt: true,
-      assignee: { select: { userId: true } },
+      createdById: true,
+      transfers: { select: { userId: true } },
     },
   });
 
@@ -38,10 +38,9 @@ export async function runLeadFollowUpAlerts() {
     if (!overdue && stale === "none") continue;
 
     await prisma.$transaction(async (tx) => {
-      const managerIds = await usersWithPermission(tx, lead.plantId, "lead.manage");
       const userIds = new Set<string>();
-      if (lead.assignee?.userId) userIds.add(lead.assignee.userId);
-      for (const id of managerIds) userIds.add(id);
+      for (const recipient of lead.transfers) userIds.add(recipient.userId);
+      if (lead.createdById) userIds.add(lead.createdById);
       if (!userIds.size) return;
 
       const parts = [
@@ -72,7 +71,8 @@ export async function runLeadFollowUpAlerts() {
       plantId: true,
       leadNumber: true,
       repeatOrderFollowUpAt: true,
-      assignee: { select: { userId: true } },
+      createdById: true,
+      transfers: { select: { userId: true } },
       salesOrder: { select: { number: true } },
     },
   });
@@ -80,10 +80,9 @@ export async function runLeadFollowUpAlerts() {
   let repeatNotified = 0;
   for (const lead of repeatDue) {
     await prisma.$transaction(async (tx) => {
-      const managerIds = await usersWithPermission(tx, lead.plantId, "lead.manage");
       const userIds = new Set<string>();
-      if (lead.assignee?.userId) userIds.add(lead.assignee.userId);
-      for (const id of managerIds) userIds.add(id);
+      for (const recipient of lead.transfers) userIds.add(recipient.userId);
+      if (lead.createdById) userIds.add(lead.createdById);
       if (!userIds.size) return;
 
       await notifyUsers(tx, {

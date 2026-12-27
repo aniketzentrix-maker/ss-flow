@@ -809,6 +809,7 @@ export const leadItemSchema = z.object({
 });
 
 export const leadCreateSchema = z.object({
+  directOrder: z.boolean().optional(),
   queryDate: z.string().optional(),
   queryTime: z.string().optional(),
   contactPerson: z.string().min(2).max(120).optional(),
@@ -816,6 +817,7 @@ export const leadCreateSchema = z.object({
   customerName: z.string().min(2).max(120),
   email: optionalEmail,
   phone: optionalMobileNumber,
+  alternatePhone: optionalMobileNumber,
   address: z.string().max(500).optional(),
   companyName: z.string().max(120).optional(),
   customerId: optionalUuid,
@@ -852,6 +854,7 @@ export const leadDraftUpsertSchema = z.object({
   customerName: z.string().optional().or(z.literal("")),
   email: z.string().optional().or(z.literal("")),
   phone: z.string().optional().or(z.literal("")),
+  alternatePhone: z.string().optional(),
   address: z.string().optional().or(z.literal("")),
   companyName: z.string().optional().or(z.literal("")),
   customerId: optionalUuid,
@@ -980,6 +983,9 @@ export const quotationCreateSchema = z.object({
 });
 
 export const quotationUpdateSchema = z.object({
+  syncFromLead: z.boolean().optional(),
+  updatedAt: z.string().datetime().optional(),
+  confirmReset: z.string().length(64).optional(),
   validUntil: z.string().optional(),
   paymentTerms: z.string().max(500).optional(),
   deliveryTerms: z.string().max(500).optional(),
@@ -1084,9 +1090,11 @@ export const leadHeaderUpdateSchema = z.object({
 
 /** Patch requested items on a pending (official follow-up) lead. */
 export const leadItemsUpdateSchema = z.object({
+  confirmReset: z.string().length(64).optional(),
   items: z
     .array(
       z.object({
+        pricingVersion: z.string().length(64),
         id: z.string().uuid(),
         sku: z.string().trim().max(120).nullable().optional(),
         itemDescription: z.string().max(500).nullable().optional(),
@@ -1136,6 +1144,7 @@ export const leadItemsUpdateSchema = z.object({
 
 /** Append new product lines to an existing pending lead (same customer). */
 export const leadItemsAddSchema = z.object({
+  confirmReset: z.string().length(64).optional(),
   items: z.array(leadItemSchema).min(1),
 });
 

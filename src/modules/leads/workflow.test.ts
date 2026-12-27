@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { leadConvertSchema, leadStatusChangeSchema, leadVerifySchema } from "@/lib/schemas";
+import { leadConvertSchema, leadCreateSchema, leadDraftUpsertSchema, leadStatusChangeSchema, leadVerifySchema } from "@/lib/schemas";
 import {
   canTransitionLead,
   leadCanConvert,
@@ -10,6 +10,27 @@ import {
   leadStatusLabel,
   manualLeadStatusOptions,
 } from "@/modules/leads/status";
+
+test("lead creation and draft autosave preserve the optional alternate phone", () => {
+  const lead = {
+    customerName: "Sample Buyer",
+    phone: "9123456789",
+    source: "PHONE",
+    items: [{ quantity: "1", itemDescription: "Sheet", uom: "KG" }],
+  };
+  const alternatePhone = "9234567890";
+  const parsed = leadCreateSchema.parse({ ...lead, alternatePhone });
+  assert.equal(parsed.phone, lead.phone);
+  assert.equal(parsed.alternatePhone, alternatePhone);
+  assert.equal(leadCreateSchema.parse(lead).alternatePhone, undefined);
+  assert.equal(leadCreateSchema.safeParse({ ...lead, alternatePhone: "" }).success, true);
+  assert.equal(leadCreateSchema.safeParse({ ...lead, alternatePhone: "92345" }).success, false);
+
+  for (const value of ["92345", alternatePhone, ""]) {
+    const draft = leadDraftUpsertSchema.parse({ formSnapshot: {}, alternatePhone: value });
+    assert.equal(draft.alternatePhone, value);
+  }
+});
 
 test("verification requires quantity & UOM confirmation and keeps notes optional", () => {
   const checks = { quantityConfirmed: true } as const;
@@ -118,7 +139,6 @@ test("lead dropdown and save support same-name legacy and simple products, with 
   const { randomUUID } = await import("node:crypto");
   const { leadProductCatalog } = await import("./queries");
   const { createLeadManual } = await import("./commands");
-  const { leadCreateSchema } = await import("@/lib/schemas");
   const { prisma, normalizeDatabaseUrl } = await import("@/db");
   const { resolveProductFieldConfig } = await import("@/lib/domain/product-spec-fields");
   const plantId = randomUUID();

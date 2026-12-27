@@ -10,7 +10,7 @@ import { directoryEntry, type DirectoryRoute } from "./entry";
 
 export default async function UserDetailPage(route: DirectoryRoute) {
   const session = await requirePage("user.manage");
-  const { id, contact, user } = await directoryEntry(route, session.plantIds);
+  const { id, contact, user } = await directoryEntry(route, session);
   const employee = user?.employee;
   const name = contact?.name ?? user?.name ?? "";
   const phone = contact?.phone || user?.phone?.trim() || employee?.phone?.trim();

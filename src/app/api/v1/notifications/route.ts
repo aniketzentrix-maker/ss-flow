@@ -1,4 +1,4 @@
-import { prisma } from "@/db";
+import { listNotifications, unreadCount } from "@/lib/queries";
 import { requireUser } from "@/lib/access";
 import { assertSameOrigin, jsonData, jsonError } from "@/lib/api";
 import { when } from "@/lib/format";
@@ -11,20 +11,8 @@ export async function GET(request: Request) {
     const take = Number.isFinite(takeRaw) ? Math.min(Math.max(Math.trunc(takeRaw), 1), 30) : 8;
 
     const [unread, rows] = await Promise.all([
-      prisma.notification.count({ where: { userId: session.userId, readAt: null } }),
-      prisma.notification.findMany({
-        where: { userId: session.userId },
-        orderBy: { createdAt: "desc" },
-        take,
-        select: {
-          id: true,
-          title: true,
-          body: true,
-          href: true,
-          readAt: true,
-          createdAt: true,
-        },
-      }),
+      unreadCount(session),
+      listNotifications(session, take),
     ]);
 
     return jsonData({

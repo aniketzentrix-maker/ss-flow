@@ -50,6 +50,7 @@ export async function findDuplicateMatches(
     email?: string | null;
     gstin?: string | null;
     excludeLeadId?: string;
+    scope?: Prisma.LeadWhereInput;
   },
 ): Promise<DuplicateMatch[]> {
   const phoneNormalized = normalizePhone(input.phone);
@@ -69,6 +70,7 @@ export async function findDuplicateMatches(
   const openLeads = await db.lead.findMany({
     where: {
       plantId,
+      AND: input.scope,
       deletedAt: null,
       status: { notIn: ["CONVERTED", "LOST", "REJECTED"] },
       ...(input.excludeLeadId ? { id: { not: input.excludeLeadId } } : {}),

@@ -23,7 +23,7 @@ function resolveNotificationHref(href: string | null) {
 
 export default async function NotificationsPage() {
   const session = await requirePage();
-  const rows = await listNotifications(session.userId);
+  const rows = await listNotifications(session);
   return (
     <div>
       <PageHeader

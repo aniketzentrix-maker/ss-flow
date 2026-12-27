@@ -60,7 +60,7 @@ export function LeadListFilters({ products, employees, selectedStatus, available
         </select>
       </label>
       <label className="grid gap-1 text-sm">
-        <span className="font-medium">Assignee</span>
+        <span className="font-medium">Created by</span>
         <select
           className={controlClass}
           name="assigneeId" defaultValue={params.get("assigneeId") ?? ""}

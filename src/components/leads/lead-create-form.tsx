@@ -1,5 +1,7 @@
 "use client";
 
+import { savePricing } from "./save-pricing";
+
 import { formatShortInputDate } from "@/lib/format";
 
 import Link from "next/link";
@@ -1627,6 +1629,7 @@ type LeadFormCustomer = {
 };
 
 export function LeadCreateForm({
+  canDirectOrder = false,
   customers,
   employees,
   defaultAssigneeId = "",
@@ -1644,6 +1647,7 @@ export function LeadCreateForm({
   appendLeadNumber,
   appendCustomerHint,
 }: {
+  canDirectOrder?: boolean;
   customers: LeadFormCustomer[];
   employees: { id: string; name: string }[];
   defaultAssigneeId?: string;
@@ -1664,6 +1668,68 @@ export function LeadCreateForm({
   const { error, success, pending } = usePost();
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
+  type DirectJob = {
+    id: string; key: string; stage: "generate" | "send" | "order" | "done";
+    email?: string; updatedAt?: string; total?: string; number?: string;
+  };
+  const [directJob, setDirectJob] = useState<DirectJob | null>(null);
+  const [directError, setDirectError] = useState("");
+  const recoveryKey = "direct-order:" + autosaveUserHint;
+  useEffect(() => {
+    if (isAppendMode || initialDraftId || !canDirectOrder || location.hash !== "#direct-order") return;
+    try {
+      const saved = sessionStorage.getItem(recoveryKey);
+      if (saved) {
+        const job = JSON.parse(saved) as DirectJob;
+        queueMicrotask(() => setDirectJob(job));
+      }
+    } catch { /* Storage may be unavailable. */ }
+  }, [recoveryKey, canDirectOrder, isAppendMode, initialDraftId]);
+
+  function rememberJob(job: DirectJob) {
+    setDirectJob(job);
+    try {
+      sessionStorage.setItem(recoveryKey, JSON.stringify(job));
+      if (location.hash !== "#direct-order") history.replaceState(history.state, "", "/leads/new#direct-order");
+    } catch { /* Keep the in-memory retry available. */ }
+  }
+
+  async function runDirect(job: DirectJob) {
+    setSubmitting(true);
+    setDirectError("");
+    try {
+      while (job.stage !== "done") {
+        rememberJob(job);
+        const response = await fetch("/api/v1/leads/" + job.id + "/finalize-success", {
+          method: "POST",
+          headers: { "content-type": "application/json", "idempotency-key": job.key },
+          body: JSON.stringify({ mode: "sales_order", stage: job.stage, updatedAt: job.updatedAt }),
+        });
+        const json = await response.json().catch(() => null);
+        if (!response.ok || !json?.data) throw new Error(json?.error?.message ?? "The server did not confirm this step.");
+        const data = json.data;
+        if (job.stage === "generate") {
+          if (!data.updatedAt || !data.email || !data.total) throw new Error("Quotation details are missing.");
+          job = { ...job, stage: "send", email: data.email, total: data.total, updatedAt: data.updatedAt };
+          rememberJob(job);
+          if (!window.confirm("Email the quotation to " + job.email + " and create a draft sales order for INR " +
+            job.total + " without manager approval?")) return;
+        } else if (job.stage === "send") {
+          if (!data.emailed) throw new Error("Email delivery was not confirmed.");
+          job = { ...job, stage: "order" };
+        } else {
+          if (!data.salesOrderId || !data.salesOrderNumber) throw new Error("Sales order creation was not confirmed.");
+          rememberJob({ ...job, stage: "done", number: data.salesOrderNumber });
+          return;
+        }
+      }
+    } catch (error) {
+      setDirectError(error instanceof Error ? error.message : "Could not complete this step.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   const [quoteValidityHours, setQuoteValidityHours] = useState(
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
   );
@@ -1751,7 +1817,6 @@ export function LeadCreateForm({
       customerId: values.customerId || undefined,
       source: values.source,
       priority: values.priority,
-      assigneeId: values.assigneeId || undefined,
       notes: values.notes || undefined,
       attendedById: values.attendedById || undefined,
       result: values.result,
@@ -1766,7 +1831,7 @@ export function LeadCreateForm({
 
   const draftAutosave = useLeadDraftAutosave<FormValues>({
     watch: form.watch,
-    enabled: !submitting && !isAppendMode,
+    enabled: !submitting && !isAppendMode && !directJob,
     initialDraftId,
     userHint: autosaveUserHint,
     buildPayload: buildDraftPayload,
@@ -1995,7 +2060,7 @@ export function LeadCreateForm({
 
     setSubmitting(true);
     try {
-      const response = await fetch(`/api/v1/leads/${appendToLeadId}/items-add`, {
+      const response = await savePricing(`/api/v1/leads/${appendToLeadId}/items-add`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -2003,6 +2068,7 @@ export function LeadCreateForm({
         },
         body: JSON.stringify({ items: filledItems }),
       });
+      if (!response) return;
       const json = await response.json().catch(() => null);
       if (!response.ok) {
         toast.error(json?.error?.message ?? "Could not add products to this lead.");
@@ -2031,6 +2097,16 @@ export function LeadCreateForm({
     if (isAppendMode) {
       await submitAppendItems(values);
       return;
+    }
+    if (successMode === "sales_order") {
+      if (!canDirectOrder || values.result !== "SUCCESS") {
+        toast.error("You need direct sales order permission to use this option.");
+        return;
+      }
+      if (!values.email?.trim()) {
+        toast.error("Enter the customer email before creating a sales order.");
+        return;
+      }
     }
         const pendingRateCount = values.items.filter(
           (line) =>
@@ -2118,7 +2194,6 @@ export function LeadCreateForm({
           source: values.source,
           orderType: deriveLeadOrderTypeFromBusinessCategories(mappedItems, categories),
           priority: values.priority,
-          assigneeId: values.assigneeId || undefined,
           notes: values.notes.trim() || undefined,
           attendedById: values.attendedById || undefined,
           result: values.result,
@@ -2152,6 +2227,7 @@ export function LeadCreateForm({
         },
         body: JSON.stringify({
           ...payload,
+          directOrder: successMode === "sales_order",
           draftId: draftAutosave.draftId || payload.draftId || undefined,
         }),
       });
@@ -2166,17 +2242,17 @@ export function LeadCreateForm({
       const createKey = idempotencyKeyRef.current;
       idempotencyKeyRef.current = crypto.randomUUID();
 
-      // Success no longer auto-sends quotation / SO — only when user picks those actions.
+      if (successMode === "sales_order") {
+        await runDirect({ id: createdId, key: createKey, stage: "generate" });
+        return;
+      }
+
       const effectiveMode: "none" | "quotation" | "sales_order" = successMode;
 
       if (createdId && effectiveMode !== "none") {
         try {
           const finalized = await finalizeAfterCreate(createdId, effectiveMode, createKey);
-          if (effectiveMode === "sales_order" && finalized.salesOrderNumber) {
-            toast.success(
-              `Lead ${leadNumber || ""} created · Sales order ${finalized.salesOrderNumber}`,
-            );
-          } else if (finalized.pendingApproval) {
+          if (finalized.pendingApproval) {
             toast.success(
               `Lead ${leadNumber || ""} created · Quotation draft ${finalized.quotationNumber ?? ""} ready for approval`,
             );
@@ -2207,6 +2283,8 @@ export function LeadCreateForm({
   }
 
   const saveLabel = draftSaveStatusLabel(draftAutosave.status, draftAutosave.lastSavedAt);
+  const directLabels = { generate: "Generating quotation...", send: "Sending quotation...",
+    order: "Creating sales order...", done: "Quotation sent and sales order created" };
 
   return (
     <form
@@ -2222,6 +2300,7 @@ export function LeadCreateForm({
         ),
       )(event)}
     >
+      <fieldset disabled={Boolean(directJob)} className="space-y-5">
       {isAppendMode ? (
         <div className="rounded-[14px] border border-border bg-card px-4 py-3 text-sm text-muted">
           Adding products to{" "}
@@ -2435,16 +2514,6 @@ export function LeadCreateForm({
               )}
             </select>
           </LeadField>
-          <LeadField label="Assign to">
-            <select className={fieldClass} {...form.register("assigneeId")}>
-              <option value="">Unassigned</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </LeadField>
         </div>
         <div className="mt-4">
           <p className="mb-1.5 text-[13px] font-medium text-muted">Priority</p>
@@ -2585,14 +2654,23 @@ export function LeadCreateForm({
         </SectionCard>
       ) : null}
 
+      </fieldset>
       <FormFeedback error={error} success={success} />
+      {directJob && (
+        <div aria-live="polite" className="space-y-1 text-sm">
+          {directJob.email && <p>Quotation for {directJob.email} · INR {directJob.total}</p>}
+          {directJob.stage === "order" && <p>Quotation sent. Sales order is not yet confirmed.</p>}
+          {directError && <p role="alert" className="text-danger">{directError}</p>}
+          {!submitting && <Link className="underline" href={"/leads/" + directJob.id}>Open lead</Link>}
+        </div>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted">
           <RequiredAsterisk /> Required field
           {!isAppendMode && result === "SUCCESS" ? (
             <span className="mt-1 block text-xs text-info">
-              Result = Success: Create lead & sales order. Send quotation is optional — if you
-              skip it, only the sales order is created (quotation is not sent).
+              {canDirectOrder ? "Direct orders email the quotation and create a draft sales order without manager approval."
+                : "Direct sales orders require separate permission."}
             </span>
           ) : null}
         </p>
@@ -2612,30 +2690,23 @@ export function LeadCreateForm({
             >
               {submitting || pending ? "Saving…" : "Add products to lead"}
             </button>
-          ) : result === "SUCCESS" ? (
+          ) : result === "SUCCESS" || directJob ? (
             <>
-              <button
+              {canDirectOrder && <button
                 type="button"
-                disabled={submitDisabled}
+                disabled={directJob ? submitting || directJob.stage === "done" : submitDisabled}
                 title={!canSubmitLead ? "Fill all required fields (including unit price) to continue" : undefined}
-                className="inline-flex h-11 items-center justify-center rounded-[10px] border border-info bg-white px-5 text-sm font-semibold text-info transition hover:bg-info/5 disabled:cursor-not-allowed disabled:opacity-60"
+                className={`inline-flex h-11 items-center justify-center rounded-[10px] px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed ${directJob?.stage === "done" ? "bg-emerald-600" : "bg-info disabled:opacity-60"}`}
                 onClick={() =>
-                  void form.handleSubmit((values) => submitLead(values, "quotation"))()
+                  directJob ? void runDirect(directJob) : void form.handleSubmit((values) => submitLead(values, "sales_order"))()
                 }
               >
-                {submitting || pending ? "Saving…" : "Send quotation"}
-              </button>
-              <button
-                type="button"
-                disabled={submitDisabled}
-                title={!canSubmitLead ? "Fill all required fields (including unit price) to continue" : undefined}
-                className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() =>
-                  void form.handleSubmit((values) => submitLead(values, "sales_order"))()
-                }
-              >
-                {submitting || pending ? "Saving…" : "Create lead & sales order"}
-              </button>
+                {directJob ? directJob.stage === "done" ? directLabels.done + " · " + directJob.number
+                  : submitting ? directLabels[directJob.stage] : directError ? "Retry this step"
+                  : directJob.stage === "order" ? "Create sales order" : directJob.stage === "generate"
+                    ? "Generate quotation" : "Send quotation and create sales order"
+                  : submitting || pending ? "Saving…" : "Create lead & sales order"}
+              </button>}
             </>
           ) : (
             <button

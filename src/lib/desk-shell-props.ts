@@ -23,8 +23,8 @@ export async function loadDeskShellProps(session: SessionUser, mode: "desk" | "s
   const started = performance.now();
   // Bell only shows 8 notes — fetch 8, not 30.
   const [unread, notes, plantName, shifts] = await Promise.all([
-    unreadCount(session.userId).catch(() => 0),
-    listNotifications(session.userId, 8).catch(() => []),
+    unreadCount(session).catch(() => 0),
+    listNotifications(session, 8).catch(() => []),
     session.plantIds[0]
       ? plantNameForId(session.plantIds[0]).catch(() => null)
       : Promise.resolve(null),

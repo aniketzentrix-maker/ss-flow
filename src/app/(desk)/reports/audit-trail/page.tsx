@@ -32,7 +32,7 @@ export default async function AuditTrailPage({
     action: value("action"),
     resource: value("resource"),
   };
-  const rows = await reportAuditTrail(session.plantIds, filters);
+  const rows = await reportAuditTrail(session, filters);
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6">

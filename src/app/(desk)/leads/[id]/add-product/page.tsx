@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
 import { DeskFormPage } from "@/components/desk";
-import { requirePage } from "@/lib/access";
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { listLeadFormCustomers, listLeadFormEmployees, listUoms } from "@/lib/queries";
 import { leadDetail, leadProductCatalog } from "@/modules/leads/queries";
 
@@ -10,9 +10,9 @@ export default async function AddLeadProductPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await requirePage("lead.manage");
+  const session = await requireLeadPermission("lead.manage");
   const { id } = await params;
-  const lead = await leadDetail(id, session.plantIds);
+  const lead = await leadDetail(id, session, "manage");
   if (!lead) notFound();
   if (lead.status === "DRAFT") {
     redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);
@@ -28,7 +28,7 @@ export default async function AddLeadProductPage({
   }
 
   const [customers, employees, catalog, uoms] = await Promise.all([
-    listLeadFormCustomers(session.plantIds),
+    listLeadFormCustomers(session),
     listLeadFormEmployees(session.plantIds),
     leadProductCatalog(session.plantIds),
     listUoms(session.plantIds),

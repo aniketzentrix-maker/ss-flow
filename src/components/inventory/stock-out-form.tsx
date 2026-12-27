@@ -51,13 +51,22 @@ export function StockOutForm({ choices }: { choices: Choice[] }) {
             min="0.001" step="0.001" max={selected?.available} />
         </Field>
       </div>
-      <Field label="Destination" required>
+      <Field label="Issue to" required>
         <select className={controlClass} name="destination" required defaultValue="">
           <option value="">Select destination</option>
-          <option>Customer</option><option>Other</option>
+          <optgroup label="Departments">
+            <option value="RM">RM</option>
+            <option value="SL">SL</option>
+            <option value="ACC">ACC</option>
+            <option value="Laser">Laser</option>
+          </optgroup>
+          <optgroup label="Other destinations">
+            <option value="Customer">Customer</option>
+            <option value="Other">Other</option>
+          </optgroup>
         </select>
       </Field>
-      <Field label="Remarks"><textarea className={controlClass} name="remarks" maxLength={500} /></Field>
+      <Field label="Remarks" detail="Add the job, person, or reason for this issue."><textarea className={controlClass} name="remarks" maxLength={500} /></Field>
       <FormFeedback error={error} success={success} />
       <Button pending={pending} disabled={!selected}>Issue stock</Button>
     </form>

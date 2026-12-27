@@ -1,3 +1,4 @@
+import { hasLeadControl, isRecipient } from "@/modules/leads/access";
 import { catalogOptions } from "@/modules/masters/catalog-stock";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -48,10 +49,10 @@ export default async function LeadsPage({
   const special = ["OVERDUE", "UNCONFIRMED", "STALE"].includes(selectedStatus);
 
   const [stats, list, employees, drafts, discardedDrafts, products] = await Promise.all([
-    leadDashboardStats(plantIds, params.productId),
+    leadDashboardStats(session, plantIds, params.productId),
     discarded
       ? Promise.resolve({ rows: [] as LeadRow[], total: 0, page: 1, pageSize: 20 })
-      : listLeads({
+      : listLeads(session, {
           plantIds,
           productId: params.productId,
           q: params.q,
@@ -150,11 +151,17 @@ export default async function LeadsPage({
               { id: "source", header: "Source", cell: (row) => leadSourceLabel(row.source) },
               {
                 id: "assignee",
-                header: "Assigned",
+                header: "Created by",
                 cell: (row) => {
-                  const name = row.assignee?.name?.trim();
-                  if (!name) return "—";
-                  return name.toLowerCase() === "plant admin" ? "Admin" : name;
+                  const name = row.createdBy?.name?.trim();
+                  return (
+                    <div>
+                      {name?.toLowerCase() === "plant admin" ? "Admin" : name || "Unrecorded"}
+                      {row.transfers.length > 0 && (
+                        <p className="text-xs text-muted">Transferred to {row.transfers.map(t => t.user.name).join(", ")}</p>
+                      )}
+                    </div>
+                  );
                 },
               },
               {
@@ -195,7 +202,7 @@ export default async function LeadsPage({
                 id: "actions",
                 header: "Actions",
                 cell: (row) => (
-                  <LeadRowActions id={row.id} canDelete={canManage} />
+                  <LeadRowActions id={row.id} canDelete={isRecipient(session, row) || (canManage && hasLeadControl(session, row))} />
                 ),
               },
             ]}

@@ -79,6 +79,7 @@ async function assertDraftOwned(
   const draft = await tx.lead.findFirst({
     where: {
       id: draftId,
+      ...(session.roles.has("admin") ? {} : { createdById: session.userId }),
       plantId: { in: plantIds },
       deletedAt: null,
       status: "DRAFT",
@@ -107,10 +108,6 @@ export async function upsertLeadDraft(
     route: "lead.draft.upsert",
     key,
     run: async (tx) => {
-      if (input.assigneeId) {
-        const emp = await tx.employee.findFirst({ where: { id: input.assigneeId, plantId } });
-        if (!emp) throw new AppError(400, "VALIDATION", "Assignee not found.");
-      }
       if (input.attendedById) {
         const emp = await tx.employee.findFirst({ where: { id: input.attendedById, plantId } });
         if (!emp) throw new AppError(400, "VALIDATION", "Attended by employee not found.");
@@ -134,7 +131,7 @@ export async function upsertLeadDraft(
         source,
         orderType: normalizeLeadOrderType(input.orderType),
         priority,
-        assigneeId: input.assigneeId || session.employeeId || null,
+        assigneeId: session.employeeId,
         notes: input.notes?.trim() || null,
         queryDate: parseOptionalDate(input.queryDate),
         queryTime: (() => {
@@ -271,7 +268,8 @@ export async function listMyDiscardedLeadDrafts(session: SessionUser, page: numb
   const pageSize = 20;
   const q = filters.q?.trim();
   const where: Prisma.LeadWhereInput = {
-    plantId: { in: plantIds }, deletedAt: null, status: "DISCARDED", createdById: session.userId,
+    plantId: { in: plantIds }, deletedAt: null, status: "DISCARDED",
+    ...(session.roles.has("admin") ? {} : { createdById: session.userId }),
     ...await leadProductFilter(plantIds, filters.productId),
     source: filters.source || undefined, assigneeId: filters.assigneeId || undefined,
     OR: q ? [
@@ -317,6 +315,7 @@ export async function getLeadDraft(session: SessionUser, draftId: string) {
   const draft = await prisma.lead.findFirst({
     where: {
       id: draftId,
+      ...(session.roles.has("admin") ? {} : { createdById: session.userId }),
       plantId: { in: plantIds },
       deletedAt: null,
       status: "DRAFT",

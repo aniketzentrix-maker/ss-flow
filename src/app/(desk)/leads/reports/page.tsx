@@ -22,17 +22,18 @@ export default async function LeadReportsPage({
 
   const [report, employees] = await Promise.all([
     reportLeadAnalytics({
+      session,
       plantIds,
       assigneeId: scope.assigneeId,
       from: from && !Number.isNaN(from.getTime()) ? from : undefined,
       to: toEnd && !Number.isNaN(toEnd.getTime()) ? toEnd : undefined,
     }),
-    session.permissions.has("lead.manage")
+    !scope.scopedToSelf
       ? listEmployees(plantIds)
       : Promise.resolve([]),
   ]);
 
-  const canFilterAssignee = session.permissions.has("lead.manage");
+  const canFilterAssignee = !scope.scopedToSelf;
 
   return (
     <div className="mx-auto max-w-[1280px] space-y-6">
@@ -64,7 +65,7 @@ export default async function LeadReportsPage({
           </label>
         ) : null}
         {scope.scopedToSelf ? (
-          <p className="text-xs text-muted w-full">Showing your assigned leads only.</p>
+          <p className="text-xs text-muted w-full">Showing only leads you can access.</p>
         ) : null}
       </AutoFilters>
 

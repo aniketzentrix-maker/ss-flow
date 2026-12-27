@@ -1,3 +1,5 @@
+import type { SessionUser } from "@/lib/auth/session";
+import { leadScope } from "@/modules/leads/access";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/db";
@@ -8,7 +10,8 @@ export type DirectoryRoute = {
   searchParams: Promise<{ contact?: string | string[] }>;
 };
 
-export async function directoryEntry(route: DirectoryRoute, plantIds: string[]) {
+export async function directoryEntry(route: DirectoryRoute, session: SessionUser) {
+  const plantIds = session.plantIds;
   const [{ id: segment }, { contact }] = await Promise.all([route.params, route.searchParams]);
   // Older directory links used a colon, which Next may encode in route params.
   const legacy = /^(supplier|customer)(?::|%3a)(.+)$/i.exec(segment);
@@ -26,7 +29,7 @@ export async function directoryEntry(route: DirectoryRoute, plantIds: string[]) 
     const record = role === "supplier"
       ? await prisma.supplier.findFirst({ where: { ...scope, archivedAt: null } })
       : await prisma.customer.findFirst({ where: scope, include: {
-          leads: { where: { deletedAt: null, plantId: scope.plantId }, orderBy: { createdAt: "desc" }, take: 1,
+          leads: { where: leadScope(session), orderBy: { createdAt: "desc" }, take: 1,
             select: { phone: true, email: true, address: true, contactPerson: true } },
         } });
     if (!record) continue;

@@ -31,6 +31,7 @@ model User {
   notifications Notification[]
   leadsVerified   Lead[] @relation("LeadVerifiedBy")
   leadsConverted  Lead[] @relation("LeadConvertedBy")
+  leadTransfers   LeadTransfer[]
   leadsCreated    Lead[] @relation("LeadCreatedBy")
   leadActivities  LeadActivity[]
   leadStatusChanges LeadStatusHistory[]
@@ -1642,6 +1643,7 @@ model Lead {
   createdBy         User?     @relation("LeadCreatedBy", fields: [createdById], references: [id])
   salesOrder        SalesOrder? @relation("LeadSalesOrder", fields: [salesOrderId], references: [id])
   items             LeadItem[]
+  transfers         LeadTransfer[]
   activities        LeadActivity[]
   statusHistory     LeadStatusHistory[]
   customerNotifications CustomerNotification[]
@@ -1701,6 +1703,18 @@ model LeadItem {
   @@index([leadId])
   @@index([parentProductId])
   @@map("lead_items")
+}
+
+model LeadTransfer {
+  leadId String @map("lead_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([leadId, userId])
+  @@index([userId])
+  @@map("lead_transfers")
 }
 
 model LeadActivity {

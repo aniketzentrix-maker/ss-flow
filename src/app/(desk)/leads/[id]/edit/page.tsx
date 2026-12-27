@@ -1,8 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { DeskFormPage } from "@/components/desk";
+import { itemPricingVersion } from "@/modules/leads/quotations/pricing-guard";
 import { LeadEditForm } from "@/components/leads/lead-edit-form";
 import type { LeadRequestedItemDraft } from "@/components/leads/lead-requested-items-panel";
-import { requirePage } from "@/lib/access";
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
 import { listLeadFormCustomers, listLeadFormEmployees } from "@/lib/queries";
@@ -47,9 +48,9 @@ export default async function EditLeadPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await requirePage("lead.manage");
+  const session = await requireLeadPermission("lead.manage");
   const { id } = await params;
-  const lead = await leadDetail(id, session.plantIds);
+  const lead = await leadDetail(id, session, "manage");
   if (!lead) notFound();
   if (lead.status === "DRAFT") {
     redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);
@@ -62,7 +63,7 @@ export default async function EditLeadPage({
     !lead.salesOrder;
 
   const [customers, employees] = await Promise.all([
-    listLeadFormCustomers(session.plantIds),
+    listLeadFormCustomers(session),
     listLeadFormEmployees(session.plantIds),
   ]);
 
@@ -144,6 +145,8 @@ export default async function EditLeadPage({
       packing: item.packing ?? "",
       quantity,
       uom: item.uom,
+      pricingVersion: itemPricingVersion(item),
+      pricingBasis: item.pricingBasis,
       offerRate,
       gstPercent: `${gstPercent}%`,
       amountInclGstPcs: "—",

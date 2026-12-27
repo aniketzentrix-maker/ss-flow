@@ -45,11 +45,11 @@ export default async function StockOutPage({ searchParams }: { searchParams: Pro
     <DeskListShell title="Stock Out" detail="Issue available stock directly. For an issue already recorded against a job or dispatch, skip this entry."
       action={<CreateDialog label="Issue stock" title="Stock Out"><StockOutForm choices={choices} /></CreateDialog>}>
       <details className="rounded-xl border border-border bg-card p-4">
-        <summary className="cursor-pointer font-semibold text-accent">Issue material to a work order</summary>
-        <p className="my-3 text-sm">Only valued, QC-passed stock is eligible. Plant managers can approve opening values on older batch records.</p>
+        <summary className="cursor-pointer font-semibold text-accent">Production issue · link material to a work order</summary>
+        <p className="my-3 text-sm">Use this when production needs WIP tracking by work order and process. For a department issue to RM, SL, ACC, or Laser without a work order, use Issue stock above and select the department. Only valued, QC-passed stock is eligible here.</p>
         <PickPanel plantId={plantId} mode="issue"/>
       </details>
-      <ListingCards cards={[["Stock Out entries", list.total], ...["Production", "Customer", "Other"].map(
+      <ListingCards cards={[["Stock Out entries", list.total], ...["Production", "RM", "SL", "ACC", "Laser", "Customer", "Other"].map(
         (name): [string, number] => [name, list.counts?.[name] ?? 0])]} />
       <InventoryFilterBar action="/inventory/outward" fields={["q", "material", "from", "to"]} options={{ catalogProducts, plants: [], categories: [], grades: [], uoms: [] }} />
       <DataTable rows={list.rows} getRowKey={row => row.id} emptyTitle="No matching stock issues"

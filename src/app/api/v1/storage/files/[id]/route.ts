@@ -16,7 +16,7 @@ export async function GET(
     const plantIds = await plantIdsForSession(session);
     const { id } = await context.params;
 
-    const asset = await findFileAssetForAccess(id, plantIds);
+    const asset = await findFileAssetForAccess(id, session);
     if (!asset || (asset.module==="purchasing"
       ? !asset.plantId || !plantIds.includes(asset.plantId) || !["purchase.manage","purchase.view","purchase.approve"].some(p=>hasPermission(session,p))
       : !hasPermission(session,"lead.manage") && !hasPermission(session,"lead.view"))) throw new AppError(404, "NOT_FOUND", "File not found.");
@@ -47,15 +47,9 @@ export async function DELETE(
   try {
     assertSameOrigin(request);
     const session = await requireAnyPermission("lead.manage");
-    const plantIds = await plantIdsForSession(session);
     const { id } = await context.params;
-
-    const deleted = await deleteFileAssetById(id, plantIds);
+    const deleted = await deleteFileAssetById(id, session);
     if (!deleted) throw new AppError(404, "NOT_FOUND", "File not found.");
-    if (deleted.uploadedById && deleted.uploadedById !== session.userId) {
-      // Soft policy: allow plant managers with lead.manage to delete plant files.
-      // Stricter per-module ACL can be layered later.
-    }
 
     return jsonData({ id: deleted.id, deleted: true });
   } catch (error) {
