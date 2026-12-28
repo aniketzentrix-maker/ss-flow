@@ -1,5 +1,5 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { JobApprovalActions } from "@/components/job-approval-actions";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { EmptyState, TextLink } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
@@ -11,14 +11,14 @@ export default async function JobApprovalsPage() {
   const jobs = await listJobsPendingApproval(session.plantIds);
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Step approvals"
       detail="Operators mark each routing step complete in Shop. Approve here to close the step and unlock the next operation (Forming, Polishing, …). Admins and supervisors can approve."
     >
       {!jobs.length ? (
         <EmptyState title="Nothing waiting" detail="Submitted shop steps will appear here for approval." />
       ) : (
-        <DataTable
+        <RecordList boardBy="status" pageSearch
           columns={[
             { id: "job", header: "Job step", cell: (row) => (
               <div>
@@ -40,6 +40,7 @@ export default async function JobApprovalsPage() {
             },
             {
               id: "operator",
+              group: row => row.assignee?.name ?? "Unassigned",
               header: "Operator",
               cell: (row) => row.assignee?.name ?? "—",
             },
@@ -50,6 +51,7 @@ export default async function JobApprovalsPage() {
             },
             {
               id: "status",
+              group: row => labelFor(row.status),
               header: "Status",
               cell: (row) => (
                 <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} />
@@ -72,6 +74,6 @@ export default async function JobApprovalsPage() {
           getRowHref={(row) => `/jobs/${row.id}`}
         />
       )}
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

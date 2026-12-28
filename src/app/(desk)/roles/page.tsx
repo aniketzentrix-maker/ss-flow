@@ -1,6 +1,7 @@
 import { AutoFilters } from "@/components/auto-filters";
 import { Plus } from "lucide-react";
-import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
+import { DeskPrimaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { listRoles } from "@/modules/rbac/roles";
 import Link from "next/link";
@@ -16,7 +17,7 @@ export default async function RolesPage({
   const { rows, total, pageSize } = await listRoles(session, { q, page, pageSize: 25 });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Roles & permissions"
       detail="System roles bundle permissions for login accounts. Assign roles on the Users or Employee screens."
       action={
@@ -33,14 +34,14 @@ export default async function RolesPage({
           className="h-11 min-w-[200px] flex-1 rounded-[10px] border border-border px-3 text-sm"
         />
       </AutoFilters>
-      <DataTable
+      <RecordList<(typeof rows)[number]> boardBy="type"
         columns={[
           { id: "code", header: "Code", cell: (row) => row.code },
           { id: "name", header: "Name", cell: (row) => row.name },
-          { id: "type", header: "Type", cell: (row) => (row.isSystem ? "System" : "Custom") },
+          { id: "type", header: "Type", group: row => row.isSystem ? "System" : "Custom", cell: (row) => (row.isSystem ? "System" : "Custom") },
           { id: "perms", header: "Permissions", cell: (row) => row._count.permissions },
           { id: "users", header: "Users", cell: (row) => row._count.users },
-          { id: "status", header: "Status", cell: (row) => (row.isActive ? "Active" : "Inactive") },
+          { id: "status", header: "Status", group: row => row.isActive ? "Active" : "Inactive", cell: (row) => (row.isActive ? "Active" : "Inactive") },
         ]}
         rows={rows}
         getRowKey={(row) => row.id}
@@ -70,6 +71,6 @@ export default async function RolesPage({
           ) : null}
         </div>
       ) : null}
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

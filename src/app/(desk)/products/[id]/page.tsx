@@ -1,6 +1,7 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import Link from "next/link";
 import { Layers, Pencil } from "lucide-react";
-import { DeskFormPage, DeskSecondaryCta } from "@/components/desk";
+import { DeskSecondaryCta } from "@/components/desk";
 import { BusinessKindBadge } from "@/components/masters/business-kind-badge";
 import { requirePage } from "@/lib/access";
 import { businessKindFromCategory } from "@/lib/domain/business-categories";
@@ -14,7 +15,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
   if (!product) notFound();
   const showBom = product.category === "utensil" || product.productType === "finished";
   return (
-    <DeskFormPage title={product.name} detail={product.code} backHref="/products" backLabel="Back to products">
+    <RecordPage title={product.name} detail={product.code} backHref="/products" backLabel="Back to products">
       <div className="mb-4 flex flex-wrap justify-end gap-2">
         {showBom ? (
           <DeskSecondaryCta href={`/products/${id}/bom`} icon={Layers}>
@@ -65,6 +66,6 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           <dd className="mt-1 text-sm">{product.description ?? "—"}</dd>
         </div>
       </dl>
-    </DeskFormPage>
+    </RecordPage>
   );
 }

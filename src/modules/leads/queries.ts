@@ -225,6 +225,8 @@ export async function leadProductCatalog(plantIds: string[]) {
 }
 
 export type LeadListFilters = {
+  assignedEmployeeId?: string;
+  createdRange?: { gte?: Date; lt?: Date };
   productId?: string;
   plantIds: string[];
   q?: string;
@@ -296,6 +298,8 @@ export async function listLeads(session: SessionUser, filters: LeadListFilters) 
     ...(filters.status ? { status: filters.status } : { status: { notIn: ["DRAFT", "DISCARDED"] } }),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.assigneeId ? { createdBy: { employee: { id: filters.assigneeId } } } : {}),
+    ...(filters.assignedEmployeeId ? { assigneeId: filters.assignedEmployeeId } : {}),
+    ...(filters.createdRange ? { createdAt: filters.createdRange } : {}),
     ...(filters.overdueFollowUp
       ? {
           nextFollowUpAt: { lt: new Date() },

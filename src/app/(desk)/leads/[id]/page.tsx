@@ -16,10 +16,10 @@ import {
   SectionCard,
   StatusBadge,
   StatusHistoryList,
-  Timeline,
 } from "@/components/detail";
 import { DeskPageLabel } from "@/components/desk-page-label";
-import { LeadDetailHeader } from "@/components/leads/lead-detail-header";
+import { ActivityTimeline, FormView, StatusBar } from "@/components/erp";
+import { LeadActivityForm } from "@/components/leads/lead-activity-form";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import {
@@ -58,7 +58,7 @@ import { lostReasonLabel } from "@/modules/leads/lost-reason";
 import {
   leadCanConvert,
   leadCanVerify,
-  leadPriorityLabel,
+  leadPriorityLabel, leadStatusLabel, leadSourceLabel,
 } from "@/modules/leads/status";
 import { prisma } from "@/db";
 import { extractLaserCostingFromSpecs } from "@/lib/domain/laser-cut-costing";
@@ -687,36 +687,148 @@ export default async function LeadDetailPage({
     user: history.changedBy.name,
   }));
 
-  return (
-    <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
-      <DeskPageLabel label={lead.leadNumber} />
-      <LeadDetailHeader
-        leadNumber={lead.leadNumber}
-        status={lead.status}
-        source={lead.source}
-        priority={lead.priority}
-        createdAt={lead.createdAt}
-        salesOrder={lead.salesOrder}
-        canResumeDraft={canManageLead && lead.status === "DRAFT"}
-        resumeHref={
-          lead.status === "DRAFT"
-            ? `/leads/new?draftId=${encodeURIComponent(lead.id)}`
-            : undefined
-        }
-      />
 
-      <LeadStageTracker status={lead.status} history={statusHistory} />
-      {staleLevel !== "none" || followUpOverdue ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
-          <LeadStaleBadge level={staleLevel} />
-          {followUpOverdue ? (
-            <span className="text-xs font-semibold text-danger">
-              Next follow-up overdue
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+  const downloads = (
+    <LeadSentQuotationDownloads
+      quotations={sentQuotations.map((quote) => ({
+        id: quote.id,
+        quotationNumber: quote.quotationNumber,
+        version: quote.version,
+        status: quote.status,
+        sentAt: quote.sentAt.toISOString(),
+        sentVia: quote.sentVia,
+        total: quote.total.toString(),
+      }))}
+    />
+  );
+  const general = (
+        <SectionCard
+          title="Customer & contact"
+          action={
+            canEditCustomer ? (
+              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
+            ) : undefined
+          }
+        >
+          <FieldGrid
+            fields={[
+              { label: "Customer / company", value: companyName },
+              {
+                label: "Contact person",
+                value: contactName,
+                subline: lead.contactDesignation || undefined,
+              },
+              {
+                label: "Phone / email",
+                value: lead.phone ? (
+                  <a href={`tel:${lead.phone}`} className="hover:underline">
+                    {lead.phone}
+                  </a>
+                ) : undefined,
+                subline: lead.email ? (
+                  <a href={`mailto:${lead.email}`} className="hover:underline">
+                    {lead.email}
+                  </a>
+                ) : undefined,
+              },
+              {
+                label: "Customer record",
+                value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
+                subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
+              },
+              {
+                label: "Customer type",
+                value: customerTypeLabel(lead.customerType),
+                subline:
+                  isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
+                    ? `Advance ₹${lead.advancePayment.toString()}`
+                    : undefined,
+              },
+              { label: "Alternate phone", value: lead.alternatePhone },
+              { label: "Created by", value: lead.createdBy?.name || "Website" },
+              { label: "Assigned to", value: lead.assignee?.name || "Unassigned" },
+              { label: "Transferred to", value: lead.transfers.map(t => t.user.name).join(", ") || "—" },
+              { label: "Next follow-up", value: lead.nextFollowUpAt ? when(lead.nextFollowUpAt) : "—" },
+              { label: "Address", value: lead.address },
+              {
+                label: "Enquiry date / time",
+                value: [
+                  lead.queryDate && formatDate(lead.queryDate),
+                  lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
+                ].filter(Boolean).join(" · "),
+              },
+            ]}
+          />
+        </SectionCard>
+  );
+  const products = (
+        <SectionCard
+          title="Required items"
+          count={lead.items.length}
+          action={
+            canEditRequestedItems ? (
+              <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
+            ) : undefined
+          }
+        >
+          <LeadRequestedItemsPanel
+            leadId={lead.id}
+            canEdit={canEditRequestedItems}
+            items={editableItems}
+          />
+        </SectionCard>
+  );
+  const activities = <div className="grid gap-4 lg:grid-cols-2">
+    <SectionCard title="Activity history" count={lead.activities.length}>
+      {!lead.activities.length && <p className="text-sm text-muted">No activities yet.</p>}
+      <ActivityTimeline entries={lead.activities.map(item => ({
+        id: item.id,
+        heading: labelFor(item.activityType) + " · " + item.performedBy.name,
+        time: when(item.createdAt),
+        content: <><p className="whitespace-pre-wrap">{item.description}</p>
+          {item.nextFollowUpAt && <p className="text-xs text-muted">Follow-up {when(item.nextFollowUpAt)}</p>}</>,
+      }))} />
+    </SectionCard>
+    <SectionCard title="Status history" count={lead.statusHistory.length}>
+      <StatusHistoryList items={statusHistory} />
+    </SectionCard>
+  </div>;
+  return <div className="min-w-0 break-words">
+    <DeskPageLabel label={lead.leadNumber} />
+    <FormView fullWidth title={lead.leadNumber + " · " + companyName}
+      detail={leadSourceLabel(lead.source) + " · " + leadPriorityLabel(lead.priority) + " priority · Created " + when(lead.createdAt)}
+      status={<StatusBar current={lead.status} stages={[{ id: lead.status, label: leadStatusLabel(lead.status) }]} />}
+      primary={<>
+        {canEditCustomer && <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>}
+        {canManageLead && lead.status === "DRAFT" && <DetailActionLink href={`/leads/new?draftId=${encodeURIComponent(lead.id)}`}>Resume lead</DetailActionLink>}
+      </>}
+      smartButtons={<>
+        {lead.salesOrder ? <DetailActionLink href={`/sales/${lead.salesOrder.id}`}>{lead.salesOrder.number || "View sales order"}</DetailActionLink>
+          : <span className="mr-auto self-center text-xs text-muted">No linked sales order yet</span>}
+      </>}
+      tabs={[
+        { id: "general", label: "General information", content: general },
+        { id: "products", label: "Products and specifications", shortcut: { label: "Products", count: lead.items.length }, content: products },
+        { id: "quotes", label: "Quotations", shortcut: { label: "Sent quotations", count: sentQuotations.length }, content: <>
+          <p className="mb-3 text-sm text-muted">Use the Quotations button to open drafts, approvals and sending options.</p>
+            {sentQuotations.length ? downloads : <p className="text-sm">No sent quotations.</p>}
 
+        </> },
+        { id: "activity", label: "Activities", shortcut: { label: "Recent activities", count: lead.activities.length }, content: activities },
+        { id: "notes", label: "Internal notes", content: (
+          <div className="mt-3 grid gap-4 border-t border-border pt-3 sm:grid-cols-2">
+            <div className="min-w-0">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Office remarks</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.officeRemarks || "—"}</p>
+            </div>
+          </div>
+        ) },
+      ]}>
+      <div className="space-y-3">
       <div className="lead-action-buttons flex flex-wrap gap-2">
         <Suspense
           fallback={
@@ -726,19 +838,7 @@ export default async function LeadDetailPage({
           }
         >
           <LeadQuotationsDialog>
-            {sentQuotations.length ? (
-              <LeadSentQuotationDownloads
-                quotations={sentQuotations.map((quote) => ({
-                  id: quote.id,
-                  quotationNumber: quote.quotationNumber,
-                  version: quote.version,
-                  status: quote.status,
-                  sentAt: quote.sentAt.toISOString(),
-                  sentVia: quote.sentVia,
-                  total: quote.total.toString(),
-                }))}
-              />
-            ) : null}
+            {sentQuotations.length ? downloads : null}
             <LeadQuotationsPanel
               key={JSON.stringify([lead.email, lead.phoneNormalized || lead.phone || lead.customer?.phone, editableItems.map(i => i.pricingVersion)])}
               leadId={lead.id}
@@ -979,110 +1079,22 @@ export default async function LeadDetailPage({
             <p className="text-sm">Converted {when(lead.convertedAt)}</p>
           ) : null}
         </CreateDialog>
-        <CreateDialog secondary label="History" title="Lead history">
-          <div className="grid gap-[18px] lg:grid-cols-2">
-            <SectionCard
-              title="Activity history"
-              count={lead.activities.length}
-            >
-              <Timeline
-                items={lead.activities.map((activity) => ({
-                  title: labelFor(activity.activityType),
-                  description: activity.description,
-                  date: activity.createdAt,
-                  user: activity.performedBy.name,
-                }))}
-              />
-            </SectionCard>
-            <SectionCard
-              title="Status history"
-              count={lead.statusHistory.length}
-            >
-              <StatusHistoryList items={statusHistory} />
-            </SectionCard>
-          </div>
-        </CreateDialog>
+
+        {canManageLead && !dealClosed && !["DRAFT", "DISCARDED"].includes(lead.status) &&
+          <CreateDialog secondary label="Log activity" title="Log activity"><LeadActivityForm id={lead.id} /></CreateDialog>}
       </div>
-      <div className="grid min-w-0 grid-cols-1 gap-4">
-        <SectionCard
-          title="Customer & contact"
-          action={
-            canEditCustomer ? (
-              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
-            ) : undefined
-          }
-        >
-          <FieldGrid
-            fields={[
-              { label: "Customer / company", value: companyName },
-              {
-                label: "Contact person",
-                value: contactName,
-                subline: lead.contactDesignation || undefined,
-              },
-              {
-                label: "Phone / email",
-                value: lead.phone ? (
-                  <a href={`tel:${lead.phone}`} className="hover:underline">
-                    {lead.phone}
-                  </a>
-                ) : undefined,
-                subline: lead.email ? (
-                  <a href={`mailto:${lead.email}`} className="hover:underline">
-                    {lead.email}
-                  </a>
-                ) : undefined,
-              },
-              {
-                label: "Customer record",
-                value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
-                subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
-              },
-              {
-                label: "Customer type",
-                value: customerTypeLabel(lead.customerType),
-                subline:
-                  isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
-                    ? `Advance ₹${lead.advancePayment.toString()}`
-                    : undefined,
-              },
-              { label: "Address", value: lead.address },
-              {
-                label: "Enquiry date / time",
-                value: [
-                  lead.queryDate && formatDate(lead.queryDate),
-                  lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
-                ].filter(Boolean).join(" · "),
-              },
-            ]}
-          />
-          <div className="mt-3 grid gap-4 border-t border-border pt-3 sm:grid-cols-2">
-            <div className="min-w-0">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Office remarks</h3>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.officeRemarks || "—"}</p>
-            </div>
-          </div>
-        </SectionCard>
-        <SectionCard
-          title="Required items"
-          count={lead.items.length}
-          action={
-            canEditRequestedItems ? (
-              <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
-            ) : undefined
-          }
-        >
-          <LeadRequestedItemsPanel
-            leadId={lead.id}
-            canEdit={canEditRequestedItems}
-            items={editableItems}
-          />
-        </SectionCard>
+      <LeadStageTracker status={lead.status} history={statusHistory} />
+      {staleLevel !== "none" || followUpOverdue ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+          <LeadStaleBadge level={staleLevel} />
+          {followUpOverdue ? (
+            <span className="text-xs font-semibold text-danger">
+              Next follow-up overdue
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       </div>
-    </div>
-  );
+    </FormView>
+  </div>;
 }

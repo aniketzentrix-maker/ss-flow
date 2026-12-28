@@ -1,5 +1,5 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -20,7 +20,7 @@ export default async function ReservationsPage({
   const [list, options] = await Promise.all([listReservations(filters), inventoryFilterOptions(plantIds)]);
 
   return (
-    <DeskListShell title="Stock reservations" detail="Available quantity is reduced when stock is reserved for a sales order or job. QC-hold and rejected buckets cannot be reserved.">
+    <ModuleListPage title="Stock reservations" detail="Available quantity is reduced when stock is reserved for a sales order or job. QC-hold and rejected buckets cannot be reserved.">
       <InventoryCards label="Reservations" list={list} />
       <InventoryFilterBar
         action="/inventory/reservations"
@@ -31,7 +31,7 @@ export default async function ReservationsPage({
           { value: "issued", label: "Issued" },
         ]}
       />
-      <DataTable
+      <RecordList boardBy="status"
         columns={[
           { id: "when", header: "When", cell: (row) => when(row.when) },
           { id: "material", header: "Material", cell: (row) => `${row.material} (${row.code})` },
@@ -40,7 +40,7 @@ export default async function ReservationsPage({
           { id: "location", header: "Location", cell: (row) => row.location },
           { id: "qty", header: "Qty", cell: (row) => formatQty(row.qty, row.uom) },
           { id: "ref", header: "Reference", cell: (row) => row.salesOrder ?? `${row.referenceType}` },
-          { id: "status", header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
+          { id: "status", group: row => labelFor(row.status), header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
         ]}
         rows={list.rows}
         getRowKey={(row) => row.id}
@@ -49,6 +49,6 @@ export default async function ReservationsPage({
         emptyDetail="Reservations appear when planning allocates available stock to a job or sales order."
       />
       <InventoryPager action="/inventory/reservations" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

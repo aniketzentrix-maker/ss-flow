@@ -1,5 +1,5 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { notFound } from "next/navigation";
-import { DeskFormPage } from "@/components/desk";
 import { TransferActionForm } from "@/components/inventory/inter-factory-forms";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -15,7 +15,7 @@ export default async function TransferDetailPage({ params }: { params: Promise<{
   const canAct = session.permissions.has("inventory.move");
 
   return (
-    <DeskFormPage
+    <RecordPage
       title={`Transfer ${transfer.id.slice(0, 8)}`}
       detail={`${transfer.sourcePlant.name} → ${transfer.destinationPlant.name}`}
       backHref="/inventory/transfer"
@@ -47,6 +47,6 @@ export default async function TransferDetailPage({ params }: { params: Promise<{
           <TransferActionForm transferId={transfer.id} mode="receive" defaultQty={transfer.dispatchedQty.toString()} />
         </div>
       ) : null}
-    </DeskFormPage>
+    </RecordPage>
   );
 }

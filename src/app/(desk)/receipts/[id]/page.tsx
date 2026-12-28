@@ -1,3 +1,4 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { ReasonAction } from "@/components/inventory/lot-controls";
 import { FieldGrid, SectionCard } from "@/components/detail";
 import { DeskPageLabel } from "@/components/desk-page-label";
@@ -9,7 +10,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertCallout } from "@/components/alert-callout";
 import { IdAction } from "@/components/forms";
-import { PageHeader } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requireAnyPage } from "@/lib/access";
 import { formatQty, money, labelFor, toneFor, when } from "@/lib/format";
@@ -42,13 +42,11 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const hasFactoryMismatch = receipt.intendedPlantId && receipt.intendedPlantId !== receipt.plantId;
 
   return (
-    <div className="space-y-5">
-      <DeskPageLabel label={receipt.number} />
-      <PageHeader
+    <RecordPage
         title={receipt.number}
         detail={"Stock In / " + receipt.plant.name}
-        action={<StatusBadge label={receipt.status === "posted" ? "Confirmed" : labelFor(receipt.status)} tone={toneFor(receipt.status)} />}
-      />
+        action={<StatusBadge label={receipt.status === "posted" ? "Confirmed" : labelFor(receipt.status)} tone={toneFor(receipt.status)} />}>
+      <DeskPageLabel label={receipt.number} />
       {hasFactoryMismatch && (
         <AlertCallout className="p-4" role="alert">
           <p className="font-semibold">Factory Mismatch</p>
@@ -153,6 +151,6 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           <IdAction url={`/api/v1/purchasing/receipts/${receipt.id}/post`} label="Post to inventory" />
         ) : null}
       </div>}
-    </div>
+    </RecordPage>
   );
 }

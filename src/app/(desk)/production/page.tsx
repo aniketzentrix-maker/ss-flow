@@ -1,3 +1,6 @@
+import { listSize } from "@/lib/listing";
+import { ListingPagination } from "@/components/listing-pagination";
+import { ListContext, ModuleHeader, RecordList } from "@/components/erp/module-pages";
 import { Planner } from "@/components/inventory/production-panels";
 import { primaryPlant } from "@/lib/access";
 import { catalogStock } from "@/modules/masters/catalog-stock";
@@ -7,14 +10,14 @@ import { prisma } from "@/db";
 import type { Prisma } from "@prisma/client";
 import { ProductionForm } from "@/components/forms";
 import { CreateDialog } from "@/components/create-dialog";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { formatQty, labelFor, toneFor } from "@/lib/format";
 import { availableBatches, listMaterials } from "@/lib/queries";
 
 export default async function ProductionPage({ searchParams }: {
-  searchParams: Promise<{ q?: string; status?: string; stage?: string; page?: string; overdue?: string }>;
+  searchParams: Promise<{ pageSize?: string; sort?: string; dir?: string; q?: string; status?: string; stage?: string; page?: string; overdue?: string }>;
 }) {
   const session = await requirePage("production.manage");
   const params = await searchParams;
@@ -41,10 +44,14 @@ export default async function ProductionPage({ searchParams }: {
       q ? { OR: [{ number: query }, { product: { name: query } }] } : {},
     ],
   };
-  const url = (p: number) => "?" + new URLSearchParams({ page: String(p), status, stage, q, overdue: overdue ? "1" : "" });
+  const pageSize = listSize(params.pageSize, 25);
+  const totalForPage = (groups: { _count: number }[]) => groups.reduce((sum, row) => sum + row._count, 0);
+  const dir = params.dir === "asc" ? "asc" as const : "desc" as const;
+  const orderBy = params.sort === "number" ? { number: dir }
+    : params.sort === "status" ? { status: dir } : { createdAt: dir };
   const [orders, totals, lateCount, stages, statuses, materials, batches] = await Promise.all([
     prisma.productionOrder.findMany({ where, include: { product: true },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 26, skip: (page - 1) * 25 }),
+      orderBy: [orderBy, { id: "desc" }], take: pageSize, skip: (page - 1) * pageSize }),
     prisma.productionOrder.groupBy({ by: ["status"], where, _count: true, orderBy: { status: "asc" } }),
     prisma.productionOrder.count({ where: { AND: [where, late] } }),
     prisma.jobCard.groupBy({ by: ["name", "status", "uom"], where: { ...scope, ...jobFilter, productionOrder: where },
@@ -55,8 +62,8 @@ export default async function ProductionPage({ searchParams }: {
     availableBatches(session.plantIds, true),
   ]);
   return (
-    <div>
-      <PageHeader
+    <div className="space-y-3">
+      <ModuleHeader
         title="Production"
         detail="Plan process work orders for batch production or release a job card order."
         action={
@@ -82,39 +89,33 @@ export default async function ProductionPage({ searchParams }: {
           {statuses.map(row => <option key={row.status} value={row.status}>{labelFor(row.status)}</option>)}
         </select>
         <label><input type="checkbox" name="overdue" defaultChecked={overdue} value="1" /> Overdue</label>
+        <ListContext query={params} />
       </AutoFilters>
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          ["Total orders",totals.reduce((sum,row) => sum + row._count, 0)],
+          ["Total orders",totalForPage(totals)],
           ["Overdue",lateCount],
           ...totals.map(row => [labelFor(row.status),row._count]),
-        ].map(([label,value]) => <article key={label} className="rounded-xl border border-border bg-card p-4">
-          <p className="text-sm text-muted">{label}</p><strong className="text-2xl">{value}</strong>
+        ].map(([label,value]) => <article key={label} className="rounded-md border border-border bg-card p-3">
+          <p className="text-sm text-muted">{label}</p><strong className="text-lg">{value}</strong>
         </article>)}
       </div>
-      <SimpleTable
+      <RecordList boardBy="status" rows={orders} getRowKey={order => order.id}
+        getRowHref={order => "/production/" + order.id}
         emptyTitle="No production orders"
         emptyDetail="A production order needs available stock. Create one after incoming QC has released a coil."
-        columns={["Number", "Product", "Input", "Target","Completed", "Status"]}
-        rowKeys={orders.slice(0,25).map((order) => order.id)}
-        rowHrefs={orders.slice(0,25).map((order) => `/production/${order.id}`)}
-        rows={orders.slice(0,25).map((order) => [
-          order.number,
-          catalog.byMaterial.get(order.productId)!.name,
-          formatQty(order.inputQty, order.stagePlan?"KG":order.uom),
-          formatQty(order.targetQty, order.uom),
-          formatQty(order.completedQty, order.uom),
-          <StatusBadge
-            key={order.id}
-            label={labelFor(order.status)}
-            tone={toneFor(order.status)}
-          />,
-        ])}
-      />
-      <nav className="my-4 flex justify-end gap-4 text-sm text-accent">
-        {page > 1 && <Link href={url(page-1)}>Previous</Link>}
-        {orders.length > 25 && <Link href={url(page+1)}>Next</Link>}
-      </nav>
+        columns={[
+          { id: "number", header: "Number", sortKey: "number", cell: row => row.number },
+          { id: "product", header: "Product", group: row => catalog.byMaterial.get(row.productId)!.name,
+            cell: row => catalog.byMaterial.get(row.productId)!.name },
+          { id: "input", header: "Input", cell: row => formatQty(row.inputQty, row.stagePlan ? "KG" : row.uom) },
+          { id: "target", header: "Target", cell: row => formatQty(row.targetQty, row.uom) },
+          { id: "completed", header: "Completed", cell: row => formatQty(row.completedQty, row.uom) },
+          { id: "status", header: "Status", sortKey: "status", group: row => labelFor(row.status),
+            cell: row => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
+        ]} />
+      <ListingPagination path="/production" filters={params} page={page} pageSize={pageSize}
+        total={totalForPage(totals)} sizes={[10, 25, 50]} noun="orders" />
       <h2 className="my-3 font-semibold">Stage report</h2>
       <SimpleTable columns={["Stage","Status","Jobs","Unit","Good output","Rejected","Scrap"]}
         rows={stages.map(row => [row.name, labelFor(row.status), String(row._count), row.uom,

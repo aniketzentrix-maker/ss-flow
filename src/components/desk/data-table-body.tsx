@@ -48,7 +48,7 @@ export function DataTableBody({
             onKeyDown={
               row.href
                 ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
+                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                       e.preventDefault();
                       router.push(row.href!);
                     }

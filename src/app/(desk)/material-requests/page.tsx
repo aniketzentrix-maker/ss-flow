@@ -1,17 +1,16 @@
+import { RecordRows, ModuleHeader } from "@/components/erp/module-pages";
 import { IdAction } from "@/components/forms";
-import { PageHeader, SimpleTable } from "@/components/ui";
-import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
-import { kg, labelFor, toneFor } from "@/lib/format";
+import { kg } from "@/lib/format";
 import { listMaterialRequests } from "@/lib/queries";
 
 export default async function MaterialRequestsDeskPage() {
   const session = await requirePage("material.request.review");
   const rows = await listMaterialRequests(session.plantIds);
   return (
-    <div className="space-y-6">
-      <PageHeader title="Material requests" detail="Review shortages raised from the shop floor." />
-      <SimpleTable
+    <div className="space-y-3">
+      <ModuleHeader title="Material requests" detail="Review shortages raised from the shop floor." />
+      <RecordRows pageSearch groups={[1, 2, 4]} statusIndex={4} boardIndex={4} rowKeys={rows.map(row => row.id)}
         emptyTitle="No requests"
         columns={["Number", "Employee", "Material", "Qty", "Status", ""]}
         rows={rows.map((row) => [
@@ -19,7 +18,7 @@ export default async function MaterialRequestsDeskPage() {
           row.employee.name,
           row.material.name,
           kg(row.qtyRequired),
-          <StatusBadge key={row.id} label={labelFor(row.status)} tone={toneFor(row.status)} />,
+          row.status,
           row.status === "submitted" ? (
             <IdAction
               key={`${row.id}-a`}

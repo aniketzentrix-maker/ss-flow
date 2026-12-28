@@ -1,9 +1,10 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { Input,Select,LotForm } from "@/components/inventory/lot-controls";
 import { prisma as db } from "@/db";
 import { SplitForm } from "@/components/inventory/split-form";
 import { notFound } from "next/navigation";
 import { DeskPageLabel } from "@/components/desk";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { SimpleTable } from "@/components/ui";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -40,9 +41,8 @@ export default async function BatchPage({
     { id: "audit", label: "Audit history", href: `/inventory/batches/${id}?tab=audit` },
   ];
   return (
-    <div className="space-y-6">
+    <RecordPage title={batch.batchNo} detail={`${batch.material} · ${batch.shape} · grade ${batch.grade ?? "—"} · ${batch.thickness} mm`} action={<StatusBadge label={labelFor(batch.quality)} tone={toneFor(batch.quality)} />}>
       <DeskPageLabel label={batch.batchNo} />
-      <PageHeader title={batch.batchNo} detail={`${batch.material} · ${batch.shape} · grade ${batch.grade ?? "—"} · ${batch.thickness} mm`} action={<StatusBadge label={labelFor(batch.quality)} tone={toneFor(batch.quality)} />} />
       {unvalued.filter(b=>!(b.measures as Record<string,unknown>).available).map(b=>
         <details key={b.id}><summary className="cursor-pointer text-accent">Approve opening valuation · {b.location.name} · {String(b.availableQty)} {b.uom}</summary>
           <LotForm command={{action:"openingValue",balanceId:b.id,qty:String(b.availableQty)}} button="Approve opening value">
@@ -108,6 +108,6 @@ export default async function BatchPage({
           <SimpleTable columns={["When", "Action", "Reason"]} rows={batch.audits.map((row) => [when(row.when), row.action, row.reason ?? "—"])} />
         </section>
       ) : null}
-    </div>
+    </RecordPage>
   );
 }

@@ -1,5 +1,6 @@
 import { AutoFilters } from "@/components/auto-filters";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { PageToolbar } from "@/components/erp";
+import { SimpleTable } from "@/components/ui";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { labelFor, when } from "@/lib/format";
 import { listEmployees } from "@/lib/queries";
@@ -36,13 +37,10 @@ export default async function LeadReportsPage({
   const canFilterAssignee = !scope.scopedToSelf;
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-6">
-      <PageHeader
-        title="Lead reports"
-        detail="Pipeline funnel, quote conversion, and win/loss analytics."
-      />
+    <div className="min-w-0 space-y-3">
+      <PageToolbar title="Lead reports"><span className="text-sm text-muted">Pipeline, quotations and outcomes</span></PageToolbar>
 
-      <AutoFilters className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
+      <AutoFilters className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card p-3">
         <label className="text-sm">
           <span className="mb-1 block font-medium">From</span>
           <input type="date" name="from" defaultValue={params.from ?? ""} className="rounded-lg border border-border px-3 py-2" />
@@ -69,7 +67,7 @@ export default async function LeadReportsPage({
         ) : null}
       </AutoFilters>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="Total leads" value={String(report.totals.leads)} />
         <MetricCard label="Lead → quote" value={`${report.totals.leadToQuoteRate}%`} sub={`${report.totals.quotedLeads} quoted`} />
         <MetricCard label="Quote → order" value={`${report.totals.quoteToOrderRate}%`} sub={`${report.totals.convertedLeads} won`} />
@@ -86,6 +84,7 @@ export default async function LeadReportsPage({
         <MetricCard label="Generated" value={when(new Date(report.generatedAt))} />
       </section>
 
+      <h2 className="pt-2 text-sm font-semibold">Pipeline</h2>
       <SimpleTable
         columns={["Stage", "Count"]}
         rows={Object.entries(report.funnel)
@@ -93,6 +92,7 @@ export default async function LeadReportsPage({
           .map(([status, count]) => [leadStatusLabel(status), String(count)])}
       />
 
+      <h2 className="pt-2 text-sm font-semibold">Conversion by source</h2>
       <SimpleTable
         columns={["Source", "Leads", "Converted", "Rate %"]}
         rows={report.sourceConversion.map((row) => [
@@ -103,11 +103,13 @@ export default async function LeadReportsPage({
         ])}
       />
 
+      <h2 className="pt-2 text-sm font-semibold">Loss and rejection reasons</h2>
       <SimpleTable
         columns={["Outcome", "Reason", "Count"]}
         rows={report.lostReasonBreakdown.map((row) => [labelFor(row.status), row.label, String(row.count)])}
       />
 
+      <h2 className="pt-2 text-sm font-semibold">Employee performance</h2>
       <SimpleTable
         columns={["Assignee", "Total", "Won", "Lost", "Rejected"]}
         rows={report.assigneePerformance.map((row) => [
@@ -119,6 +121,7 @@ export default async function LeadReportsPage({
         ])}
       />
 
+      <h2 className="pt-2 text-sm font-semibold">Category conversion</h2>
       <SimpleTable
         columns={["Category", "Converted leads", "Order lines"]}
         rows={report.categoryConversion.map((row) => [
@@ -133,9 +136,9 @@ export default async function LeadReportsPage({
 
 function MetricCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
+    <div className="rounded-md border border-border bg-card p-3">
       <p className="text-xs font-medium uppercase text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold">{value}</p>
+      <p className="mt-1 text-lg font-semibold">{value}</p>
       {sub ? <p className="mt-0.5 text-xs text-muted">{sub}</p> : null}
     </div>
   );

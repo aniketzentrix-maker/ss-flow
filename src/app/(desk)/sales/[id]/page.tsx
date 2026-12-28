@@ -1,3 +1,4 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { leadScope } from "@/modules/leads/access";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import { SalesOrderProductionSection } from "@/components/sales-order-production
 import { SalesOrderDatesEditor } from "@/components/sales-order-dates";
 import { SalesOrderTradingDispatch } from "@/components/sales-order-trading-dispatch";
 import { DeskPageLabel } from "@/components/desk";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { salesLineRequiresBom } from "@/lib/domain/master-entities";
@@ -156,13 +157,102 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     };
   });
   return (
-    <div className="space-y-6">
+    <RecordPage title={order.number} detail={"Sales order · " + order.customer.name}
+      action={<StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />}
+      tabs={[
+        { id: "lines", label: "Order lines", shortcut: { label: "Order lines", count: order.items.length }, content: (
+          <div className="min-w-0 space-y-3">
+            <SimpleTable
+              columns={["Product", "Ordered", "Produced", "Dispatched"]}
+              rows={order.items.map((line) => [
+                displayProduct(line).name,
+                formatQty(line.qtyOrdered, line.uom),
+                formatQty(line.qtyProduced, line.uom),
+                formatQty(line.qtyDispatched, line.uom),
+              ])}
+            />
+          </div>
+        ) },
+        ...(canInlineDispatch ? [{ id: "dispatch", label: "Dispatch", content: (
+          <div className="min-w-0 space-y-3">
+              <SalesOrderTradingDispatch
+                orderId={order.id}
+                orderNumber={order.number}
+                customerId={order.customerId}
+                customerName={order.customer.name}
+                canDispatch={session.permissions.has("dispatch.manage")}
+                leadAddress={sourceLead?.address?.trim() || ""}
+                orderDeliveryAddress={order.deliveryAddress?.trim() || ""}
+                lines={dispatchLines}
+              />
+          </div>
+        ) }] : []),
+        ...(order.requirements.length > 0 ? [{ id: "materials", label: "Requirements", shortcut: { label: "Requirements", count: order.requirements.length }, content: (
+          <div className="min-w-0 space-y-3">
+              <section className="space-y-2">
+                <h2 className="font-semibold">Material requirements (from BOM)</h2>
+                <p className="text-sm text-muted">
+                  Net quantities after scrap and loss — used to reserve stock when the order is approved.
+                </p>
+                <SimpleTable
+                  columns={["Material", "Gross", "Scrap", "Net"]}
+                  rows={order.requirements.map((req) => [
+                    catalog.byMaterial.get(req.material.id)?.name ?? req.material.name,
+                    formatQty(req.grossQty, req.uom),
+                    formatQty(req.scrapQty, req.uom),
+                    formatQty(req.netQty, req.uom),
+                  ])}
+                />
+              </section>
+          </div>
+        ) }] : []),
+        ...(showProduction ? [{ id: "production", label: "Production", content: (
+          <div className="min-w-0 space-y-3">
+            <SalesOrderProductionSection order={order} session={session} />
+          </div>
+        ) }] : []),
+        { id: "history", label: "Status history", shortcut: { label: "Status history", count: order.statusEvents.length }, content: (
+          <div className="min-w-0 space-y-3">
+            <section className="space-y-2">
+              <h2 className="font-semibold">Status history</h2>
+              <SimpleTable
+                columns={["When", "From", "To", "Remarks"]}
+                rows={order.statusEvents.map((ev) => [
+                  ev.createdAt.toISOString().slice(0, 16),
+                  ev.fromStatus ?? "—",
+                  ev.toStatus,
+                  ev.remarks ?? "—",
+                ])}
+              />
+            </section>
+          </div>
+        ) },
+      ]}>
       <DeskPageLabel label={order.number} />
-      <PageHeader
-        title={order.number}
-        detail="Sales order"
-        action={<StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />}
-      />
+      <div className="flex flex-wrap gap-2">
+        {order.status === "draft" && session.permissions.has("sales.manage") ? (
+          <IdAction url={`/api/v1/sales/orders/${order.id}/submit`} label="Submit for approval" />
+        ) : null}
+        {awaitingApproval && session.permissions.has("sales.approve") ? (
+          <IdAction
+            url={`/api/v1/sales/orders/${order.id}/approve`}
+            label={needsBom ? "Approve & plan (BOM)" : "Approve & reserve stock"}
+            confirmText={
+              needsBom
+                ? "Explode BOM, reserve materials, and create job cards for this order?"
+                : "Reserve purchased stock for this order? No BOM or production is required."
+            }
+            disabled={approveBlockedByStock || missingBomByProduct.length > 0}
+            disabledReason={
+              missingBomByProduct.length > 0
+                ? "Create an active BOM for manufactured lines below, then approve."
+                : approveBlockedByStock
+                  ? "QC-pass stock is short for one or more lines. Receive inventory before approving."
+                  : null
+            }
+          />
+        ) : null}
+      </div>
       <section className="rounded-xl border border-border bg-card p-4 md:p-5">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Customer order</h2>
         <p className="mt-2 text-lg font-semibold">{order.customer.name}</p>
@@ -297,81 +387,6 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           canManageBom={session.permissions.has("production.manage")}
         />
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {order.status === "draft" && session.permissions.has("sales.manage") ? (
-          <IdAction url={`/api/v1/sales/orders/${order.id}/submit`} label="Submit for approval" />
-        ) : null}
-        {awaitingApproval && session.permissions.has("sales.approve") ? (
-          <IdAction
-            url={`/api/v1/sales/orders/${order.id}/approve`}
-            label={needsBom ? "Approve & plan (BOM)" : "Approve & reserve stock"}
-            confirmText={
-              needsBom
-                ? "Explode BOM, reserve materials, and create job cards for this order?"
-                : "Reserve purchased stock for this order? No BOM or production is required."
-            }
-            disabled={approveBlockedByStock || missingBomByProduct.length > 0}
-            disabledReason={
-              missingBomByProduct.length > 0
-                ? "Create an active BOM for manufactured lines below, then approve."
-                : approveBlockedByStock
-                  ? "QC-pass stock is short for one or more lines. Receive inventory before approving."
-                  : null
-            }
-          />
-        ) : null}
-      </div>
-      <SimpleTable
-        columns={["Product", "Ordered", "Produced", "Dispatched"]}
-        rows={order.items.map((line) => [
-          displayProduct(line).name,
-          formatQty(line.qtyOrdered, line.uom),
-          formatQty(line.qtyProduced, line.uom),
-          formatQty(line.qtyDispatched, line.uom),
-        ])}
-      />
-      {canInlineDispatch ? (
-        <SalesOrderTradingDispatch
-          orderId={order.id}
-          orderNumber={order.number}
-          customerId={order.customerId}
-          customerName={order.customer.name}
-          canDispatch={session.permissions.has("dispatch.manage")}
-          leadAddress={sourceLead?.address?.trim() || ""}
-          orderDeliveryAddress={order.deliveryAddress?.trim() || ""}
-          lines={dispatchLines}
-        />
-      ) : null}
-      {order.requirements.length ? (
-        <section className="space-y-2">
-          <h2 className="font-semibold">Material requirements (from BOM)</h2>
-          <p className="text-sm text-muted">
-            Net quantities after scrap and loss — used to reserve stock when the order is approved.
-          </p>
-          <SimpleTable
-            columns={["Material", "Gross", "Scrap", "Net"]}
-            rows={order.requirements.map((req) => [
-              catalog.byMaterial.get(req.material.id)?.name ?? req.material.name,
-              formatQty(req.grossQty, req.uom),
-              formatQty(req.scrapQty, req.uom),
-              formatQty(req.netQty, req.uom),
-            ])}
-          />
-        </section>
-      ) : null}
-      {showProduction ? <SalesOrderProductionSection order={order} session={session} /> : null}
-      <section className="space-y-2">
-        <h2 className="font-semibold">Status history</h2>
-        <SimpleTable
-          columns={["When", "From", "To", "Remarks"]}
-          rows={order.statusEvents.map((ev) => [
-            ev.createdAt.toISOString().slice(0, 16),
-            ev.fromStatus ?? "—",
-            ev.toStatus,
-            ev.remarks ?? "—",
-          ])}
-        />
-      </section>
-    </div>
+    </RecordPage>
   );
 }

@@ -1,5 +1,5 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -21,7 +21,7 @@ export default async function InventoryQcPage({
   const canDecide = session.permissions.has("qc.decide");
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="QC & inspection"
       detail="Incoming inspections opened by posted GRNs. QC-hold stock is not available to reserve or consume until an authorized release."
     >
@@ -39,7 +39,7 @@ export default async function InventoryQcPage({
         ]}
         searchPlaceholder="Material, batch, or heat"
       />
-      <DataTable
+      <RecordList boardBy="status"
         columns={[
           { id: "when", header: "Opened", cell: (row) => when(row.when) },
           { id: "material", header: "Material", cell: (row) => `${row.material} (${row.code})` },
@@ -51,7 +51,7 @@ export default async function InventoryQcPage({
           { id: "accepted", header: "Accepted", cell: (row) => row.accepted },
           { id: "rejected", header: "Rejected", cell: (row) => row.rejected },
           { id: "hold", header: "QC hold", cell: (row) => formatQty(row.qcHold) },
-          { id: "status", header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
+          { id: "status", group: row => labelFor(row.status), header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
         ]}
         rows={list.rows}
         getRowKey={(row) => row.id}
@@ -60,6 +60,6 @@ export default async function InventoryQcPage({
         emptyDetail="Post a goods receipt to open incoming QC. Draft GRNs do not create stock or inspections."
       />
       <InventoryPager action="/inventory/qc" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

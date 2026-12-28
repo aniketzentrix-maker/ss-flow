@@ -1,6 +1,6 @@
+import { ModuleHeader } from "@/components/erp/module-pages";
 import { LotReports } from "@/components/inventory/lot-reports";
 import { primaryPlant, requirePage } from "@/lib/access";
-import { PageHeader } from "@/components/ui";
 export default async function Reports({
   searchParams,
 }: {
@@ -9,7 +9,7 @@ export default async function Reports({
   const user = await requirePage("inventory.view");
   return (
     <div className="space-y-4">
-      <PageHeader
+      <ModuleHeader
         title="Batch and production reports"
         detail="Open a batch to review its source and movements."
       />

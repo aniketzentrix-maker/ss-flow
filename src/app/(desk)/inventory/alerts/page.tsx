@@ -1,5 +1,5 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -21,7 +21,7 @@ export default async function ReorderAlertsPage({
   const canPurchase = session.permissions.has("purchase.manage");
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Reorder & shortage alerts"
       detail="Shortage uses available-to-promise against the material reorder or minimum stock level. Open PO remaining quantity is incoming only — it is not physical stock."
     >
@@ -36,7 +36,7 @@ export default async function ReorderAlertsPage({
         ]}
       />
       <p className="text-sm text-muted">{list.total} materials below reorder or with no available stock. Suggested quantity subtracts open PO outstanding.</p>
-      <DataTable
+      <RecordList boardBy="severity"
         columns={[
           { id: "code", header: "SKU", cell: (row) => row.code },
           { id: "name", header: "Material", cell: (row) => row.name },
@@ -48,7 +48,7 @@ export default async function ReorderAlertsPage({
           { id: "reorder", header: "Reorder", cell: (row) => (row.reorderLevel ? formatQty(row.reorderLevel, row.uom) : "—") },
           { id: "shortage", header: "Shortage", cell: (row) => formatQty(row.shortage, row.uom) },
           { id: "suggested", header: "Suggested buy", cell: (row) => formatQty(row.suggested, row.uom) },
-          { id: "severity", header: "Severity", cell: (row) => <StatusBadge label={labelFor(row.severity)} tone={toneFor(row.severity)} /> },
+          { id: "severity", group: row => labelFor(row.severity), header: "Severity", cell: (row) => <StatusBadge label={labelFor(row.severity)} tone={toneFor(row.severity)} /> },
         ]}
         rows={list.rows}
         getRowKey={(row) => `${row.plantId}-${row.materialId}`}
@@ -57,6 +57,6 @@ export default async function ReorderAlertsPage({
         emptyDetail="Set a reorder or minimum stock level on the material master to generate alerts. This screen does not create purchase orders."
       />
       <InventoryPager action="/inventory/alerts" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

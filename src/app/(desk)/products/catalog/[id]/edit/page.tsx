@@ -1,6 +1,6 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { notFound } from "next/navigation";
 import { ProductCreateForm } from "@/components/master-forms";
-import { DeskFormPage } from "@/components/desk";
 import { requirePage, plantIdsForSession } from "@/lib/access";
 import { inferBusinessKindForProduct } from "@/lib/domain/business-categories";
 import { getCatalogProduct, listUnits } from "@/modules/masters/product-catalog";
@@ -24,7 +24,7 @@ export default async function EditCatalogProductPage({ params }: { params: Promi
   });
 
   return (
-    <DeskFormPage
+    <RecordPage
       title="Edit product"
       detail={product.sku}
       backHref={`/products/catalog/${editableId}`}
@@ -47,6 +47,6 @@ export default async function EditCatalogProductPage({ params }: { params: Promi
           description: product.description ?? "",
         }}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

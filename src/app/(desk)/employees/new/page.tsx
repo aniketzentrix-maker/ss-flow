@@ -1,5 +1,5 @@
 import { EmployeeForm } from "@/components/forms";
-import { DeskFormPage } from "@/components/desk";
+import { RecordPage } from "@/components/erp/module-pages";
 import { requirePage } from "@/lib/access";
 import { listAllEmployeesForReporting } from "@/lib/queries";
 import { ensureEmployeeJobRoles } from "@/lib/rbac/employee-job-roles";
@@ -22,12 +22,12 @@ export default async function NewEmployeePage() {
   }));
 
   return (
-    <DeskFormPage title="Create employee" backHref="/employees" backLabel="Back to employees">
+    <RecordPage title="Create employee" backHref="/employees" backLabel="Back to employees">
       <p className="mb-4 text-sm text-muted">
-        Creates an employee record via Employee APIs. Choose one role — permissions come from that role.
+        Choose a role to set the initial permissions.
         Optional login creates a linked user account for sign-in only.
       </p>
       <EmployeeForm jobRoles={jobRoles} supervisors={supervisors} redirectTo="/employees" />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

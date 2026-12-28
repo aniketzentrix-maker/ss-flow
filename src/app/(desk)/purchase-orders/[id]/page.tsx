@@ -1,9 +1,10 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { ReasonAction } from "@/components/inventory/lot-controls";
 import { isAdminSession } from "@/lib/rbac/authz";
 import { canRequestPoApproval } from "@/modules/procurement/order-approval";
 import { prisma } from "@/db";
 import { CreateDialog } from "@/components/create-dialog";
-import { FieldGrid, PageHeader, SectionCard } from "@/components/detail";
+import { FieldGrid, SectionCard } from "@/components/detail";
 import { materialOptions } from "@/modules/masters/material-options";
 import { listAllUnits } from "@/modules/masters/product-catalog";
 import Link from "next/link";
@@ -84,112 +85,121 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const receivable = ["approved", "sent", "partial"].includes(order.status);
   const showCancel = canCancelPo(order.status) && session.permissions.has("purchase.cancel");
   return (
-    <div className="mx-auto w-full max-w-[min(100%,1680px)] space-y-4 break-words rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
-      <DeskPageLabel label={order.number} />
-      <PageHeader
-        title={order.number}
-        meta={order.supplier.name}
-        status={order.status}
-      />
-      <SectionCard title="Supplier & contact">
-        <FieldGrid fields={[
-          { label: "Supplier / company", value: supplier.name },
-          { label: "Address", value: supplier.contact },
-          { label: "Phone", value: supplier.phone && <a href={"tel:" + supplier.phone}>{supplier.phone}</a> },
-          { label: "Email", value: supplier.email && <a href={"mailto:" + supplier.email}>{supplier.email}</a> },
-          { label: "Supplier code", value: supplier.code },
-          { label: "Supplier since", value: when(supplier.createdAt) },
-        ]} />
-      </SectionCard>
+    <RecordPage title={order.number} detail={order.supplier.name}
+      action={<StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />}
+      tabs={[
+        { id: "lines", label: "Order lines", shortcut: { label: "Order lines", count: order.items.length }, content: (
+          <div className="min-w-0 space-y-3">
+            <SectionCard title="Current order" count={order.items.length} className="min-w-0" action={
+              editing && <CreateDialog wide triggerClassName="cursor-pointer rounded-lg bg-[var(--detail-blue)] px-3 py-2 text-xs font-semibold text-white shadow-sm" label="Edit item" title={"Edit items - " + order.number}>
+                {order.status !== "draft" && <p className="mb-3 text-sm text-muted">Changes stay on this order and require approval before receiving goods.</p>}
+                <PurchaseForm suppliers={[]} plants={[{ id: plantId, name: order.plant.name }]}
+                  materials={purchaseProductOptions(products, stock)}
+                  units={[...new Set([...units.map(u => u.symbol), ...lines.map(l => l.uom)])]}
+                  options={{
+                    grades: [...new Set([...options.grades, ...lines.map(l => l.grade).filter(Boolean)])],
+                    finishes: [...new Set([...options.finishes, ...lines.map(l => l.finish).filter(Boolean)])],
+                  }}
+                  source={{ editId: order.id, updatedAt: order.updatedAt.toISOString(),
+                    supplierId: supplier.id, supplierName: supplier.name, lines }}
+                />
+              </CreateDialog>
+            }>
+              <div className="space-y-3">
+                {order.items.map((item) => {
+                  const orderedQty = Number(item.qty);
+                  const open = outstanding(item);
+                  const postedItems = item.receiptItems?.filter((r) => r.receipt?.status === "posted") ?? [];
+                  const totalDelivered = postedItems.reduce((sum, r) => sum + Number(r.deliveredQty), 0);
+                  const overReceived = Math.max(0,Number(item.receivedQty)-orderedQty);
 
-      <SectionCard title="Order details">
-        <FieldGrid fields={[
-          { label: "Order number", value: order.number },
-          { label: "Created", value: when(order.createdAt) },
-          { label: "Expected delivery", value: when(order.expectedDate) },
-          { label: "Submitted", value: when(order.submittedAt) },
-          ...(order.paymentTerms ? [{ label: "Payment terms", value: order.paymentTerms }] : []),
-          ...(order.deliveryTerms ? [{ label: "Delivery terms", value: order.deliveryTerms }] : []),
-        ]} />
-        {order.notes && (
-          <div className="mt-3 border-t border-border pt-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Remarks</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{order.notes}</p>
+                  return (
+                    <article key={item.id} className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+                      <header>
+                        <h3 className="text-xl font-semibold">{item.description}</h3>
+                        <p className="mt-1 text-sm font-semibold">Ordered {formatQty(item.qty, item.uom)}</p>
+                      </header>
+                      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-5">
+                        {[
+                          { label: "Specifications", value: specs(item) || "-" },
+                          { label: "Delivered", value: formatQty(totalDelivered.toString(), item.uom) },
+                          { label:"Accepted",value:formatQty(item.receivedQty,item.uom) },
+                          { label:"Pending QC",value:formatQty(item.pendingQcQty,item.uom) },
+                          { label:"Rejected",value:formatQty(item.rejectedQty,item.uom) },
+                          { label:"Replacement due",value:formatQty(item.closedAt?0:Math.max(0,Math.min(Number(item.rejectedQty),orderedQty-Number(item.receivedQty)-Number(item.pendingQcQty))),item.uom) },
+                          { label: "Outstanding", value: item.closedAt?"Closed":formatQty(fromMilli(open), item.uom) },
+                          { label: "Over-receipt", value: overReceived > 0
+                            ? <span className="rounded bg-warning/20 px-1.5 py-0.5 text-warning">+{formatQty(overReceived.toString(), item.uom)}</span>
+                            : "-" },
+                          { label: "Rate", value: money(item.rate) },
+                        ].map(({ label, value }) => (
+                          <div key={label} className="min-w-0">
+                            <dt className="text-xs text-muted">{label}</dt>
+                            <dd className="mt-1 text-sm font-medium leading-relaxed">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {session.permissions.has("purchase.approve")&&!item.closedAt&&open>0n&&["approved","sent","partial"].includes(order.status)&&<ReasonAction command={{action:"closeLine",orderId:id,itemId:item.id}} label="Close outstanding quantity"/>}
+                    </article>
+                  );
+                })}
+              </div>
+            </SectionCard>
           </div>
-        )}
-      </SectionCard>
-      <SectionCard title="Current order" count={order.items.length} className="min-w-0" action={
-        editing && <CreateDialog wide triggerClassName="cursor-pointer rounded-lg bg-[var(--detail-blue)] px-3 py-2 text-xs font-semibold text-white shadow-sm" label="Edit item" title={"Edit items - " + order.number}>
-          {order.status !== "draft" && <p className="mb-3 text-sm text-muted">Changes stay on this order and require approval before receiving goods.</p>}
-          <PurchaseForm suppliers={[]} plants={[{ id: plantId, name: order.plant.name }]}
-            materials={purchaseProductOptions(products, stock)}
-            units={[...new Set([...units.map(u => u.symbol), ...lines.map(l => l.uom)])]}
-            options={{
-              grades: [...new Set([...options.grades, ...lines.map(l => l.grade).filter(Boolean)])],
-              finishes: [...new Set([...options.finishes, ...lines.map(l => l.finish).filter(Boolean)])],
-            }}
-            source={{ editId: order.id, updatedAt: order.updatedAt.toISOString(),
-              supplierId: supplier.id, supplierName: supplier.name, lines }}
-          />
-        </CreateDialog>
-      }>
-        <div className="space-y-3">
-          {order.items.map((item) => {
-            const orderedQty = Number(item.qty);
-            const open = outstanding(item);
-            const postedItems = item.receiptItems?.filter((r) => r.receipt?.status === "posted") ?? [];
-            const totalDelivered = postedItems.reduce((sum, r) => sum + Number(r.deliveredQty), 0);
-            const overReceived = Math.max(0,Number(item.receivedQty)-orderedQty);
-
-            return (
-              <article key={item.id} className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:p-6">
-                <header>
-                  <h3 className="text-xl font-semibold">{item.description}</h3>
-                  <p className="mt-1 text-sm font-semibold">Ordered {formatQty(item.qty, item.uom)}</p>
-                </header>
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-5">
-                  {[
-                    { label: "Specifications", value: specs(item) || "-" },
-                    { label: "Delivered", value: formatQty(totalDelivered.toString(), item.uom) },
-                    { label:"Accepted",value:formatQty(item.receivedQty,item.uom) },
-                    { label:"Pending QC",value:formatQty(item.pendingQcQty,item.uom) },
-                    { label:"Rejected",value:formatQty(item.rejectedQty,item.uom) },
-                    { label:"Replacement due",value:formatQty(item.closedAt?0:Math.max(0,Math.min(Number(item.rejectedQty),orderedQty-Number(item.receivedQty)-Number(item.pendingQcQty))),item.uom) },
-                    { label: "Outstanding", value: item.closedAt?"Closed":formatQty(fromMilli(open), item.uom) },
-                    { label: "Over-receipt", value: overReceived > 0
-                      ? <span className="rounded bg-warning/20 px-1.5 py-0.5 text-warning">+{formatQty(overReceived.toString(), item.uom)}</span>
-                      : "-" },
-                    { label: "Rate", value: money(item.rate) },
-                  ].map(({ label, value }) => (
-                    <div key={label} className="min-w-0">
-                      <dt className="text-xs text-muted">{label}</dt>
-                      <dd className="mt-1 text-sm font-medium leading-relaxed">{value}</dd>
+        ) },
+        ...(order.receipts.length > 0 ? [{ id: "receipts", label: "Goods receipts", shortcut: { label: "Goods receipts", count: order.receipts.length }, content: (
+          <div className="min-w-0 space-y-3">
+              <SectionCard title="Goods receipts" count={order.receipts.length}>
+                <SimpleTable
+                  columns={["GRN", "Status", "Received", "Posted", "Invoice", "Rate variance"]}
+                  rowKeys={order.receipts.map((receipt) => receipt.id)}
+                  rowHrefs={order.receipts.map((receipt) => `/receipts/${receipt.id}`)}
+                  rows={order.receipts.map((receipt) => [
+                    receipt.number,
+                    labelFor(receipt.status),
+                    when(receipt.receivedAt),
+                    when(receipt.postedAt),
+                    receipt.invoiceAssetId?<a href={"/api/v1/storage/download/"+receipt.invoiceAssetId}>{receipt.invoiceNo||"Invoice"}</a>:receipt.invoiceNo||"-",
+                    receipt.items.map(i=>money((i.invoiceRate?.minus(order.items.find(l=>l.id===i.orderItemId)!.rate))??0)).join(", "),
+                  ])}
+                />
+              </SectionCard>
+          </div>
+        ) }] : []),
+        { id: "history", label: "Purchase history", shortcut: { label: "Purchase history", count: history.length }, content: (
+          <div className="min-w-0 space-y-3">
+            <SectionCard title="Purchase history" count={history.length}>
+              {!history.length && <p className="text-sm text-muted">No other orders for this supplier.</p>}
+              <div className="space-y-3">
+                {history.map(po => (
+                  <details key={po.id} className="rounded-xl border border-border bg-card">
+                    <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm hover:bg-muted/5">
+                      <span className="inline-flex w-[94%] flex-wrap items-center gap-x-5 gap-y-2 align-middle">
+                        <strong>{po.number}</strong>
+                        <span className="text-muted">{when(po.createdAt)}</span>
+                        <span>{po.items.length} {po.items.length === 1 ? "item" : "items"}</span>
+                        <span className="ml-auto"><StatusBadge label={labelFor(po.status)} tone={toneFor(po.status)} /></span>
+                      </span>
+                    </summary>
+                    <div className="space-y-3 border-t border-border p-4 text-sm">
+                      <FieldGrid fields={[
+                        { label: "Expected delivery", value: when(po.expectedDate) },
+                        { label: "Payment terms", value: po.paymentTerms },
+                      ]} />
+                      <SimpleTable columns={["Material", "Specifications", "Ordered", "Received", "Rate", "Tax"]}
+                        rows={po.items.map(item => [item.description, specs(item) || "-", formatQty(item.qty, item.uom),
+                          formatQty(item.receivedQty, item.uom), money(item.rate), item.taxPct.toString() + "%"])} />
+                      {po.notes && <p className="whitespace-pre-wrap">{po.notes}</p>}
+                      <Link className="inline-block font-medium text-info underline" href={"/purchase-orders/" + po.id}>Open {po.number}</Link>
                     </div>
-                  ))}
-                </dl>
-                {session.permissions.has("purchase.approve")&&!item.closedAt&&open>0n&&["approved","sent","partial"].includes(order.status)&&<ReasonAction command={{action:"closeLine",orderId:id,itemId:item.id}} label="Close outstanding quantity"/>}
-              </article>
-            );
-          })}
-        </div>
-      </SectionCard>
-      {order.receipts.length ? (
-        <SectionCard title="Goods receipts" count={order.receipts.length}>
-          <SimpleTable
-            columns={["GRN", "Status", "Received", "Posted", "Invoice", "Rate variance"]}
-            rowKeys={order.receipts.map((receipt) => receipt.id)}
-            rowHrefs={order.receipts.map((receipt) => `/receipts/${receipt.id}`)}
-            rows={order.receipts.map((receipt) => [
-              receipt.number,
-              labelFor(receipt.status),
-              when(receipt.receivedAt),
-              when(receipt.postedAt),
-              receipt.invoiceAssetId?<a href={"/api/v1/storage/download/"+receipt.invoiceAssetId}>{receipt.invoiceNo||"Invoice"}</a>:receipt.invoiceNo||"-",
-              receipt.items.map(i=>money((i.invoiceRate?.minus(order.items.find(l=>l.id===i.orderItemId)!.rate))??0)).join(", "),
-            ])}
-          />
-        </SectionCard>
-      ) : null}
+                  </details>
+                ))}
+              </div>
+            </SectionCard>
+          </div>
+        ) },
+      ]}>
+      <DeskPageLabel label={order.number} />
       <div className="lead-action-buttons flex flex-wrap items-center gap-2">
         {order.status !== "cancelled" && (
           <PurchaseOrderShare id={order.id} number={order.number} version={order.updatedAt.toISOString()}
@@ -220,35 +230,34 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           </Link>
         ) : null}
       </div>
-      {showCancel ? <CancelPurchaseOrderForm orderId={order.id} /> : null}
-      <SectionCard title="Purchase history" count={history.length}>
-        {!history.length && <p className="text-sm text-muted">No other orders for this supplier.</p>}
-        <div className="space-y-3">
-          {history.map(po => (
-            <details key={po.id} className="rounded-xl border border-border bg-card">
-              <summary className="cursor-pointer rounded-xl px-4 py-3 text-sm hover:bg-muted/5">
-                <span className="inline-flex w-[94%] flex-wrap items-center gap-x-5 gap-y-2 align-middle">
-                  <strong>{po.number}</strong>
-                  <span className="text-muted">{when(po.createdAt)}</span>
-                  <span>{po.items.length} {po.items.length === 1 ? "item" : "items"}</span>
-                  <span className="ml-auto"><StatusBadge label={labelFor(po.status)} tone={toneFor(po.status)} /></span>
-                </span>
-              </summary>
-              <div className="space-y-3 border-t border-border p-4 text-sm">
-                <FieldGrid fields={[
-                  { label: "Expected delivery", value: when(po.expectedDate) },
-                  { label: "Payment terms", value: po.paymentTerms },
-                ]} />
-                <SimpleTable columns={["Material", "Specifications", "Ordered", "Received", "Rate", "Tax"]}
-                  rows={po.items.map(item => [item.description, specs(item) || "-", formatQty(item.qty, item.uom),
-                    formatQty(item.receivedQty, item.uom), money(item.rate), item.taxPct.toString() + "%"])} />
-                {po.notes && <p className="whitespace-pre-wrap">{po.notes}</p>}
-                <Link className="inline-block font-medium text-info underline" href={"/purchase-orders/" + po.id}>Open {po.number}</Link>
-              </div>
-            </details>
-          ))}
-        </div>
+      <SectionCard title="Supplier & contact">
+        <FieldGrid fields={[
+          { label: "Supplier / company", value: supplier.name },
+          { label: "Address", value: supplier.contact },
+          { label: "Phone", value: supplier.phone && <a href={"tel:" + supplier.phone}>{supplier.phone}</a> },
+          { label: "Email", value: supplier.email && <a href={"mailto:" + supplier.email}>{supplier.email}</a> },
+          { label: "Supplier code", value: supplier.code },
+          { label: "Supplier since", value: when(supplier.createdAt) },
+        ]} />
       </SectionCard>
-    </div>
+
+      <SectionCard title="Order details">
+        <FieldGrid fields={[
+          { label: "Order number", value: order.number },
+          { label: "Created", value: when(order.createdAt) },
+          { label: "Expected delivery", value: when(order.expectedDate) },
+          { label: "Submitted", value: when(order.submittedAt) },
+          ...(order.paymentTerms ? [{ label: "Payment terms", value: order.paymentTerms }] : []),
+          ...(order.deliveryTerms ? [{ label: "Delivery terms", value: order.deliveryTerms }] : []),
+        ]} />
+        {order.notes && (
+          <div className="mt-3 border-t border-border pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Remarks</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{order.notes}</p>
+          </div>
+        )}
+      </SectionCard>
+      {showCancel ? <CancelPurchaseOrderForm orderId={order.id} /> : null}
+    </RecordPage>
   );
 }

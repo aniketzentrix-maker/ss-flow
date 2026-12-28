@@ -1,3 +1,4 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { notFound } from "next/navigation";
 import { AssignForm, IdAction, ReasonForm } from "@/components/forms";
 import {
@@ -5,7 +6,7 @@ import {
   type SalesOrderJobRow,
 } from "@/components/sales-order-production";
 import { DeskPageLabel } from "@/components/desk";
-import { PageHeader, TextLink, SimpleTable } from "@/components/ui";
+import { TextLink, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { MaterialSubstitutionReview } from "@/components/job-material-allocation";
@@ -79,9 +80,7 @@ export default async function JobPage({
       }
     : null;
   return (
-    <div className="space-y-6">
-      <DeskPageLabel label={job.number} />
-      <PageHeader
+    <RecordPage
         title={job.number}
         detail={`${job.name} · target ${formatQty(job.targetQty, job.uom)}${locked ? " · locked by previous job" : ""}`}
         action={
@@ -89,8 +88,8 @@ export default async function JobPage({
             label={labelFor(job.status)}
             tone={toneFor(job.status)}
           />
-        }
-      />
+        }>
+      <DeskPageLabel label={job.number} />
       {canAssignHere && assignOnSalesOrder && !job.assignee ? (
         <p className="rounded-lg border border-border bg-muted/20 p-3 text-sm">
           This job belongs to a sales order. Assign the operator from{" "}
@@ -170,6 +169,6 @@ export default async function JobPage({
           />
         </section>
       ) : null}
-    </div>
+    </RecordPage>
   );
 }

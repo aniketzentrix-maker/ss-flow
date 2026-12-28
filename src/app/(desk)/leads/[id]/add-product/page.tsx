@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
-import { DeskFormPage } from "@/components/desk";
+import { FormView } from "@/components/erp";
 import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { listLeadFormCustomers, listLeadFormEmployees, listUoms } from "@/lib/queries";
 import { leadDetail, leadProductCatalog } from "@/modules/leads/queries";
@@ -42,12 +42,10 @@ export default async function AddLeadProductPage({
     undefined;
 
   return (
-    <DeskFormPage
+    <FormView
       title={`Add products · ${lead.leadNumber}`}
       detail="Add a different product to this lead. Customer stays the same."
-      backHref={`/leads/${lead.id}`}
-      boxed={false}
-      wide
+      fullWidth
     >
       <LeadCreateForm
         customers={customers}
@@ -66,6 +64,6 @@ export default async function AddLeadProductPage({
         appendCustomerHint={customerHint}
         autosaveUserHint={session.userId}
       />
-    </DeskFormPage>
+    </FormView>
   );
 }

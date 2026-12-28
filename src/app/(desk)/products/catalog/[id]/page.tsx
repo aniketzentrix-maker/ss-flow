@@ -1,3 +1,4 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil } from "lucide-react";
@@ -47,14 +48,13 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
   });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 px-1 pb-8">
+    <RecordPage title={product.name} detail={product.sku}>
       <DeskPageLabel label={product.name} />
 
       <section className="rounded-2xl border border-border bg-[var(--surface)] p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)]">{product.name}</h1>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
                   product.isActive
@@ -68,9 +68,6 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
                 {product.isActive ? "Active" : "Inactive"}
               </span>
             </div>
-            <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              {product.sku}
-            </p>
           </div>
           <Link
             href={`/products/catalog/${product.id}/edit`}
@@ -161,6 +158,6 @@ export default async function CatalogProductPage({ params }: { params: Promise<{
         <Link href="/products?tab=finishes">Finish Master</Link>
         <Link href="/products?tab=specs">Specifications Master</Link>
       </nav>
-    </div>
+    </RecordPage>
   );
 }

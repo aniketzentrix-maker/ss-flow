@@ -1,5 +1,5 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { CategoryForm } from "@/components/master-forms";
-import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { decorateCategories } from "@/lib/domain/business-categories";
 import { listProductCategories } from "@/modules/masters/categories";
@@ -8,7 +8,7 @@ export default async function NewCategoryPage() {
   const session = await requirePage("plant.manage");
   const categories = decorateCategories(await listProductCategories(session.plantIds, { activeOnly: false }));
   return (
-    <DeskFormPage
+    <RecordPage
       title="Create subcategory"
       detail="Add a product type under Trading Products or Manufactured Products. Those two business lines cannot be duplicated."
       backHref="/products?tab=categories"
@@ -22,6 +22,6 @@ export default async function NewCategoryPage() {
           businessKind: row.businessKind,
         }))}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

@@ -1,7 +1,8 @@
+import { RecordList, RecordPage } from "@/components/erp/module-pages";
 import { notFound } from "next/navigation";
-import { DataTable, DeskPageLabel } from "@/components/desk";
+import { DeskPageLabel } from "@/components/desk";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { formatQty, labelFor, toneFor, when } from "@/lib/format";
@@ -35,12 +36,10 @@ export default async function MaterialInventoryPage({
   ];
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-6">
-      <DeskPageLabel label={material.name} />
-      <PageHeader
+    <RecordPage
         title={`${material.name} (${material.code})`}
-        detail={`${material.plant.name} · ${material.productCategory?.name ?? material.category} · ${material.uom}`}
-      />
+        detail={`${material.plant.name} · ${material.productCategory?.name ?? material.category} · ${material.uom}`}>
+      <DeskPageLabel label={material.name} />
       <InventoryTabs tabs={tabs} current={tab} />
       {tab === "overview" ? (
         <div className="space-y-4">
@@ -61,7 +60,7 @@ export default async function MaterialInventoryPage({
               </article>
             ))}
           </section>
-          <dl className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-3">
+          <dl className="grid gap-2 rounded-md border border-border bg-card p-3 sm:grid-cols-3">
             <div><dt className="text-sm text-muted">Grade</dt><dd className="font-medium">{material.grade ?? "—"}</dd></div>
             <div><dt className="text-sm text-muted">Form</dt><dd className="font-medium">{material.shape}</dd></div>
             <div><dt className="text-sm text-muted">Thickness</dt><dd className="font-medium">{specs.includes("thickness") || material.thickness ? material.thickness?.toString() ?? "—" : "—"}</dd></div>
@@ -75,12 +74,12 @@ export default async function MaterialInventoryPage({
         </div>
       ) : null}
       {tab === "batches" ? (
-        <DataTable
+        <RecordList boardBy="qc"
           columns={[
             { id: "batch", header: "Batch", cell: (row) => row.batchNo },
             { id: "supplier", header: "Supplier batch", cell: (row) => row.supplierBatchNo ?? "—" },
             { id: "heat", header: "Heat", cell: (row) => row.heatNo ?? "—" },
-            { id: "qc", header: "QC", cell: (row) => <StatusBadge label={labelFor(row.qualityStatus)} tone={toneFor(row.qualityStatus)} /> },
+            { id: "qc", group: row => labelFor(row.qualityStatus), header: "QC", cell: (row) => <StatusBadge label={labelFor(row.qualityStatus)} tone={toneFor(row.qualityStatus)} /> },
             { id: "grn", header: "GRN", cell: (row) => row.receiptItems[0]?.receipt.number ?? "—" },
           ]}
           rows={detail.batches}
@@ -134,6 +133,6 @@ export default async function MaterialInventoryPage({
           emptyDetail="Batch-level audit events remain on the batch page."
         />
       ) : null}
-    </div>
+    </RecordPage>
   );
 }

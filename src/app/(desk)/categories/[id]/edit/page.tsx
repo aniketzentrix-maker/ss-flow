@@ -1,5 +1,5 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { CategoryForm } from "@/components/master-forms";
-import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { decorateCategories, isBusinessRootCode } from "@/lib/domain/business-categories";
 import { getProductCategory, listProductCategories } from "@/modules/masters/categories";
@@ -24,7 +24,7 @@ export default async function EditCategoryPage({ params }: { params: Promise<{ i
       businessKind: row.businessKind,
     }));
   return (
-    <DeskFormPage title={isRoot ? "Business category" : "Edit subcategory"} backHref={`/categories/${id}`} backLabel="Back to category">
+    <RecordPage title={isRoot ? "Business category" : "Edit subcategory"} backHref={`/categories/${id}`} backLabel="Back to category">
       <CategoryForm
         categoryId={id}
         parents={parents}
@@ -42,6 +42,6 @@ export default async function EditCategoryPage({ params }: { params: Promise<{ i
           status: category.status as "active" | "inactive",
         }}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

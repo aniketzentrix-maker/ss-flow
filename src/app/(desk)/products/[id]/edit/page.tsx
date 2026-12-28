@@ -1,6 +1,6 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { prisma } from "@/db";
 import { MaterialForm } from "@/components/master-forms";
-import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { decorateCategories } from "@/lib/domain/business-categories";
 import { getMaterialMaster } from "@/lib/queries";
@@ -22,7 +22,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   });
   if (catalog) redirect("/products/catalog/" + catalog.id + "/edit");
   return (
-    <DeskFormPage title="Edit product" backHref={`/products/${id}`} backLabel="Back to product">
+    <RecordPage title="Edit product" backHref={`/products/${id}`} backLabel="Back to product">
       <MaterialForm
         productId={id}
         redirectTo={`/products/${id}`}
@@ -53,6 +53,6 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
           status: product.active ? "active" : "inactive",
         }}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

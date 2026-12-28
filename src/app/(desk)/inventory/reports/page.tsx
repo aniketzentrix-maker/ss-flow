@@ -1,7 +1,7 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { ListingCards } from "@/components/listing-cards";
 import { ListingPagination } from "@/components/listing-pagination";
 import { listPage, pageRows } from "@/lib/listing";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryBarChart } from "@/components/inventory/qty-bars";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -33,7 +33,7 @@ export default async function InventoryReportsPage({
   );
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Inventory reports"
       detail="Quantity reports from posted balances and the stock ledger. Use Batch and production reports for individual lot costs."
       action={
@@ -57,7 +57,7 @@ export default async function InventoryReportsPage({
       </div>
       <section className="space-y-3">
         <h2 className="font-semibold">Factory totals</h2>
-        <DataTable
+        <RecordList
           columns={[
             { id: "factory", header: "Factory", cell: (row) => row.name },
             { id: "available", header: "Available", cell: (row) => formatQty(row.totals.available) },
@@ -72,7 +72,7 @@ export default async function InventoryReportsPage({
       </section>
       <section className="space-y-3">
         <h2 className="font-semibold">QC-hold and rejection</h2>
-        <DataTable
+        <RecordList
           columns={[
             { id: "code", header: "SKU", cell: (row) => row.code },
             { id: "name", header: "Material", cell: (row) => row.name },
@@ -89,7 +89,7 @@ export default async function InventoryReportsPage({
       </section>
       <section className="space-y-3">
         <h2 className="font-semibold">Reorder and shortage</h2>
-        <DataTable
+        <RecordList
           columns={[
             { id: "code", header: "SKU", cell: (row) => row.code },
             { id: "name", header: "Material", cell: (row) => row.name },
@@ -102,6 +102,6 @@ export default async function InventoryReportsPage({
         />
         <ListingPagination path="/inventory/reports" filters={params} page={filters.page} pageSize={filters.pageSize} total={alerts.total} noun="alerts" />
       </section>
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

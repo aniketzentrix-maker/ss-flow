@@ -1,7 +1,7 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
 import { CreateDialog } from "@/components/create-dialog";
 import { MoveForm } from "@/components/forms";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -28,7 +28,7 @@ export default async function AdjustPage({
   ]);
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Stock adjustments"
       detail="Adjustments post through the inventory ledger. Balances are never overwritten directly. A reason is required and the signed quantity is stored immutably."
       action={
@@ -45,10 +45,10 @@ export default async function AdjustPage({
       <InventoryCards label="Adjustments" list={list} />
       <InventoryFilterBar action="/inventory/adjust" fields={["q", "plant", "material", "from", "to"]} options={options} />
       <p className="text-sm text-muted">{list.total} posted adjustments. There is no separate approval queue — posting requires inventory.move.</p>
-      <DataTable
+      <RecordList boardBy="material"
         columns={[
           { id: "when", header: "When", cell: (row) => when(row.when) },
-          { id: "material", header: "Material", cell: (row) => `${row.material} (${row.code})` },
+          { id: "material", group: row => row.material, header: "Material", cell: (row) => `${row.material} (${row.code})` },
           { id: "batch", header: "Batch", cell: (row) => row.batchNo },
           { id: "qty", header: "Qty", cell: (row) => formatQty(row.qty, row.uom) },
           { id: "reason", header: "Reason", cell: (row) => row.reason ?? "—" },
@@ -61,6 +61,6 @@ export default async function AdjustPage({
         emptyDetail="Use Post adjustment to correct counted quantity through the ledger."
       />
       <InventoryPager action="/inventory/adjust" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

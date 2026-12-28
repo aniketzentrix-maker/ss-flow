@@ -1,7 +1,7 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
 import { CreateDialog } from "@/components/create-dialog";
 import { MoveForm } from "@/components/forms";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -28,7 +28,7 @@ export default async function TransferPage({
   ]);
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Stock transfers"
       detail="Move stock between locations inside the active plant. Inter-factory transfers are disabled."
       action={
@@ -55,7 +55,7 @@ export default async function TransferPage({
           { value: "cancelled", label: "Cancelled" },
         ]}
       />
-      <DataTable
+      <RecordList boardBy="status"
         columns={[
           { id: "when", header: "Created", cell: (row) => when(row.when) },
           { id: "source", header: "From", cell: (row) => row.sourcePlant },
@@ -65,7 +65,7 @@ export default async function TransferPage({
           { id: "qty", header: "Requested", cell: (row) => formatQty(row.requested, row.uom) },
           { id: "dispatched", header: "Dispatched", cell: (row) => formatQty(row.dispatched, row.uom) },
           { id: "received", header: "Received", cell: (row) => formatQty(row.received, row.uom) },
-          { id: "status", header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
+          { id: "status", group: row => labelFor(row.status), header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
         ]}
         rows={list.rows}
         getRowKey={(row) => row.id}
@@ -74,6 +74,6 @@ export default async function TransferPage({
         emptyDetail="Inter-factory transfers are disabled. Use location transfer for moves inside this plant."
       />
       <InventoryPager action="/inventory/transfer" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

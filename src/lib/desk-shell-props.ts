@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { hasPermission } from "@/lib/rbac/authz";
 import { prisma } from "@/db";
 import type { SessionUser } from "@/lib/auth/session";
 import { deskGreetingLabel } from "@/lib/desk-greeting";
@@ -36,12 +37,38 @@ export async function loadDeskShellProps(session: SessionUser, mode: "desk" | "s
   const shiftLabel =
     shifts.map((shift) => `${shift.name} ${shift.startTime}–${shift.endTime}`).join(" · ") ||
     "No shift configured";
+  const canOpenShop = isShopFloorOperator(session) || ["job.execute", "qc.decide", "material.request"]
+    .some(permission => session.permissions.has(permission));
   const items =
     mode === "shop"
       ? shopNavForSession(session.permissions, session.roles)
-      : deskNavForSession(session.permissions, session.roles, session.employeeId);
+      : deskNavForSession(session.permissions, session.roles, session.employeeId).filter(item => {
+          if (item.group !== "Shop floor") return true;
+          if (!canOpenShop) return false;
+          return Boolean(session.employeeId) || !["/shop/jobs", "/shop/history"].includes(item.href);
+        });
+
+  if (mode === "desk") {
+    const visible = (href: string) => items.some(item => item.href === href);
+    if (visible("/leads")) {
+      items.push({ href: "/leads/reports", label: "Lead reports", group: "CRM" });
+      if (hasPermission(session, "lead.manage") && !session.transfersOnly) {
+        items.push({ href: "/leads/new", label: "New lead", group: "CRM" });
+      }
+    }
+    if (visible("/purchase-orders") && hasPermission(session, "purchase.manage")) {
+      items.push({ href: "/suppliers", label: "Suppliers", group: "Purchase" });
+    }
+    if (hasPermission(session, "role.manage")) {
+      items.push({ href: "/roles", label: "Roles", group: "Administration" });
+    }
+    if (hasPermission(session, "plant.manage")) {
+      items.push({ href: "/settings", label: "Settings", group: "Administration" });
+    }
+  }
 
   return {
+    mode,
     greetingLabel: deskGreetingLabel(session.roles, session.name),
     dateLabel: formatDeskNavDate(new Date()),
     userName: session.name,

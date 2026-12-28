@@ -16,8 +16,11 @@ export function LeadListFilters({ products, employees, selectedStatus, available
     status === "DRAFT" || status === "DISCARDED" || status === selectedStatus ||
     (status !== "VERIFICATION_PENDING" && availableStatuses.includes(status)),
   );
+  const discarded = selectedStatus === "DISCARDED";
   return (
-    <AutoFilters key={selectedStatus} className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2 xl:grid-cols-6">
+    <AutoFilters key={selectedStatus} className="grid gap-2 rounded-md border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 [&_input]:h-9! [&_select]:h-9!">
+      {["view", "pageSize", "sort", "dir"].map(key => params.get(key) ?
+        <input key={key} type="hidden" name={key} value={params.get(key)!} /> : null)}
       <label className="grid gap-1 text-sm md:col-span-2">
         <span className="font-medium">Search</span>
         <input
@@ -60,7 +63,7 @@ export function LeadListFilters({ products, employees, selectedStatus, available
         </select>
       </label>
       <label className="grid gap-1 text-sm">
-        <span className="font-medium">Created by</span>
+        <span className="font-medium">{discarded ? "Assigned to" : "Created by"}</span>
         <select
           className={controlClass}
           name="assigneeId" defaultValue={params.get("assigneeId") ?? ""}
@@ -73,6 +76,20 @@ export function LeadListFilters({ products, employees, selectedStatus, available
           ))}
         </select>
       </label>
+      {!discarded && <>
+        <label className="grid gap-1 text-sm">Assigned to
+          <select className={controlClass} name="assigned" defaultValue={params.get("assigned") ?? ""}>
+            <option value="">All employees</option>
+            {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">Created from
+          <input type="date" className={controlClass} name="from" max={params.get("to") || undefined} defaultValue={params.get("from") ?? ""} />
+        </label>
+        <label className="grid gap-1 text-sm">Created through
+          <input type="date" className={controlClass} name="to" min={params.get("from") || undefined} defaultValue={params.get("to") ?? ""} />
+        </label>
+      </>}
     </AutoFilters>
   );
 }

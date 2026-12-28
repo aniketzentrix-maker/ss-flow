@@ -1,5 +1,6 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { notFound } from "next/navigation";
-import { PageHeader, SimpleTable, TextLink } from "@/components/ui";
+import { SimpleTable, TextLink } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { rollupProductionJobStatus, rollupStatusTone } from "@/lib/domain/job-board";
@@ -15,15 +16,12 @@ export default async function JobBoardOrderPage({ params }: { params: Promise<{ 
   const rollup = rollupProductionJobStatus(order.jobs);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
+    <RecordPage
         title={order.number}
         detail={`${order.product.name} · ${formatQty(order.targetQty, order.uom)} · ${rollup.stepCount} steps`}
         action={
           <StatusBadge label={rollup.label} tone={rollupStatusTone(rollup.code)} />
-        }
-      />
-
+        }>
       <dl className="grid gap-4 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <dt className="text-xs font-medium uppercase tracking-wide text-muted">Overall status</dt>
@@ -137,6 +135,6 @@ export default async function JobBoardOrderPage({ params }: { params: Promise<{ 
           />
         </section>
       ) : null}
-    </div>
+    </RecordPage>
   );
 }

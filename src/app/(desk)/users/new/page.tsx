@@ -1,5 +1,5 @@
 import { UserCreateForm } from "@/components/user-create-form";
-import { DeskFormPage } from "@/components/desk";
+import { RecordPage } from "@/components/erp/module-pages";
 import { requirePage } from "@/lib/access";
 import { listAllEmployeesForReporting, listDepartments, listShifts, plantSetup } from "@/lib/queries";
 import { listActiveDesignations } from "@/modules/rbac/designations";
@@ -20,7 +20,7 @@ export default async function NewUserPage() {
     designation: row.designationRecord?.name ?? row.designation,
   }));
   return (
-    <DeskFormPage title="New user" backHref="/users" backLabel="Back to users">
+    <RecordPage title="New user" backHref="/users" backLabel="Back to users">
       <p className="mb-4 text-sm text-muted">
         Choose account type first. Staff employees get HR fields here—no separate employee or permissions form.
       </p>
@@ -34,6 +34,6 @@ export default async function NewUserPage() {
           managers,
         }}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

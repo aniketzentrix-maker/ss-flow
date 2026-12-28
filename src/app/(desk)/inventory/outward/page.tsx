@@ -1,10 +1,10 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { PickPanel } from "@/components/inventory/production-panels";
 import { inventoryProductOptions } from "@/modules/inventory/product-options";
 import { issueStockWhere } from "@/modules/inventory/issue-stock";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { prisma } from "@/db";
 import { CreateDialog } from "@/components/create-dialog";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { StockOutForm } from "@/components/inventory/stock-out-form";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
@@ -42,7 +42,7 @@ export default async function StockOutPage({ searchParams }: { searchParams: Pro
     }];
   });
   return (
-    <DeskListShell title="Stock Out" detail="Issue available stock directly. For an issue already recorded against a job or dispatch, skip this entry."
+    <ModuleListPage title="Stock Out" detail="Issue available stock directly. For an issue already recorded against a job or dispatch, skip this entry."
       action={<CreateDialog label="Issue stock" title="Stock Out"><StockOutForm choices={choices} /></CreateDialog>}>
       <details className="rounded-xl border border-border bg-card p-4">
         <summary className="cursor-pointer font-semibold text-accent">Production issue · link material to a work order</summary>
@@ -52,17 +52,17 @@ export default async function StockOutPage({ searchParams }: { searchParams: Pro
       <ListingCards cards={[["Stock Out entries", list.total], ...["Production", "RM", "SL", "ACC", "Laser", "Customer", "Other"].map(
         (name): [string, number] => [name, list.counts?.[name] ?? 0])]} />
       <InventoryFilterBar action="/inventory/outward" fields={["q", "material", "from", "to"]} options={{ catalogProducts, plants: [], categories: [], grades: [], uoms: [] }} />
-      <DataTable rows={list.rows} getRowKey={row => row.id} emptyTitle="No matching stock issues"
+      <RecordList boardBy="dest" rows={list.rows} getRowKey={row => row.id} emptyTitle="No matching stock issues"
         columns={[
           { id: "date", header: "Issue date", cell: row => when(row.when) },
           { id: "material", header: "Material", cell: row => row.material },
           { id: "batch", header: "Batch", cell: row => row.batchNo },
           { id: "qty", header: "Issued", cell: row => formatQty(row.qty, row.uom) },
-          { id: "dest", header: "Destination", cell: row => row.destination },
+          { id: "dest", group: row => row.destination, header: "Destination", cell: row => row.destination },
           { id: "user", header: "Issued by", cell: row => row.performedBy },
           { id: "remarks", header: "Remarks", cell: row => row.reason || "-" },
         ]} />
       <InventoryPager action="/inventory/outward" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

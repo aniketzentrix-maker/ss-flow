@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
-import { EmployeeRowActions } from "@/components/masters/employee-row-actions";
-import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
+import { EmployeeDirectory } from "@/components/masters/employee-directory";
+import { ModuleListPage } from "@/components/erp/module-pages";
+import { DeskPrimaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { listEmployees } from "@/lib/queries";
 
@@ -9,7 +10,7 @@ export default async function EmployeesPage() {
   const employees = await listEmployees(session.plantIds);
   const admin = session.roles.has("admin");
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Employees"
       detail={
         admin
@@ -24,58 +25,13 @@ export default async function EmployeesPage() {
         ) : undefined
       }
     >
-      <DataTable
-        columns={[
-          { id: "code", header: "Employee ID", cell: (row) => row.code },
-          {
-            id: "name",
-            header: "Name",
-            cell: (row) => (row.active ? row.name : `${row.name} · inactive`),
-          },
-          {
-            id: "email",
-            header: "Email",
-            cell: (row) => row.email || row.user?.email || "—",
-          },
-          {
-            id: "role",
-            header: "Role",
-            cell: (row) =>
-              row.designationRecord?.name ?? row.designation ?? "—",
-          },
-          {
-            id: "manager",
-            header: "Reporting manager",
-            cell: (row) => row.supervisor?.name ?? "—",
-          },
-          {
-            id: "actions",
-            header: "Action",
-            headerClassName: "w-[120px] text-right",
-            cellClassName: "text-right",
-            stopRowClick: true,
-            cell: (row) => (
-              <EmployeeRowActions
-                id={row.id}
-                self={row.userId === session.userId}
-                canAdmin={admin}
-              />
-            ),
-          },
-        ]}
-        rows={employees}
-        getRowKey={(row) => row.id}
-        getRowHref={(row) => `/employees/${row.id}`}
-        emptyTitle="No employees yet"
-        emptyDetail="Add shop-floor staff and optional system logins."
-        emptyAction={
-          admin ? (
-            <DeskPrimaryCta href="/employees/new" icon={Plus}>
-              Create employee record
-            </DeskPrimaryCta>
-          ) : undefined
-        }
-      />
-    </DeskListShell>
+      <EmployeeDirectory admin={admin} people={employees.map(row => ({
+        id: row.id, code: row.code, name: row.name, email: row.email || row.user?.email || "",
+        role: row.designationRecord?.name || row.designation || "No designation",
+        department: row.department?.name || "No department",
+        manager: row.supervisor ? row.supervisor.name + " · " + row.supervisor.code : "No manager",
+        active: row.active, self: row.userId === session.userId,
+      }))} />
+    </ModuleListPage>
   );
 }

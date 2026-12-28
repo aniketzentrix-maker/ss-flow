@@ -8,7 +8,8 @@ import { transferLead, transferOptions } from "./transfer";
 import { leadDetail, listLeads, leadDashboardStats } from "./queries";
 import { existingLeadSession } from "./lead-permission";
 import { itemPricingVersion } from "./quotations/pricing-guard";
-import { addLeadItems, updateLeadItems } from "./commands";
+import { addLeadItems, updateLeadItems, createLeadManual, updateLeadHeader, changeLeadStatus, addLeadActivityManual } from "./commands";
+import { upsertLeadDraft } from "./draft-commands";
 import { AppError } from "@/lib/errors";
 import { createQuotationDraft, updateQuotationDraft, sendQuotation, approveQuotation, requestQuotationPricingApproval, updatePendingOfferRates } from "./quotations/commands";
 import { quotationDetail } from "./quotations/queries";
@@ -56,6 +57,11 @@ test("private leads, selective transfer, approval and revocation", {
   assert.equal((await listLeads(owner, filters)).total, 1);
   assert.equal((await listLeads(other, filters)).total, 1);
   assert.equal((await listLeads(admin, filters)).total, 2);
+  assert.equal((await listLeads(admin, { ...filters, assignedEmployeeId: other.employeeId! })).rows[0].id, leadId);
+  assert.equal((await listLeads(other, { ...filters, assignedEmployeeId: other.employeeId! })).total, 0);
+  assert.equal((await listLeads(admin, { ...filters, assigneeId: owner.employeeId! })).rows[0].id, leadId);
+  assert.equal((await listLeads(admin, { ...filters, createdRange: { lt: new Date(0) } })).total, 0);
+  assert.equal((await listLeads(admin, { ...filters, sort: "leadNumber", dir: "desc", pageSize: 10 })).rows[0].leadNumber, "L-2");
   assert.equal((await listLeads(manager, filters)).total, 0);
   assert.equal((await leadDashboardStats(other, [plantId])).byStatus.NEW, 1);
   assert.equal(await leadDetail(leadId, other), null);
@@ -295,4 +301,40 @@ test("private leads, selective transfer, approval and revocation", {
     items: [{ id: item, quantity: "3", priceOffered: "195", pricingVersion: itemPricingVersion(await product()) }],
   }, id());
   assert.deepEqual(await quote(), originalSent);
+});
+
+test("CRM draft autosave, promotion, alternate phone, edit, follow-up and stage guards", {
+  skip: process.env.LEAD_ACCESS_TEST !== "1",
+}, async () => {
+  assert.equal(new URL(process.env.DATABASE_URL!).hostname, "127.0.0.1");
+  const plantId = id(), userId = id(), employeeId = id();
+  const email = userId + "@example.invalid";
+  await prisma.plant.create({ data: { id: plantId, code: id(), name: "Draft test" } });
+  await prisma.user.create({ data: {
+    id: userId, name: "Owner", email, passwordHash: "disabled",
+    employee: { create: { id: employeeId, plantId, name: "Owner", code: id(), loginEnabled: true } },
+    plantAccess: { create: { plantId } },
+  } });
+  const owner: SessionUser = { userId, employeeId, email, name: "Owner", plantIds: [plantId],
+    roles: new Set(["sales"]), permissions: new Set(["lead.view", "lead.manage"]) };
+  const alternatePhone = "9876543210";
+  const draft = await upsertLeadDraft(owner, { formSnapshot: { alternatePhone }, alternatePhone }, id());
+  const read = () => prisma.lead.findUniqueOrThrow({ where: { id: draft.id } });
+  assert.equal((await read()).alternatePhone, alternatePhone);
+  assert.equal((await listLeads(owner, { plantIds: [plantId] })).total, 0);
+  const lead = await createLeadManual(owner, {
+    draftId: draft.id, customerName: "Test buyer", phone: "9876543211", alternatePhone, source: "PHONE",
+    items: [{ itemDescription: "Sheet", quantity: "2", uom: "KG", priceOffered: "150" }],
+  }, id());
+  assert.equal(lead.id, draft.id);
+  await updateLeadHeader(owner, lead.id, { officeRemarks: "Edited" }, id());
+  assert.equal((await read()).officeRemarks, "Edited");
+  assert.equal((await read()).alternatePhone, alternatePhone);
+  await assert.rejects(changeLeadStatus(owner, lead.id, { status: "CONTACTED" }, id()), { status: 400 });
+  await assert.rejects(changeLeadStatus(owner, lead.id, { status: "CONVERTED" }, id()), { status: 409 });
+  const nextFollowUpAt = new Date(Date.now() + 3600000).toISOString();
+  await changeLeadStatus(owner, lead.id, { status: "CONTACTED", nextFollowUpAt }, id());
+  await addLeadActivityManual(owner, lead.id, { activityType: "note", description: "Call buyer" }, id());
+  assert.equal((await read()).nextFollowUpAt?.toISOString(), nextFollowUpAt);
+  assert.ok((await leadDetail(lead.id, owner))?.activities.some(item => item.description === "Call buyer"));
 });

@@ -1,3 +1,4 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { Plus } from "lucide-react";
 import { Suspense } from "react";
 import { CategoryRowActions } from "@/components/masters/category-row-actions";
@@ -5,7 +6,7 @@ import { BusinessKindBadge } from "@/components/masters/business-kind-badge";
 import { ProductCatalogFilters } from "@/components/masters/product-catalog-filters";
 import { ProductCatalogTabs, type ProductCatalogTab } from "@/components/masters/product-catalog-tabs";
 import { CatalogProductRowActions } from "@/components/masters/catalog-product-row-actions";
-import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
+import { DeskPrimaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import {
   decorateCategories,
@@ -152,7 +153,7 @@ export default async function ProductsHubPage({
             : "Every product sits under Trading Products or Manufactured Products. Subcategories (coil, sheet, utensils, and so on) stay under those two lines.";
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title={title}
       detail={detail}
       action={
@@ -175,11 +176,11 @@ export default async function ProductsHubPage({
       ) : null}
 
       {tab === "products" ? (
-        <DataTable
+        <RecordList boardBy="status"
           columns={[
             { id: "sku", header: "Product code", cell: (row) => row.sku },
             { id: "name", header: "Product", cell: (row) => row.name },
-            { id: "status", header: "Status", cell: (row) => row.isActive ? "Active" : "Inactive" },
+            { id: "status", group: row => row.isActive ? "Active" : "Inactive", header: "Status", cell: (row) => row.isActive ? "Active" : "Inactive" },
             {
               id: "business",
               header: "Category",
@@ -218,7 +219,7 @@ export default async function ProductsHubPage({
       ) : null}
 
       {tab === "categories" ? (
-        <DataTable
+        <RecordList boardBy="status"
           columns={[
             { id: "code", header: "Code", cell: (row) => row.code },
             { id: "name", header: "Name", cell: (row) => row.name },
@@ -234,7 +235,7 @@ export default async function ProductsHubPage({
               header: "Parent",
               cell: (row) => (isBusinessRootCode(row.code) ? "—" : row.parent?.name ?? "—"),
             },
-            { id: "status", header: "Status", cell: (row) => row.status },
+            { id: "status", group: row => row.status, header: "Status", cell: (row) => row.status },
             {
               id: "actions",
               header: "Action",
@@ -283,6 +284,6 @@ export default async function ProductsHubPage({
           }))}
         />
       ) : null}
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

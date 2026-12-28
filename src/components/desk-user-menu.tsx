@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { toast } from "@/components/toast";
 
-export function DeskSignOutButton() {
+export function DeskSignOutButton({ showLabel = false }: { showLabel?: boolean } = {}) {
   const router = useRouter();
 
   return (
@@ -12,7 +12,7 @@ export function DeskSignOutButton() {
       type="button"
       aria-label="Sign out"
       title="Sign out"
-      className="cursor-pointer grid size-10 shrink-0 place-items-center rounded-lg text-[var(--danger)] transition hover:bg-[var(--danger-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--danger)]"
+      className={showLabel ? "flex w-full items-center gap-2 rounded px-3 py-2 text-sm text-red-700 hover:bg-red-50" : "cursor-pointer grid size-10 shrink-0 place-items-center rounded-lg text-[var(--danger)] transition hover:bg-[var(--danger-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--danger)]"}
       onClick={async () => {
         try {
           const res = await fetch("/api/v1/auth/logout", { method: "POST" });
@@ -29,6 +29,7 @@ export function DeskSignOutButton() {
       }}
     >
       <LogOut className="size-[18px]" strokeWidth={1.75} />
+      {showLabel && "Sign out"}
     </button>
   );
 }

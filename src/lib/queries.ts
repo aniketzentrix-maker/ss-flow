@@ -232,9 +232,14 @@ export async function listPlants(plantIds: string[]) {
   return prisma.plant.findMany({ where: { id: { in: plantIds } }, orderBy: { name: "asc" } });
 }
 
-export async function listOrders(
+export async function listOrderPage(
   plantIds: string[],
   filters?: {
+    q?: string;
+    page?: number;
+    pageSize?: number;
+    sort?: string;
+    dir?: string;
     supplierId?: string;
     plantId?: string;
     status?: string;
@@ -253,9 +258,11 @@ export async function listOrders(
   const plantId = filters?.plantId?.trim() || undefined;
   const supplierId = filters?.supplierId?.trim() || undefined;
   const status = filters?.status?.trim() || undefined;
-  return prisma.purchaseOrder.findMany({
-    where: {
+  const q = filters?.q?.trim().slice(0, 120);
+  const contains = { contains: q, mode: "insensitive" as const };
+  const where = {
       plantId: { in: plantIds, equals: plantId },
+      ...(q ? { OR: [{ number: contains }, { supplier: { name: contains } }] } : {}),
       NOT: { status: "deleted" },
       ...(supplierId ? { supplierId } : {}),
       ...(status ? { status } : {}),
@@ -263,11 +270,26 @@ export async function listOrders(
       ...(filters?.materialIds !== undefined
         ? { items: { some: { materialId: { in: filters.materialIds } } } }
         : {}),
-    },
-    include: { supplier: true, plant: true, items: true },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+  };
+  const dir = filters?.dir === "asc" ? "asc" as const : "desc" as const;
+  const sort = filters?.sort;
+  const orderBy = sort === "number" ? { number: dir }
+    : sort === "expectedDate" ? { expectedDate: dir }
+    : sort === "status" ? { status: dir } : { createdAt: dir };
+  const take = filters?.pageSize ?? 100;
+  const [rows, total] = await Promise.all([
+    prisma.purchaseOrder.findMany({
+      where, include: { supplier: true, plant: true, items: true },
+      orderBy: [orderBy, { id: "desc" }],
+      take, skip: ((filters?.page ?? 1) - 1) * take,
+    }),
+    prisma.purchaseOrder.count({ where }),
+  ]);
+  return { rows, total };
+}
+
+export async function listOrders(plantIds: string[], filters?: Parameters<typeof listOrderPage>[1]) {
+  return (await listOrderPage(plantIds, filters)).rows;
 }
 
 export async function orderDetail(id: string, plantIds: string[]) {

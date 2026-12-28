@@ -1,3 +1,4 @@
+import { RecordRows, ModuleHeader } from "@/components/erp/module-pages";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { stockDestination } from "@/lib/stock-destination";
 import { Decimal } from "@prisma/client/runtime/library";
@@ -5,7 +6,7 @@ import Link from "next/link";
 import { AutoFilters } from "@/components/auto-filters";
 import { InventoryCards } from "@/components/listing-cards";
 import { ListingPagination } from "@/components/listing-pagination";
-import { PageHeader, SimpleTable, controlClass } from "@/components/ui";
+import { controlClass } from "@/components/ui";
 import { prisma } from "@/db";
 import { primaryPlant, requireAnyPage } from "@/lib/access";
 import { formatQty, labelFor, money, when } from "@/lib/format";
@@ -86,11 +87,11 @@ export default async function Inward({ searchParams }: {
     ];
   });
   return (
-    <div className="space-y-5">
-      <PageHeader title="Stock In" detail="Warehouse receipts, newest first. Material value uses accepted quantity at the PO rate."
+    <div className="space-y-3">
+      <ModuleHeader title="Stock In" detail="Warehouse receipts, newest first. Material value uses accepted quantity at the PO rate."
         action={session.permissions.has("purchase.manage")&&<Link className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white" href="/receipts/new">Add Stock</Link>} />
       <InventoryCards label="Stock In records" list={{ total, counts }} />
-      <AutoFilters className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
+      <AutoFilters className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-card p-3">
         <label className="grid min-w-48 flex-1 gap-1 text-sm">Search
           <input name="q" type="search" defaultValue={q} maxLength={100} placeholder="Stock ID, GRN, PO, supplier, invoice, challan or batch" className={controlClass} />
         </label>
@@ -101,7 +102,7 @@ export default async function Inward({ searchParams }: {
           </select>
         </label>
       </AutoFilters>
-      <SimpleTable columns={["Stock In ID", "Stock In By", "Stock In Date", "Invoice Number", "Supplier", "PO ID", "Product Name", "Destination", "Qty", "Material Value", "Status"]}
+      <RecordRows groups={[4, 7, 10]} boardIndex={10} columns={["Stock In ID", "Stock In By", "Stock In Date", "Invoice Number", "Supplier", "PO ID", "Product Name", "Destination", "Qty", "Material Value", "Status"]}
         rows={rows} rowKeys={receipts.map(row => row.id)} rowHrefs={receipts.map(row => "/receipts/" + row.id)}
         emptyTitle="No matching stock receipts" />
       <ListingPagination path="/inventory/inward" filters={{ q, status }} page={page} pageSize={pageSize}

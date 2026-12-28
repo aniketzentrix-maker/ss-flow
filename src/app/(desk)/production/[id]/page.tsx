@@ -1,7 +1,8 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { OrderStages } from "@/components/inventory/production-panels";
 import { notFound } from "next/navigation";
 import { IdAction } from "@/components/forms";
-import { PageHeader, SimpleTable, TextLink } from "@/components/ui";
+import { SimpleTable, TextLink } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
 import { labelFor, toneFor } from "@/lib/format";
@@ -17,8 +18,7 @@ export default async function ProductionDetailPage({
   const order = await productionDetail(id, session.plantIds);
   if (!order) notFound();
   return (
-    <div className="space-y-5">
-      <PageHeader
+    <RecordPage
         title={order.number}
         detail={order.product.name}
         action={
@@ -26,8 +26,7 @@ export default async function ProductionDetailPage({
             label={labelFor(order.status)}
             tone={toneFor(order.status)}
           />
-        }
-      />
+        }>
       {order.status === "draft" && !order.salesOrderId ? (
         <IdAction
           url={`/api/v1/production/orders/${order.id}/release`}
@@ -59,6 +58,6 @@ export default async function ProductionDetailPage({
         })}
       />
     </>}
-    </div>
+    </RecordPage>
   );
 }

@@ -1,4 +1,4 @@
-import { DataTable } from "@/components/desk";
+import { RecordList } from "@/components/erp/module-pages";
 import { UserRowActions } from "@/components/masters/user-row-actions";
 import { formatDate } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
@@ -14,6 +14,10 @@ export type DeskUserTableRow = {
   userRoles: { role: { code: string; name: string } }[];
 } & ({ account: true } | { account: false; contactRole: "supplier" | "customer" });
 
+function directoryType(row: DeskUserTableRow) {
+  return row.account ? "Account" : row.contactRole === "supplier" ? "Supplier" : "Customer";
+}
+
 export function UsersTable({
   users,
   sessionUserId,
@@ -22,18 +26,20 @@ export function UsersTable({
   sessionUserId: string;
 }) {
   return (
-    <DataTable
+    <RecordList<DeskUserTableRow> boardBy="kind"
       columns={[
-        { id: "name", header: "Name", cell: (row) => (
+        { id: "name", header: "Name", group: row => [row.name, row.subtitle].filter(Boolean).join(" · "), cell: (row) => (
           <div>{row.name}
             {row.subtitle && <div className="text-xs text-muted">{row.subtitle}</div>}
           </div>
         ) },
+        { id: "kind", header: "Type", group: directoryType, cell: directoryType },
         { id: "email", header: "Email", cell: (row) => row.email || "\u2014" },
         { id: "phone", header: "Phone", cell: (row) => row.phone ?? "—" },
         {
           id: "roles",
           header: "Role",
+          group: row => row.userRoles.map(link => ROLE_LABELS[link.role.code] ?? link.role.name).sort().join(", ") || "—",
           cell: (row) =>
             row.userRoles.map((link) => ROLE_LABELS[link.role.code] ?? link.role.name).join(", ") || "—",
         },

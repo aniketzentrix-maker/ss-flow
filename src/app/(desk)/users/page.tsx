@@ -5,7 +5,8 @@ import { controlClass } from "@/components/ui";
 import { listPage, pageRows } from "@/lib/listing";
 import { Plus } from "lucide-react";
 import { UsersTable, type DeskUserTableRow } from "@/components/masters/users-table";
-import { DeskListShell, DeskPrimaryCta } from "@/components/desk";
+import { ModuleListPage } from "@/components/erp/module-pages";
+import { DeskPrimaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { roleCodesForSelect } from "@/lib/permissions";
 import { listDeskUsers, listDirectoryContacts } from "@/lib/queries";
@@ -70,7 +71,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   );
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Users"
       detail="Browse staff accounts, suppliers and customers."
       action={
@@ -94,6 +95,6 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       </AutoFilters>
       <UsersTable users={pageRows(matches, page)} sessionUserId={session.userId} />
       <ListingPagination path="/users" filters={{ q, role: params.role }} page={page} pageSize={20} total={matches.length} noun="entries" />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

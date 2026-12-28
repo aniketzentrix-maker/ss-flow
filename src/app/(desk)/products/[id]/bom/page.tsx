@@ -1,6 +1,7 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { notFound } from "next/navigation";
 import { BomForm } from "@/components/forms";
-import { PageHeader, SimpleTable } from "@/components/ui";
+import { SimpleTable } from "@/components/ui";
 import { requirePage } from "@/lib/access";
 import { formatQty } from "@/lib/format";
 import { activeBom, listMaterials } from "@/lib/queries";
@@ -14,8 +15,7 @@ export default async function BomPage({ params }: { params: Promise<{ id: string
   const [bom, materials] = await Promise.all([activeBom(id, session.plantIds), listMaterials(session.plantIds)]);
   const rawMaterials = materials.filter((m) => m.category === "raw" || m.category === "consumable");
   return (
-    <div className="space-y-6">
-      <PageHeader title={`BOM · ${product.name}`} detail={`Version ${bom?.version ?? 0}`} />
+    <RecordPage title={`BOM · ${product.name}`} detail={`Version ${bom?.version ?? 0}`}>
       {bom?.items.length ? (
         <SimpleTable
           columns={["Material", "Qty per", "UOM", "Type"]}
@@ -43,6 +43,6 @@ export default async function BomPage({ params }: { params: Promise<{ id: string
           }
         />
       </section>
-    </div>
+    </RecordPage>
   );
 }

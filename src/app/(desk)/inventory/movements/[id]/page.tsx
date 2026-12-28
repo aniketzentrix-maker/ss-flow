@@ -1,6 +1,6 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DeskFormPage } from "@/components/desk";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { formatQty, labelFor, when } from "@/lib/format";
@@ -28,7 +28,7 @@ export default async function MovementDetailPage({ params }: { params: Promise<{
   const typeLabel = MOVEMENT_TYPE_LABELS[row.type as keyof typeof MOVEMENT_TYPE_LABELS] ?? labelFor(row.type);
 
   return (
-    <DeskFormPage title={typeLabel} detail={`${row.batchNo} · ${formatQty(row.qty, row.uom)}`} backHref="/inventory/ledger" backLabel="Back to movements">
+    <RecordPage title={typeLabel} detail={`${row.batchNo} · ${formatQty(row.qty, row.uom)}`} backHref="/inventory/ledger" backLabel="Back to movements">
       <dl className="grid gap-3 sm:grid-cols-2">
         <div><dt className="text-sm text-muted">When</dt><dd className="font-medium">{when(row.when)}</dd></div>
         <div><dt className="text-sm text-muted">Type</dt><dd><StatusBadge label={typeLabel} /></dd></div>
@@ -48,6 +48,6 @@ export default async function MovementDetailPage({ params }: { params: Promise<{
           </dd>
         </div>
       </dl>
-    </DeskFormPage>
+    </RecordPage>
   );
 }

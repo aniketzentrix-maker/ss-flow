@@ -1,7 +1,7 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryPager } from "@/components/inventory/pager";
 import { ListingCards } from "@/components/listing-cards";
 import Link from "next/link";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -21,7 +21,7 @@ export default async function StockByFactoryPage({
   const [factories, options] = await Promise.all([listFactoryStock(filters), inventoryFilterOptions(plantIds)]);
 
   return (
-    <DeskListShell title="Stock overview" detail="Totals are summed from posted stock rows for the active plant.">
+    <ModuleListPage title="Stock overview" detail="Totals are summed from posted stock rows for the active plant.">
       <ListingCards cards={[["Factories", factories.length], ["Stock entries", factories.reduce((n, f) => n + f.skuCount, 0)],
         ["Low stock", factories.reduce((n, f) => n + f.lowStock, 0)]]} />
       <InventoryFilterBar action="/inventory/factories" fields={["q", "category", "material", "grade", "status"]} options={options} />
@@ -52,13 +52,13 @@ export default async function StockByFactoryPage({
                 </article>
               ))}
             </div>
-            <DataTable
+            <RecordList boardBy="status"
               columns={[
                 { id: "code", header: "SKU", cell: (row) => row.code },
                 { id: "name", header: "Material", cell: (row) => row.name },
                 { id: "available", header: "Available", cell: (row) => formatQty(row.available, row.uom) },
                 { id: "qcHold", header: "QC hold", cell: (row) => formatQty(row.qcHold, row.uom) },
-                { id: "status", header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
+                { id: "status", group: row => labelFor(row.status), header: "Status", cell: (row) => <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} /> },
               ]}
               rows={factory.rows}
               getRowKey={(row) => row.materialId}
@@ -70,6 +70,6 @@ export default async function StockByFactoryPage({
           </section>
         ))}
       </div>
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

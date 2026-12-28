@@ -1,7 +1,7 @@
 import { hasPermission } from "@/lib/rbac/authz";
 import { Suspense } from "react";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
-import { DeskFormPage } from "@/components/desk";
+import { FormView } from "@/components/erp";
 import { requirePage } from "@/lib/access";
 import type { SessionUser } from "@/lib/auth/session";
 import { listLeadFormCustomers, listLeadFormEmployees, listUoms } from "@/lib/queries";
@@ -52,16 +52,14 @@ async function NewLeadFormReady({ session, draftId }: { session: SessionUser; dr
       : null;
 
   return (
-    <DeskFormPage
+    <FormView
       title={resumed ? `Resume draft ${resumed.leadNumber}` : "New lead"}
       detail={
         resumed
           ? "Continuing your autosaved incomplete lead."
           : "Record a visit, call, or referral enquiry."
       }
-      backHref="/leads"
-      boxed={false}
-      wide
+      fullWidth
     >
       <LeadCreateForm
         canDirectOrder={hasPermission(session, "lead.direct_order") && hasPermission(session, "lead.convert")}
@@ -90,7 +88,7 @@ async function NewLeadFormReady({ session, draftId }: { session: SessionUser; dr
         }
         autosaveUserHint={session.userId}
       />
-    </DeskFormPage>
+    </FormView>
   );
 }
 

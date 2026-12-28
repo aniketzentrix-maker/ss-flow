@@ -1,6 +1,7 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import Link from "next/link";
 import { Pencil } from "lucide-react";
-import { DeskFormPage, DeskSecondaryCta } from "@/components/desk";
+import { DeskSecondaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { BusinessKindBadge } from "@/components/masters/business-kind-badge";
 import { CategoryUomPanel } from "@/components/masters/category-uom-panel";
@@ -15,7 +16,7 @@ export default async function CategoryDetailPage({ params }: { params: Promise<{
   const category = await getProductCategory(id, session.plantIds);
   if (!category) notFound();
   return (
-    <DeskFormPage title={category.name} detail={`Code ${category.code}`} backHref="/products?tab=categories" backLabel="Back to categories">
+    <RecordPage title={category.name} detail={`Code ${category.code}`} backHref="/products?tab=categories" backLabel="Back to categories">
       <div className="mb-4 flex justify-end">
         <DeskSecondaryCta href={`/categories/${id}/edit`} icon={Pencil}>
           {isBusinessRootCode(category.code) ? "View business category" : "Edit subcategory"}
@@ -74,6 +75,6 @@ export default async function CategoryDetailPage({ params }: { params: Promise<{
       <div className="mt-6">
         <CategoryUomPanel categoryId={id} />
       </div>
-    </DeskFormPage>
+    </RecordPage>
   );
 }

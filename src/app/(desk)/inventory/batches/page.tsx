@@ -1,5 +1,5 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -20,7 +20,7 @@ export default async function MaterialBatchesPage({
   const [list, options] = await Promise.all([listMaterialBatches(filters), inventoryFilterOptions(plantIds)]);
 
   return (
-    <DeskListShell title="Material batches" detail="Supplier batches and heat numbers stay distinct even when grade and size match.">
+    <ModuleListPage title="Material batches" detail="Supplier batches and heat numbers stay distinct even when grade and size match.">
       <InventoryCards label="Batches" list={list} />
       <InventoryFilterBar
         action="/inventory/batches"
@@ -29,18 +29,18 @@ export default async function MaterialBatchesPage({
         options={options}
         searchPlaceholder="Batch, heat, supplier batch, or SKU"
       />
-      <DataTable
+      <RecordList boardBy="quality"
         columns={[
           { id: "batch", header: "Batch", cell: (row) => row.batchNo },
           { id: "supplier", header: "Supplier batch", cell: (row) => row.supplierBatchNo ?? "—" },
           { id: "heat", header: "Heat", cell: (row) => row.heatNo ?? "—" },
           { id: "material", header: "Material", cell: (row) => `${row.material} (${row.code})` },
-          { id: "plant", header: "Factory", cell: (row) => row.plant },
+          { id: "plant", group: row => row.plant, header: "Factory", cell: (row) => row.plant },
           { id: "location", header: "Location", cell: (row) => row.location },
           { id: "available", header: "Available", cell: (row) => formatQty(row.available, row.uom) },
           { id: "hold", header: "QC hold", cell: (row) => formatQty(row.qcHold, row.uom) },
           { id: "rejected", header: "Rejected", cell: (row) => formatQty(row.rejected, row.uom) },
-          { id: "quality", header: "QC", cell: (row) => <StatusBadge label={labelFor(row.quality)} tone={toneFor(row.quality)} /> },
+          { id: "quality", group: row => labelFor(row.quality), header: "QC", cell: (row) => <StatusBadge label={labelFor(row.quality)} tone={toneFor(row.quality)} /> },
           { id: "when", header: "Created", cell: (row) => when(row.createdAt) },
         ]}
         rows={list.rows}
@@ -50,6 +50,6 @@ export default async function MaterialBatchesPage({
         emptyDetail="A posted goods receipt creates a traceable batch."
       />
       <InventoryPager action="/inventory/batches" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

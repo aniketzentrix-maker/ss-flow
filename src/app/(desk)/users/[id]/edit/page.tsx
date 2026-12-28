@@ -1,4 +1,4 @@
-import { DeskFormPage } from "@/components/desk";
+import { RecordPage } from "@/components/erp/module-pages";
 import { UserCreateForm } from "@/components/user-create-form";
 import { requirePage } from "@/lib/access";
 import {
@@ -16,11 +16,11 @@ export default async function UserEditPage(route: DirectoryRoute) {
   if (contact) {
     const { role, name, phone, email, addressLine } = contact;
     return (
-      <DeskFormPage title={"Edit " + role} backHref="/users" backLabel="Back to users">
+      <RecordPage title={"Edit " + role} backHref="/users" backLabel="Back to users">
         <UserCreateForm contact={{ id, role }}
           options={{ departments: [], shifts: [], plants: [], defaultPlantIds: [] }}
           initial={{ name, roleCode: role, phone, email, addressLine }} />
-      </DeskFormPage>
+      </RecordPage>
     );
   }
   const [departments, designations, shifts, setup, employees] = await Promise.all([
@@ -44,7 +44,7 @@ export default async function UserEditPage(route: DirectoryRoute) {
     }));
 
   return (
-    <DeskFormPage title="Edit user" backHref={`/users/${id}`} backLabel="Back to user">
+    <RecordPage title="Edit user" backHref={`/users/${id}`} backLabel="Back to user">
       <UserCreateForm
         userId={id}
         initial={{
@@ -70,6 +70,6 @@ export default async function UserEditPage(route: DirectoryRoute) {
           managers,
         }}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

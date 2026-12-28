@@ -1,6 +1,7 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { Plus } from "lucide-react";
 import { JobOrderRowActions } from "@/components/masters/job-order-row-actions";
-import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
+import { DeskPrimaryCta } from "@/components/desk";
 import { EmptyState, TextLink } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
@@ -25,7 +26,7 @@ export default async function JobsPage() {
   );
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Job board"
       detail="One row per work order (MO). Open a row to see every routing step, operator, and timestamps."
       action={
@@ -34,7 +35,7 @@ export default async function JobsPage() {
         </DeskPrimaryCta>
       }
     >
-      <DataTable
+      <RecordList boardBy="status" pageSearch
         columns={[
           {
             id: "number",
@@ -43,6 +44,7 @@ export default async function JobsPage() {
           },
           {
             id: "product",
+            group: row => row.order.product.name,
             header: "Product",
             cell: (row) => row.order.product.name,
           },
@@ -59,6 +61,7 @@ export default async function JobsPage() {
           },
           {
             id: "status",
+            group: row => row.rollup.label,
             header: "Status",
             cell: (row) => (
               <StatusBadge label={row.rollup.label} tone={rollupStatusTone(row.rollup.code)} />
@@ -131,6 +134,6 @@ export default async function JobsPage() {
           )}
         </section>
       </div>
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

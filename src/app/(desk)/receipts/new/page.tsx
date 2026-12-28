@@ -1,10 +1,10 @@
+import { RecordPage } from "@/components/erp/module-pages";
 import { catalogStock } from "@/modules/masters/catalog-stock";
 import { stockDestination } from "@/lib/stock-destination";
 import { prisma } from "@/db";
 import { RECEIVABLE_PO_STATUSES } from "@/modules/procurement/domain";
 import { StockOrderPicker } from "@/components/inventory/stock-order-picker";
 import { ReceiptForm } from "@/components/forms";
-import { PageHeader } from "@/components/ui";
 import { primaryPlant, requirePage } from "@/lib/access";
 import { listLocations } from "@/lib/queries";
 import { formatQty } from "@/lib/format";
@@ -44,11 +44,9 @@ export default async function ReceiptPage({ searchParams }: { searchParams: Prom
     .filter((o) => o.items.some((i) => !i.closedAt && i.remaining.gt(0)));
   const order = orders.find((o) => o.id === orderId);
   return (
-    <div className="space-y-5">
-      <PageHeader
+    <RecordPage
         title="Add stock"
-        detail="Select a PO and enter the quantities received today. Accepted quantities become available immediately."
-      />
+        detail="Select a PO and enter the quantities received today. Accepted quantities become available immediately.">
       <StockOrderPicker
         selected={order?.id}
         orders={orders.map((row) => ({
@@ -110,6 +108,6 @@ export default async function ReceiptPage({ searchParams }: { searchParams: Prom
           };
         })}
       />
-    </div>
+    </RecordPage>
   );
 }

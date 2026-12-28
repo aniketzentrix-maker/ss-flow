@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { DeskFormPage } from "@/components/desk";
+import { FormView } from "@/components/erp";
 import { itemPricingVersion } from "@/modules/leads/quotations/pricing-guard";
 import { LeadEditForm } from "@/components/leads/lead-edit-form";
 import type { LeadRequestedItemDraft } from "@/components/leads/lead-requested-items-panel";
@@ -167,12 +167,10 @@ export default async function EditLeadPage({
   const orderType = normalizeLeadOrderType(lead.orderType);
 
   return (
-    <DeskFormPage
+    <FormView
       title={`Edit lead · ${lead.leadNumber}`}
       detail="Update customer details and requested product lines."
-      backHref={`/leads/${lead.id}`}
-      boxed={false}
-      wide
+      fullWidth
     >
       <LeadEditForm
         leadId={lead.id}
@@ -204,6 +202,6 @@ export default async function EditLeadPage({
         }}
         items={items}
       />
-    </DeskFormPage>
+    </FormView>
   );
 }

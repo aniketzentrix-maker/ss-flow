@@ -1,5 +1,5 @@
 import { EditEmployeeForm, type EmployeeEditValues } from "@/components/employee-actions";
-import { DeskFormPage } from "@/components/desk";
+import { RecordPage } from "@/components/erp/module-pages";
 import { requirePage } from "@/lib/access";
 import { getEmployee, listAllEmployeesForReporting } from "@/lib/queries";
 import {
@@ -54,13 +54,13 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
   };
 
   return (
-    <DeskFormPage title="Edit employee" backHref={`/employees/${id}`} backLabel="Back to employee">
+    <RecordPage title="Edit employee" backHref={`/employees/${id}`} backLabel="Back to employee">
       <EditEmployeeForm
         employee={values}
         jobRoles={jobRoles}
         reportCandidates={reportCandidates}
         redirectTo={`/employees/${id}`}
       />
-    </DeskFormPage>
+    </RecordPage>
   );
 }

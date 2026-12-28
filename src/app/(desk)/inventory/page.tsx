@@ -1,8 +1,8 @@
+import { ModuleHeader } from "@/components/erp/module-pages";
 import { StockTotals } from "@/components/inventory/lot-reports";
 import { primaryPlant } from "@/lib/access";
 import { hasPermission } from "@/lib/rbac/authz";
 import Link from "next/link";
-import { PageHeader } from "@/components/ui";
 import { requireAnyPage } from "@/lib/access";
 
 const pages = [
@@ -17,8 +17,8 @@ const pages = [
 export default async function InventoryPage() {
   const session = await requireAnyPage("inventory.view", "inventory.move", "purchase.manage","purchase.approve");
   return (
-    <div className="space-y-5">
-      <PageHeader title="Inventory" detail="Receive and issue warehouse stock." />
+    <div className="space-y-3">
+      <ModuleHeader title="Inventory" detail="Receive and issue warehouse stock." />
       {hasPermission(session,"inventory.view")&&<StockTotals plantId={primaryPlant(session)}/>}
       <div className="grid gap-4 sm:grid-cols-2">
         {pages.map(([path, title, detail, permission]) => (hasPermission(session, permission)||(path==="inward"&&hasPermission(session,"purchase.approve"))) && (

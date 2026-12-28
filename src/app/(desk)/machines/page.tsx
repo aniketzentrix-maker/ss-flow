@@ -1,6 +1,7 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { Plus } from "lucide-react";
 import { MachineRowActions } from "@/components/masters/machine-row-actions";
-import { DataTable, DeskListShell, DeskPrimaryCta, DeskSecondaryCta } from "@/components/desk";
+import { DeskPrimaryCta, DeskSecondaryCta } from "@/components/desk";
 import { MetricCard } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
 import { requirePage } from "@/lib/access";
@@ -14,7 +15,7 @@ export default async function MachinesPage() {
   const down = machines.filter((row) => row.status === "down").length;
   const idle = machines.length - running - down;
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Machines"
       detail="A down machine cannot start a job."
       action={
@@ -51,13 +52,14 @@ export default async function MachinesPage() {
           detail="Machines in this plant"
         />
       </section>
-      <DataTable
+      <RecordList boardBy="status" pageSearch
         columns={[
           { id: "code", header: "Code", cell: (row) => row.code },
           { id: "name", header: "Name", cell: (row) => row.name },
-          { id: "type", header: "Type", cell: (row) => row.machineType },
+          { id: "type", group: row => row.machineType, header: "Type", cell: (row) => row.machineType },
           {
             id: "status",
+            group: row => labelFor(row.status),
             header: "Status",
             cell: (row) => (
               <StatusBadge label={labelFor(row.status)} tone={toneFor(row.status)} />
@@ -76,6 +78,6 @@ export default async function MachinesPage() {
         getRowKey={(row) => row.id}
         getRowHref={(row) => `/machines/${row.id}`}
       />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }

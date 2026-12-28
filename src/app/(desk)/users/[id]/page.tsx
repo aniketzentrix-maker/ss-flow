@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Pencil } from "lucide-react";
 import { DeskPageLabel, DeskSecondaryCta } from "@/components/desk";
 import { FieldGrid, SectionCard } from "@/components/detail";
-import { PageHeader } from "@/components/ui";
+import { RecordPage } from "@/components/erp/module-pages";
 import { requirePage } from "@/lib/access";
 import { when } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
@@ -22,10 +22,38 @@ export default async function UserDetailPage(route: DirectoryRoute) {
   const createdAt = contact?.createdAt ?? user?.createdAt;
 
   return (
-    <div className="mx-auto w-full max-w-[min(100%,1680px)] space-y-4 break-words rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
+    <RecordPage title={name} detail={roles} backHref="/users" backLabel="Back to users"
+      primary={<DeskSecondaryCta href={editHref} icon={Pencil}>Edit {contact?.role ?? "user"}</DeskSecondaryCta>}
+      tabs={[
+        { id: "details", label: "Details", content: <SectionCard title={contact ? (contact.role === "supplier" ? "Supplier details" : "Customer details") : "Account details"}>
+        <FieldGrid fields={[
+          { label: "Supplier code", value: contact?.role === "supplier" ? contact.code : user?.supplier?.code },
+          { label: "Customer code", value: contact?.role === "customer" ? contact.code : user?.customer?.code },
+          { label: "Customer type", value: contact?.customerType },
+          { label: "Plants", value: user?.plantAccess.map(row => row.plant.name).join(", ") },
+          { label: "Created", value: createdAt && when(createdAt) },
+          { label: "Updated", value: user && when(user.updatedAt) },
+        ].filter(field => field.value)} />
+      </SectionCard> },
+        ...(employee ? [{ id: "employee", label: "Employee", content: <SectionCard title="Employee details">
+          <FieldGrid fields={[
+            { label: "Employee ID", value: <Link className="text-accent hover:underline" href={"/employees/" + employee.id}>{employee.code}</Link> },
+            { label: "Designation", value: employee.designation },
+            { label: "Department", value: employee.department?.name },
+            { label: "Shift", value: employee.shift?.name },
+            { label: "Reporting to", value: employee.supervisor?.name },
+          ].filter(field => field.value)} />
+        </SectionCard> }] : []),
+        ...(user ? [{ id: "rights", label: "Access Rights", content: <div className="space-y-4">
+          <FieldGrid fields={[
+            { label: "Assigned roles", value: roles || "No roles assigned" },
+            { label: "Plant access", value: user.plantAccess.map(row => row.plant.name).join(", ") || "No plants assigned" },
+          ]} />
+          {employee && session.permissions.has("employee.manage") &&
+            <Link className="font-medium text-accent hover:underline" href={"/employees/" + employee.id}>Open employee profile</Link>}
+        </div> }] : []),
+      ]}>
       <DeskPageLabel label={name} />
-      <PageHeader title={name} detail={roles}
-        action={<DeskSecondaryCta href={editHref} icon={Pencil}>Edit {contact?.role ?? "user"}</DeskSecondaryCta>} />
       <SectionCard title="Contact details">
         <FieldGrid fields={[
           { label: "Name", value: name },
@@ -36,27 +64,6 @@ export default async function UserDetailPage(route: DirectoryRoute) {
           { label: "Contact person", value: contact?.contactPerson },
         ].filter(field => field.value)} />
       </SectionCard>
-      <SectionCard title={contact ? (contact.role === "supplier" ? "Supplier details" : "Customer details") : "Account details"}>
-        <FieldGrid fields={[
-          { label: "Supplier code", value: contact?.role === "supplier" ? contact.code : user?.supplier?.code },
-          { label: "Customer code", value: contact?.role === "customer" ? contact.code : user?.customer?.code },
-          { label: "Customer type", value: contact?.customerType },
-          { label: "Plants", value: user?.plantAccess.map(row => row.plant.name).join(", ") },
-          { label: "Created", value: createdAt && when(createdAt) },
-          { label: "Updated", value: user && when(user.updatedAt) },
-        ].filter(field => field.value)} />
-      </SectionCard>
-      {employee && (
-        <SectionCard title="Employee details">
-          <FieldGrid fields={[
-            { label: "Employee ID", value: <Link className="text-accent hover:underline" href={"/employees/" + employee.id}>{employee.code}</Link> },
-            { label: "Designation", value: employee.designation },
-            { label: "Department", value: employee.department?.name },
-            { label: "Shift", value: employee.shift?.name },
-            { label: "Reporting to", value: employee.supervisor?.name },
-          ].filter(field => field.value)} />
-        </SectionCard>
-      )}
-    </div>
+    </RecordPage>
   );
 }

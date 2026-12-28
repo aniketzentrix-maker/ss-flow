@@ -1,5 +1,5 @@
+import { ModuleListPage, RecordList } from "@/components/erp/module-pages";
 import { InventoryCards } from "@/components/listing-cards";
-import { DataTable, DeskListShell } from "@/components/desk";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -26,7 +26,7 @@ export default async function StockMovementsPage({
   exportQuery.set("kind", "movements");
 
   return (
-    <DeskListShell
+    <ModuleListPage
       title="Stock History"
       detail="Stock In, Stock Out and other inventory changes are recorded automatically."
       action={
@@ -48,10 +48,10 @@ export default async function StockMovementsPage({
         typeOptions={MOVEMENT_TYPES.map((type) => ({ value: type, label: MOVEMENT_TYPE_LABELS[type] }))}
         searchPlaceholder="Material, batch, or heat"
       />
-      <DataTable
+      <RecordList boardBy="type"
         columns={[
           { id: "when", header: "When", cell: (row) => when(row.when) },
-          { id: "type", header: "Type", cell: (row) => <StatusBadge label={MOVEMENT_TYPE_LABELS[row.type as keyof typeof MOVEMENT_TYPE_LABELS] ?? labelFor(row.type)} /> },
+          { id: "type", group: row => MOVEMENT_TYPE_LABELS[row.type as keyof typeof MOVEMENT_TYPE_LABELS] ?? labelFor(row.type), header: "Type", cell: (row) => <StatusBadge label={MOVEMENT_TYPE_LABELS[row.type as keyof typeof MOVEMENT_TYPE_LABELS] ?? labelFor(row.type)} /> },
           { id: "material", header: "Material", cell: (row) => `${row.material} (${row.code})` },
           { id: "batch", header: "Batch", cell: (row) => row.batchNo },
           { id: "qty", header: "Qty", cell: (row) => formatQty(row.qty, row.uom) },
@@ -69,6 +69,6 @@ export default async function StockMovementsPage({
         emptyDetail="Try another search or clear the filters."
       />
       <InventoryPager action="/inventory/ledger" page={list.page} pageSize={list.pageSize} total={list.total} />
-    </DeskListShell>
+    </ModuleListPage>
   );
 }
