@@ -1,6 +1,6 @@
 import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { transferLead } from "@/modules/leads/transfer";
-import { jsonData, jsonError, readJson } from "@/lib/api";
+import { assertSameOrigin, jsonData, jsonError, readJson } from "@/lib/api";
 import { idempotencyKey } from "@/lib/api";
 import { requirePermission } from "@/lib/access";
 import {
@@ -17,6 +17,7 @@ import {
 import {
   addLeadActivityManual,
   changeLeadStatus,
+  deleteLeadItem,
   convertLeadToSalesOrder,
   verifyLead,
   softDeleteLead,
@@ -76,6 +77,16 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadHeaderUpdateSchema);
       return jsonData(await updateLeadHeader(session, id, body, key));
+    }
+    if (action === "items-delete") {
+      assertSameOrigin(request);
+      const session = await requireLeadPermission("lead.manage");
+      const body = await readJson(request, z.object({
+        itemId: z.string().uuid(), updatedAt: z.string().datetime(), pricingVersion: z.string().min(1),
+        reason: z.string().trim().min(1, "Enter a reason for deleting this product.").max(500),
+        confirmReset: z.string().optional(),
+      }));
+      return jsonData(await deleteLeadItem(session, id, body, key));
     }
     if (action === "items") {
       const session = await requireLeadPermission("lead.manage");

@@ -472,6 +472,23 @@ async function syncLeadAfterQuoteSend(
   });
 }
 
+// A removed lead item's archived quotation line has a null FK, just like a
+// manual line. Use the exact recorded line IDs when reopening a sent copy.
+async function revisionItems(tx: Tx, leadId: string, items: QuotationItem[]) {
+  if (!items.some(line => !line.leadItemId)) return items;
+  const events = await tx.auditEvent.findMany({
+    where: { resource: "lead", resourceId: leadId, action: "lead.item_deleted" },
+    select: { payload: true },
+  });
+  const removed = new Set<string>();
+  for (const { payload } of events) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
+    const ids = payload.quotationLineIds;
+    if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") removed.add(id);
+  }
+  return items.filter(line => !removed.has(line.id));
+}
+
 function mapQuotationItemsToLines(
   items: {
     leadItemId: string | null;
@@ -510,6 +527,33 @@ function mapQuotationItemsToLines(
  * One quotation per lead: prefer an open draft, else the latest revisable quote.
  * Older duplicates (from before this rule) are ignored in favour of the newest.
  */
+// Remove the linked draft lines before the LeadItem FK is cleared. Keep all
+// remaining negotiated prices, manual lines, weights and discounts intact.
+export async function removeDraftProduct(tx: Tx, session: SessionUser, leadId: string, itemId: string, confirmation?: string) {
+  const drafts = await tx.quotation.findMany({
+    where: { leadId, status: "DRAFT", items: { some: { leadItemId: itemId } } },
+    include: { items: true }, orderBy: { id: "asc" },
+  });
+  confirmApprovalReset(drafts, confirmation, sessionSkipsQuotationPricingApproval(session));
+  for (const quote of drafts) {
+    const remaining = quote.items.filter(line => line.leadItemId !== itemId);
+    if (!remaining.length) throw new AppError(409, "INVALID_STATE",
+      "This is the only product on draft " + quote.quotationNumber + ". Add another product to the draft first.");
+    const totals = headerTotals({
+      freightAmount: quote.freightAmount.toString(), loadingCharges: quote.loadingCharges.toString(),
+      gstPercent: quote.gstPercent.toString(),
+    }, remaining);
+    await tx.quotation.update({
+      where: { id: quote.id },
+      data: { ...resetApproval, subtotal: totals.subtotal, total: totals.total,
+        taxBreakup: totals.taxBreakup as Prisma.InputJsonObject,
+        items: { deleteMany: { leadItemId: itemId } } },
+    });
+    await recordApprovalReset(tx, quote, session.userId);
+  }
+  return drafts.map(quote => quote.quotationNumber);
+}
+
 // Lead edits and the draft update commit together. Sent quotations stay archived.
 export async function refreshLeadPricing(
   tx: Tx, session: SessionUser, leadId: string, changed: Set<string>, confirmation?: string,
@@ -641,14 +685,15 @@ export async function createQuotationDraft(
                   include: { items: { orderBy: { sortOrder: "asc" } } },
                 });
           if (!source) throw new AppError(404, "NOT_FOUND", "Source quotation not found.");
-          lines = mapQuotationItemsToLines(source.items);
+          lines = mapQuotationItemsToLines(await revisionItems(tx, leadId, source.items));
         } else {
           const fresh = linesFromLeadItems(lead.items);
           const saved = new Map(existing.items.map(item => [item.leadItemId, item]));
           lines = fresh.map(line => ({
             ...line, weightKg: saved.get(line.leadItemId ?? null)?.weightKg?.toString(),
           }));
-          lines.push(...mapQuotationItemsToLines(existing.items.filter(item => !item.leadItemId)));
+          const manual = await revisionItems(tx, leadId, existing.items.filter(item => !item.leadItemId));
+          lines.push(...mapQuotationItemsToLines(manual));
         }
 
         const itemRows = await buildItemRows(tx, plantId, leadId, lines);
@@ -790,7 +835,7 @@ export async function createQuotationDraft(
         });
         if (!source) throw new AppError(404, "NOT_FOUND", "Source quotation not found.");
         if (!input.items?.length) {
-          lines = mapQuotationItemsToLines(source.items);
+          lines = mapQuotationItemsToLines(await revisionItems(tx, leadId, source.items));
         }
       }
 
@@ -1649,6 +1694,7 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
       const source = await tx.quotation.findFirst({
         where: { id: quotationId, lead: leadScope(session, "manage") },
         include: {
+          items: true,
           lead: { select: { id: true, status: true, orderType: true } },
         },
       });
@@ -1659,10 +1705,23 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
 
       const validUntil =
         source.validUntil.getTime() < Date.now() ? defaultValidUntil() : source.validUntil;
+      const remaining = await revisionItems(tx, source.leadId, source.items);
+      const changed = remaining.length !== source.items.length;
+      if (changed && !remaining.length) throw new AppError(409, "INVALID_STATE",
+        "All quoted products were removed. Generate a quotation from the current lead items.");
+      const totals = changed ? headerTotals({
+        freightAmount: source.freightAmount.toString(), loadingCharges: source.loadingCharges.toString(),
+        gstPercent: source.gstPercent.toString(),
+      }, remaining) : null;
 
       await tx.quotation.update({
         where: { id: source.id },
         data: {
+          ...(totals ? {
+            ...resetApproval, subtotal: totals.subtotal, total: totals.total,
+            taxBreakup: totals.taxBreakup as Prisma.InputJsonObject,
+            items: { deleteMany: { id: { notIn: remaining.map(line => line.id) } } },
+          } : {}),
           status: "DRAFT",
           validUntil,
           sentAt: null,

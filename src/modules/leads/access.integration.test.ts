@@ -8,6 +8,9 @@ import { transferLead, transferOptions } from "./transfer";
 import { leadDetail, listLeads, leadDashboardStats } from "./queries";
 import { existingLeadSession } from "./lead-permission";
 import { itemPricingVersion } from "./quotations/pricing-guard";
+import { deleteLeadItem } from "./commands";
+import { reviseQuotation } from "./quotations/commands";
+import { canRemoveProduct } from "./remove-product";
 import { addLeadItems, updateLeadItems } from "./commands";
 import { AppError } from "@/lib/errors";
 import { createQuotationDraft, updateQuotationDraft, sendQuotation, approveQuotation, requestQuotationPricingApproval, updatePendingOfferRates } from "./quotations/commands";
@@ -271,6 +274,41 @@ test("private leads, selective transfer, approval and revocation", {
   await add(addToken);
   assert.equal((await quote()).items.length, 2);
   assert.equal((await quote()).pendingApproverUserId, null);
+  const second = await prisma.leadItem.findFirstOrThrow({ where: { leadId: lead, id: { not: item } } });
+  const order = { status: "CONVERTED", salesOrderId: id(), result: "SUCCESS" };
+  const lines = [await product(), second];
+  const ordered = [{ specs: { leadItemId: item } }];
+  assert.equal(canRemoveProduct(order, lines, ordered, item), false);
+  assert.equal(canRemoveProduct(order, lines, ordered, second.id), true);
+  assert.equal(canRemoveProduct(order, lines, [{ specs: {} }], second.id), false);
+  const leadVersion = async () => (await prisma.lead.findUniqueOrThrow({ where: { id: lead } })).updatedAt.toISOString();
+  const removal = { itemId: second.id, pricingVersion: itemPricingVersion(second),
+    reason: "  Customer only wants Sheet  ", updatedAt: await leadVersion() };
+  await assert.rejects(deleteLeadItem(owner, lead, { ...removal, reason: "  " }, id()), { status: 400 });
+  await assert.rejects(deleteLeadItem(manager, lead, removal, id()), { status: 404 });
+  await assert.rejects(deleteLeadItem(other, lead, removal, id()), { status: 404 });
+  await assert.rejects(deleteLeadItem(owner, lead, { ...removal, pricingVersion: "old" }, id()), { status: 409 });
+  const removeKey = id();
+  const remove = (confirmReset?: string) => deleteLeadItem(owner, lead, { ...removal, confirmReset }, removeKey);
+  const beforeDelete = await quote();
+  const deletionToken = await confirm(remove, /cancel the pending price request/);
+  assert.deepEqual(await quote(), beforeDelete);
+  await remove(deletionToken);
+  await remove(deletionToken);
+  const afterDelete = await quote();
+  assert.deepEqual(afterDelete.items, beforeDelete.items.filter(line => line.leadItemId === item));
+  assert.equal(afterDelete.subtotal.toString(), afterDelete.items[0].amount.toString());
+  assert.equal(afterDelete.pendingApproverUserId, null);
+  assert.equal(await prisma.leadItem.findUnique({ where: { id: second.id } }), null);
+  const log = await prisma.auditEvent.findMany({ where: { resourceId: lead, action: "lead.item_deleted" } });
+  assert.equal(log.length, 1);
+  assert.equal(log[0].userId, owner.userId);
+  assert.equal(log[0].reason, "Customer only wants Sheet");
+  assert.equal(await prisma.leadActivity.count({ where: { leadId: lead, activityType: "product_deleted" } }), 1);
+  await assert.rejects(deleteLeadItem(owner, lead, { ...removal, updatedAt: await leadVersion(),
+    itemId: item, pricingVersion: itemPricingVersion(await product()) }, id()), { status: 409 });
+  await add();
+  await requestPrice();
   await requestPrice();
   const updateSpec = async (confirmReset?: string) => updateLeadItems(owner, lead, {
     items: [{ id: item, quantity: "3", grade: "304", pricingVersion: itemPricingVersion(await product()) }],
@@ -295,4 +333,16 @@ test("private leads, selective transfer, approval and revocation", {
     items: [{ id: item, quantity: "3", priceOffered: "195", pricingVersion: itemPricingVersion(await product()) }],
   }, id());
   assert.deepEqual(await quote(), originalSent);
+  const extra = await prisma.leadItem.findFirstOrThrow({ where: { leadId: lead, id: { not: item } } });
+  await deleteLeadItem(owner, lead, { ...removal, itemId: extra.id,
+    updatedAt: await leadVersion(), pricingVersion: itemPricingVersion(extra) }, id());
+  const archived = await quote();
+  assert.equal(archived.items.length, 2);
+  assert.equal(archived.sentDocumentHtml, originalSent.sentDocumentHtml);
+  assert.equal(archived.total.toString(), originalSent.total.toString());
+  await reviseQuotation(owner, q, id());
+  const reopened = await quote();
+  assert.deepEqual(reopened.items.map(i => i.leadItemId), [item]);
+  assert.equal(reopened.approvedAt, null);
+  assert.equal(reopened.subtotal.toString(), reopened.items[0].amount.toString());
 });

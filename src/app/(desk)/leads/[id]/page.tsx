@@ -2,6 +2,7 @@ import { hasLeadControl, canTransferLead, isRecipient } from "@/modules/leads/ac
 import { transferOptions } from "@/modules/leads/transfer";
 import { TransferLeadForm } from "@/components/leads/transfer-lead-form";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
+import { canRemoveProduct } from "@/modules/leads/remove-product";
 import { CreateDialog } from "@/components/create-dialog";
 import { LeadStageTracker } from "@/components/leads/lead-stage-tracker";
 import Link from "next/link";
@@ -545,6 +546,19 @@ export default async function LeadDetailPage({
     lead.status !== "CONVERTED" &&
     !lead.salesOrder;
 
+  const [orderLines, deletions] = await Promise.all([
+    canManageLead && lead.salesOrderId
+      ? prisma.salesOrderItem.findMany({ where: { orderId: lead.salesOrderId }, select: { specs: true } })
+      : [],
+    prisma.auditEvent.findMany({
+      where: { resource: "lead", resourceId: lead.id, action: "lead.item_deleted" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, createdAt: true, payload: true, reason: true, userId: true },
+    }),
+  ]);
+  const removableIds = canManageLead
+    ? lead.items.filter(item => canRemoveProduct(lead, lead.items, orderLines, item.id)).map(item => item.id)
+    : [];
   const editableItems = lead.items.map((item, index) => {
     const row = rows[index]!;
     const specs = parseSpecifications(item.specifications);
@@ -979,6 +993,22 @@ export default async function LeadDetailPage({
             <p className="text-sm">Converted {when(lead.convertedAt)}</p>
           ) : null}
         </CreateDialog>
+        <CreateDialog secondary label="Product Audit Trail" title="Product Audit Trail">
+          <SectionCard title="Deleted products" count={deletions.length}>
+            {!deletions.length && <p className="text-sm text-muted">No products have been deleted.</p>}
+            <Timeline items={deletions.map(event => {
+              const data = parseSpecifications(event.payload);
+              const drafts = Array.isArray(data.drafts) ? data.drafts : [];
+              return {
+                title: "Deleted " + String(data.summary),
+                user: String(data.actor || event.userId),
+                date: event.createdAt,
+                description: "Reason: " + event.reason +
+                  (drafts.length ? " · Updated drafts: " + drafts.join(", ") : ""),
+              };
+            })} />
+          </SectionCard>
+        </CreateDialog>
         <CreateDialog secondary label="History" title="Lead history">
           <div className="grid gap-[18px] lg:grid-cols-2">
             <SectionCard
@@ -1078,6 +1108,8 @@ export default async function LeadDetailPage({
         >
           <LeadRequestedItemsPanel
             leadId={lead.id}
+            updatedAt={lead.updatedAt.toISOString()}
+            removableIds={removableIds}
             canEdit={canEditRequestedItems}
             items={editableItems}
           />

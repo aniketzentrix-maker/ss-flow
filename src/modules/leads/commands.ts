@@ -1,3 +1,4 @@
+import { canRemoveProduct } from "./remove-product";
 import { itemPricingVersion, lockLeadPricing } from "./quotations/pricing-guard";
 import { leadScope, transferEvent } from "@/modules/leads/access";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
@@ -29,6 +30,7 @@ import {
   markQuotationAccepted,
   notifyLeadCreatorOfSeniorPriceChange,
   refreshLeadPricing,
+  removeDraftProduct,
 } from "@/modules/leads/quotations/commands";
 import { quotationCanAcceptOnConvert } from "@/modules/leads/quotations/status";
 import { formatLostReasonLegacyColumn } from "@/modules/leads/lost-reason";
@@ -1069,6 +1071,7 @@ export async function convertLeadToSalesOrder(
     route: "lead.convert",
     key,
     run: async (tx) => {
+      await lockLeadPricing(tx, leadId);
       const lead = await tx.lead.findFirst({
         where: { id: leadId, ...leadScope(session, "manage") },
         include: {
@@ -1436,7 +1439,8 @@ export async function addLeadActivityManual(
       await addLeadActivity(tx, {
         leadId,
         userId: session.userId,
-        activityType: input.activityType === transferEvent ? "note" : input.activityType,
+        activityType: [transferEvent, "product_deleted"].includes(input.activityType.trim().toLowerCase())
+          ? "note" : input.activityType,
         description: input.description.trim(),
         nextFollowUpAt: input.nextFollowUpAt ? new Date(input.nextFollowUpAt) : null,
       });
@@ -1747,6 +1751,53 @@ export async function updateLeadHeader(
 }
 
 /** Update requested items while official follow-up result is still PENDING. */
+export async function deleteLeadItem(
+  session: SessionUser, leadId: string,
+  input: { itemId: string; pricingVersion: string; updatedAt: string; reason: string; confirmReset?: string },
+  key: string | null,
+) {
+  allow(session, "lead.manage");
+  const reason = input.reason.trim();
+  if (!reason || reason.length > 500) throw new AppError(400, "VALIDATION", "Enter a reason of up to 500 characters.");
+  return runCommand({
+    userId: session.userId, route: "lead.items.delete." + leadId + "." + input.itemId, key, serializeRetries: true,
+    run: async tx => {
+      await lockLeadPricing(tx, leadId);
+      const lead = await leadForSession(tx, leadId, session);
+      const item = await tx.leadItem.findFirst({
+        where: { id: input.itemId, leadId },
+        include: { parentProduct: { select: { name: true } }, product: { select: { name: true } },
+          designFiles: { select: { id: true } }, quotationItems: { select: { id: true, quotationId: true } } },
+      });
+      if (!item) throw new AppError(404, "NOT_FOUND", "Product not found on this lead. Refresh the page.");
+      if (lead.updatedAt.toISOString() !== input.updatedAt || itemPricingVersion(item) !== input.pricingVersion)
+        throw new AppError(409, "CONFLICT", "This lead has changed. Refresh and review the product before deleting it.");
+      const lines = await tx.leadItem.findMany({ where: { leadId }, select: { id: true } });
+      if (lines.length <= 1) throw new AppError(409, "INVALID_STATE", "Keep at least one product on the lead.");
+      const orderLines = lead.salesOrderId ? await tx.salesOrderItem.findMany({
+        where: { orderId: lead.salesOrderId }, select: { specs: true },
+      }) : [];
+      if (!canRemoveProduct(lead, lines, orderLines, item.id))
+        throw new AppError(409, "INVALID_STATE", "This product is locked. Check the lead status and sales order items.");
+      const drafts = await removeDraftProduct(tx, session, leadId, item.id, input.confirmReset);
+      const specs = parseSpecifications(item.specifications);
+      const name = item.parentProduct?.name ?? item.product?.name ??
+        (typeof specs.productName === "string" ? specs.productName : null) ?? item.itemDescription ?? item.id;
+      const summary = name + " (" + item.quantity.toString() + " " + item.uom + ")";
+      await tx.leadItem.delete({ where: { id: item.id, leadId } });
+      const dates = await tx.leadItem.aggregate({ where: { leadId },
+        _min: { requiredDeliveryDate: true, promisedDeliveryDate: true } });
+      await tx.lead.update({ where: { id: leadId }, data: { ...dates._min, lastActivityAt: new Date() } });
+      await addLeadActivity(tx, { leadId, userId: session.userId, activityType: "product_deleted",
+        description: "Deleted " + summary + ". Reason: " + reason, skipLeadUpdate: true });
+      await audit(tx, { userId: session.userId, action: "lead.item_deleted", resource: "lead", resourceId: leadId,
+        reason, payload: { actor: session.name, summary, drafts,
+          quotationLineIds: item.quotationItems.map(line => line.id), item: JSON.parse(JSON.stringify(item)) } });
+      return { id: leadId, deletedItemId: item.id };
+    },
+  });
+}
+
 export async function updateLeadItems(
   session: SessionUser,
   leadId: string,
