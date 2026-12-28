@@ -85,7 +85,7 @@ export function InventoryFilterBar({
   const selectClass = `${controlClass} h-10`;
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <div className="space-y-3 rounded-xl border border-border bg-card p-3">
       <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         {fields.includes("q") ? (
           <label className={`${fieldClass} md:col-span-2`}>

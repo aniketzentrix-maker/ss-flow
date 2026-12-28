@@ -68,7 +68,7 @@ function dayValue(value?: string) {
 
 export async function createSupplier(
   session: SessionUser,
-  input: { name: string; contact?: string; phone?: string; email?: string },
+  input: { name: string; contact?: string; mobile?: string; phone?: string; email?: string; country?: string; building?: string; street?: string; city?: string; state?: string; postalCode?: string; latitude?: string; longitude?: string },
   key: string | null,
 ) {
   allow(session, "purchase.manage");
@@ -84,12 +84,32 @@ export async function createSupplier(
           id: uuidv7(),
           plantId,
           code,
-          name: input.name,
-          contact: input.contact,
-          phone: input.phone,
-          email: input.email,
+          name: input.name.trim(),
+          contact: input.contact?.trim() || null,
+          mobile: input.mobile?.trim() || null,
+          phone: input.phone?.trim() || null,
+          email: input.email?.trim().toLowerCase() || null,
+          country: input.country?.trim() || null,
+          building: input.building?.trim() || null,
+          street: input.street?.trim() || null,
+          city: input.city?.trim() || null,
+          state: input.state?.trim() || null,
+          postalCode: input.postalCode?.trim() || null,
+          latitude: input.latitude?.trim() ? Number(input.latitude) : null,
+          longitude: input.longitude?.trim() ? Number(input.longitude) : null,
         },
       });
+      const email = input.email?.trim().toLowerCase();
+      if (!email) throw new AppError(400, "VALIDATION", "Supplier email is required to create the supplier login.");
+      const duplicate = await tx.user.findFirst({ where: { email, deletedAt: null } });
+      if (duplicate) throw new AppError(409, "DUPLICATE", "That email is already registered.");
+      const supplierRole = await tx.role.findUnique({ where: { code: "supplier" } });
+      if (!supplierRole) throw new AppError(500, "CONFIGURATION", "Supplier role is not configured.");
+      const supplierPassword = generateRandomPassword();
+      const userId = uuidv7();
+      await tx.user.create({ data: { id: userId, email, name: input.name.trim(), phone: input.mobile?.trim() || input.phone?.trim() || null, passwordHash: await hashPassword(supplierPassword), supplierId: supplier.id } });
+      await syncUserPlants(tx, session, userId, [plantId]);
+      await tx.userRole.create({ data: { userId, roleId: supplierRole.id } });
       await audit(tx, {
         userId: session.userId,
         action: "supplier.create",

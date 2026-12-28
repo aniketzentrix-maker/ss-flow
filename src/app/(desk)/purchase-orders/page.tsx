@@ -1,4 +1,5 @@
 import { PurchaseForm } from "@/components/forms";
+import { FilterLayout } from "@/components/filter-layout";
 import { CreateDialog } from "@/components/create-dialog";
 import { PageHeader, SimpleTable } from "@/components/ui";
 import { StatusBadge } from "@/components/status-badge";
@@ -74,7 +75,7 @@ export default async function OrdersPage({
           </CreateDialog>
         }
       />
-      <form method="get" action="/purchase-orders" className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3 lg:grid-cols-6">
+      <FilterLayout filter={<form method="get" action="/purchase-orders" className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-3 lg:grid-cols-6">
         <select name="supplier" defaultValue={filters.supplier ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
           <option value="">All suppliers</option>
           {suppliers.map((s) => (
@@ -112,7 +113,7 @@ export default async function OrdersPage({
         <button type="submit" className="cursor-pointer h-10 rounded-lg bg-steel text-sm font-medium text-white md:col-span-2 lg:col-span-1">
           Filter
         </button>
-      </form>
+      </form>}>
       <SimpleTable
         emptyTitle="No purchase orders"
         emptyDetail="Create an order for incoming steel. Receipts update inventory when posted."
@@ -130,6 +131,7 @@ export default async function OrdersPage({
           ];
         })}
       />
+      </FilterLayout>
     </div>
   );
 }

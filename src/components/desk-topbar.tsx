@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Menu, Search } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationBell, type BellNote } from "@/components/notification-bell";
 import { DeskNavGreeting, DeskNavUserChip, DeskSignOutButton } from "@/components/desk-user-menu";
@@ -14,6 +14,8 @@ export function DeskTopbar({
   greetingLabel,
   dateLabel,
   userName,
+  sidebarCollapsed,
+  onToggleSidebar,
   onOpenMenu,
 }: {
   items: { href: string; label: string; group: string }[];
@@ -22,6 +24,8 @@ export function DeskTopbar({
   greetingLabel: string;
   dateLabel: string;
   userName: string;
+  sidebarCollapsed: boolean;
+  onToggleSidebar: () => void;
   onOpenMenu: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -38,6 +42,10 @@ export function DeskTopbar({
         aria-label="Open navigation menu"
       >
         <Menu className="size-5" strokeWidth={1.7} />
+      </button>
+
+      <button type="button" className="hidden size-10 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg)] lg:grid" onClick={onToggleSidebar} aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}>
+        {sidebarCollapsed ? <PanelLeftOpen className="size-5" strokeWidth={1.7} /> : <PanelLeftClose className="size-5" strokeWidth={1.7} />}
       </button>
 
       <div className="flex min-w-0 shrink-0 items-center gap-3 lg:gap-4">

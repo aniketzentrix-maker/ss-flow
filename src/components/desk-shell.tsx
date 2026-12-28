@@ -36,6 +36,7 @@ export function DeskShell({
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -63,6 +64,8 @@ export function DeskShell({
           plantName={plantName}
           shiftLabel={shiftLabel}
           mobileOpen={mobileOpen}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
           onMobileClose={() => setMobileOpen(false)}
         />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -73,7 +76,12 @@ export function DeskShell({
             greetingLabel={greetingLabel}
             dateLabel={dateLabel}
             userName={userName}
-            onOpenMenu={() => setMobileOpen(true)}
+            sidebarCollapsed={sidebarCollapsed}
+            onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
+            onOpenMenu={() => {
+              setSidebarCollapsed(false);
+              setMobileOpen(true);
+            }}
           />
           <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
             <DeskPageNavProvider>

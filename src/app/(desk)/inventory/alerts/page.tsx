@@ -1,4 +1,5 @@
 import { DataTable, DeskListShell } from "@/components/desk";
+import { FilterLayout } from "@/components/filter-layout";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -24,7 +25,7 @@ export default async function ReorderAlertsPage({
       title="Reorder & shortage alerts"
       detail="Shortage uses available-to-promise against the material reorder or minimum stock level. Open PO remaining quantity is incoming only — it is not physical stock."
     >
-      <InventoryFilterBar
+      <FilterLayout filter={<InventoryFilterBar
         action="/inventory/alerts"
         fields={["q", "plant", "category", "material", "status"]}
         options={options}
@@ -32,7 +33,7 @@ export default async function ReorderAlertsPage({
           { value: "low_stock", label: "Low stock" },
           { value: "out_of_stock", label: "Out of stock" },
         ]}
-      />
+      />}>
       <p className="text-sm text-muted">{list.total} materials below reorder or with no available stock. Suggested quantity subtracts open PO outstanding.</p>
       <DataTable
         columns={[
@@ -55,6 +56,7 @@ export default async function ReorderAlertsPage({
         emptyDetail="Set a reorder or minimum stock level on the material master to generate alerts. This screen does not create purchase orders."
       />
       <InventoryPager action="/inventory/alerts" page={list.page} pageSize={list.pageSize} total={list.total} />
+      </FilterLayout>
     </DeskListShell>
   );
 }

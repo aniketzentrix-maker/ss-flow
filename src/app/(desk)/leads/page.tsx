@@ -5,6 +5,7 @@ import { LeadRowActions } from "@/components/leads/lead-row-actions";
 import { LeadListFilters } from "@/components/leads/lead-list-filters";
 import { LeadListTabs, type LeadListTab } from "@/components/leads/lead-list-tabs";
 import { DataTable, DeskListShell, DeskPrimaryCta } from "@/components/desk";
+import { FilterLayout } from "@/components/filter-layout";
 import { StatusBadge } from "@/components/status-badge";
 import { plantIdsForSession, requirePage } from "@/lib/access";
 import { formatDate, when } from "@/lib/format";
@@ -105,11 +106,15 @@ export default async function LeadsPage({
         <LeadDiscardedDraftList drafts={discardedDrafts} />
       ) : (
         <>
-          <Suspense fallback={null}>
-            <LeadListFilters
-              employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))}
-            />
-          </Suspense>
+          <FilterLayout
+            filter={
+              <Suspense fallback={null}>
+                <LeadListFilters
+                  employees={employees.map((employee) => ({ id: employee.id, name: employee.name }))}
+                />
+              </Suspense>
+            }
+          >
 
           {canManage ? <LeadDraftRecoveryBanner drafts={drafts} /> : null}
 
@@ -200,6 +205,7 @@ export default async function LeadsPage({
               ) : null}
             </p>
           ) : null}
+          </FilterLayout>
         </>
       )}
     </DeskListShell>

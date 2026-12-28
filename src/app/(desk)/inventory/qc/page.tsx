@@ -1,4 +1,5 @@
 import { DataTable, DeskListShell } from "@/components/desk";
+import { FilterLayout } from "@/components/filter-layout";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -24,7 +25,7 @@ export default async function InventoryQcPage({
       title="QC & inspection"
       detail="Incoming inspections opened by posted GRNs. QC-hold stock is not available to reserve or consume until an authorized release."
     >
-      <InventoryFilterBar
+      <FilterLayout filter={<InventoryFilterBar
         action="/inventory/qc"
         fields={["q", "plant", "category", "material", "status"]}
         options={options}
@@ -36,7 +37,7 @@ export default async function InventoryQcPage({
           { value: "rework", label: "Rework" },
         ]}
         searchPlaceholder="Material, batch, or heat"
-      />
+      />}>
       <p className="text-sm text-muted">{list.total} inspections</p>
       <DataTable
         columns={[
@@ -59,6 +60,7 @@ export default async function InventoryQcPage({
         emptyDetail="Post a goods receipt to open incoming QC. Draft GRNs do not create stock or inspections."
       />
       <InventoryPager action="/inventory/qc" page={list.page} pageSize={list.pageSize} total={list.total} />
+      </FilterLayout>
     </DeskListShell>
   );
 }

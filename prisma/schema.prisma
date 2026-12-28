@@ -29,6 +29,12 @@ model User {
   userPermissions UserPermission[]
   plantAccess  UserPlantAccess[]
   notifications Notification[]
+  ownedTasks      Task[] @relation("TaskOwner")
+  createdTasks    Task[] @relation("TaskCreator")
+  hostedMeetings  Meeting[] @relation("MeetingHost")
+  createdMeetings Meeting[] @relation("MeetingCreator")
+  ownedCalls     Call[] @relation("CallOwner")
+  createdCalls   Call[] @relation("CallCreator")
   leadsVerified   Lead[] @relation("LeadVerifiedBy")
   leadsConverted  Lead[] @relation("LeadConvertedBy")
   leadsCreated    Lead[] @relation("LeadCreatedBy")
@@ -171,6 +177,9 @@ model Plant {
   specOptions            SpecOptionMaster[]
   leadDesignFiles        LeadDesignFile[]
   quotations             Quotation[]
+  tasks                  Task[]
+  meetings               Meeting[]
+  calls                  Call[]
   @@map("plants")
 }
 
@@ -453,8 +462,17 @@ model Supplier {
   code      String
   name      String
   contact   String?
+  mobile    String?
   phone     String?
   email     String?
+  country   String?
+  building  String?
+  street    String?
+  city      String?
+  state     String?
+  postalCode String? @map("postal_code")
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
   isDemo    Boolean         @default(false) @map("is_demo")
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   plant     Plant           @relation(fields: [plantId], references: [id])
@@ -1456,6 +1474,77 @@ model Notification {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+model Task {
+  id          String   @id @db.Uuid
+  plantId     String   @map("plant_id") @db.Uuid
+  ownerId     String   @map("owner_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  subject     String
+  dueDate     DateTime? @map("due_date") @db.Date
+  status      String   @default("not_started")
+  priority    String   @default("normal")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant       Plant    @relation(fields: [plantId], references: [id])
+  owner       User     @relation("TaskOwner", fields: [ownerId], references: [id])
+  createdBy   User     @relation("TaskCreator", fields: [createdById], references: [id])
+  @@index([plantId, status])
+  @@index([ownerId, dueDate])
+  @@map("tasks")
+}
+
+model Meeting {
+  id          String   @id @db.Uuid
+  plantId     String   @map("plant_id") @db.Uuid
+  hostId      String   @map("host_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  title       String
+  venue       String   @default("client_location")
+  location    String?
+  allDay      Boolean  @default(false) @map("all_day")
+  startsAt    DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime @map("ends_at") @db.Timestamptz(6)
+  relatedTo   String?  @map("related_to")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant       Plant    @relation(fields: [plantId], references: [id])
+  host        User     @relation("MeetingHost", fields: [hostId], references: [id])
+  createdBy   User     @relation("MeetingCreator", fields: [createdById], references: [id])
+  @@index([plantId, startsAt])
+  @@index([hostId, startsAt])
+  @@map("meetings")
+}
+
+model Call {
+  id            String   @id @db.Uuid
+  plantId       String   @map("plant_id") @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
+  createdById   String   @map("created_by_id") @db.Uuid
+  subject       String
+  callType      String   @default("outbound") @map("call_type")
+  status        String   @default("scheduled")
+  startsAt      DateTime @map("starts_at") @db.Timestamptz(6)
+  durationMins  Int      @default(0) @map("duration_mins")
+  durationSecs  Int      @default(0) @map("duration_secs")
+  callFor       String?  @map("call_for")
+  relatedTo     String?  @map("related_to")
+  purpose       String?
+  agenda        String?
+  result        String?
+  description   String?
+  voiceRecording String? @map("voice_recording")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant         Plant    @relation(fields: [plantId], references: [id])
+  owner         User     @relation("CallOwner", fields: [ownerId], references: [id])
+  createdBy     User     @relation("CallCreator", fields: [createdById], references: [id])
+  @@index([plantId, startsAt])
+  @@index([ownerId, startsAt])
+  @@map("calls")
 }
 
 model AuditEvent {

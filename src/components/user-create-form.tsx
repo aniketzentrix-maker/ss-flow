@@ -9,7 +9,9 @@ import { usePost } from "@/components/use-post";
 import { ROLE_LABELS } from "@/lib/permissions";
 
 /** Customer portal logins are temporarily disabled. */
-const USER_CREATE_ROLES = ["employee", "supplier"] as const;
+// Supplier identities are created from the dedicated Suppliers module so the
+// vendor master and its portal user are always created together.
+const USER_CREATE_ROLES = ["employee"] as const;
 
 type FormValues = {
   name: string;
@@ -66,7 +68,6 @@ export function UserCreateForm({ options }: { options: UserFormOptions }) {
                 : undefined,
             newDesignation: values.newDesignation?.trim() || undefined,
             employeeCode: values.employeeCode || undefined,
-            addressLine: values.roleCode === "supplier" ? values.addressLine || undefined : undefined,
           },
           {
             redirectTo: "/users",

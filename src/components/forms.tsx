@@ -114,30 +114,45 @@ export function LoginForm() {
 export function SupplierForm() {
   const { post, error, success, pending } = usePost();
   const form = useForm({
-    defaultValues: { name: "", contact: "", phone: "", email: "" },
+    defaultValues: { name: "", mobile: "", phone: "", email: "", country: "India", building: "", street: "", city: "", state: "", postalCode: "", latitude: "", longitude: "" },
   });
   return (
     <form
-      className="grid gap-3 md:grid-cols-2"
+      className="space-y-6"
       onSubmit={form.handleSubmit((values) =>
         post("/api/v1/purchasing/suppliers", values, { successMessage: "Supplier saved." }),
       )}
     >
-      <Field label="Name" required>
+      <div className="grid gap-4 md:grid-cols-2">
+      <Field label="Supplier name" required>
         <input className={controlClass} {...form.register("name")} />
       </Field>
-      <Field label="Contact">
-        <input className={controlClass} {...form.register("contact")} />
+      <Field label="Email" required>
+        <input className={controlClass} {...emailInputProps} required {...form.register("email", emailValidation)} />
       </Field>
-      <Field label="Phone">
-        <input className={controlClass} {...mobileInputProps} {...form.register("phone", mobileValidation)} />
+      <Field label="Mobile number" required>
+        <input className={controlClass} {...mobileInputProps} required {...form.register("mobile", mobileValidation)} />
       </Field>
-      <Field label="Email">
-        <input className={controlClass} {...emailInputProps} {...form.register("email", emailValidation)} />
+      <Field label="Phone number">
+        <input className={controlClass} type="tel" {...form.register("phone")} />
       </Field>
+      </div>
+      <fieldset className="rounded-xl border border-[var(--border)] p-4 sm:p-5">
+        <legend className="px-2 text-base font-semibold">Address information</legend>
+        <div className="mt-2 grid gap-4 md:grid-cols-2">
+          <Field label="Country / Region"><select className={controlClass} {...form.register("country")}><option>India</option><option>United Arab Emirates</option><option>United States</option><option>Other</option></select></Field>
+          <Field label="Flat / House / Building / Apartment"><input className={controlClass} {...form.register("building")} /></Field>
+          <Field label="Street address"><input className={controlClass} {...form.register("street")} /></Field>
+          <Field label="City"><input className={controlClass} {...form.register("city")} /></Field>
+          <Field label="Shipping state / Province"><select className={controlClass} {...form.register("state")}><option value="">None</option><option>Uttar Pradesh</option><option>Delhi</option><option>Maharashtra</option><option>Gujarat</option><option>Rajasthan</option><option>Other</option></select></Field>
+          <Field label="Zip / Postal code"><input className={controlClass} inputMode="numeric" {...form.register("postalCode")} /></Field>
+          <Field label="Latitude"><input className={controlClass} placeholder="Latitude" {...form.register("latitude")} /></Field>
+          <Field label="Longitude"><input className={controlClass} placeholder="Longitude" {...form.register("longitude")} /></Field>
+        </div>
+      </fieldset>
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
-        <Button pending={pending}>Save supplier</Button>
+        <div className="flex justify-end"><Button pending={pending}>Create supplier</Button></div>
       </div>
     </form>
   );

@@ -1,6 +1,7 @@
 import { CreateDialog } from "@/components/create-dialog";
 import { MoveForm } from "@/components/forms";
 import { DataTable, DeskListShell } from "@/components/desk";
+import { FilterLayout } from "@/components/filter-layout";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { StatusBadge } from "@/components/status-badge";
@@ -42,7 +43,7 @@ export default async function TransferPage({
         </span>
       }
     >
-      <InventoryFilterBar
+      <FilterLayout filter={<InventoryFilterBar
         action="/inventory/transfer"
         fields={["q", "status"]}
         options={options}
@@ -52,7 +53,7 @@ export default async function TransferPage({
           { value: "received", label: "Received" },
           { value: "cancelled", label: "Cancelled" },
         ]}
-      />
+      />}>
       <p className="text-sm text-muted">{list.total} inter-factory transfers</p>
       <DataTable
         columns={[
@@ -73,6 +74,7 @@ export default async function TransferPage({
         emptyDetail="Inter-factory transfers are disabled. Use location transfer for moves inside this plant."
       />
       <InventoryPager action="/inventory/transfer" page={list.page} pageSize={list.pageSize} total={list.total} />
+      </FilterLayout>
     </DeskListShell>
   );
 }
