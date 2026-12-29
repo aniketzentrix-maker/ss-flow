@@ -21,12 +21,14 @@ function isPreviewableImage(file: DesignGalleryFile) {
 
 export function DesignFilesGallery({
   files,
+  largePreview = false,
   onRemove,
   removingId,
   disabled,
   emptyLabel = "No drawings attached",
 }: {
   files: DesignGalleryFile[];
+  largePreview?: boolean;
   /** When set, hover shows a red × to remove. */
   onRemove?: (id: string) => void;
   removingId?: string | null;
@@ -63,7 +65,9 @@ export function DesignFilesGallery({
           return (
             <div
               key={file.id}
-              className="group relative h-20 w-20 shrink-0 overflow-hidden rounded-[10px] border border-border bg-muted/30"
+              className={`group relative overflow-hidden rounded-[10px] border border-border bg-muted/30 ${
+                largePreview && showImage ? "h-64 w-full max-w-md sm:h-80" : "h-20 w-20 shrink-0"
+              }`}
             >
               <button
                 type="button"
@@ -76,7 +80,7 @@ export function DesignFilesGallery({
                   <img
                     src={file.url}
                     alt={file.originalName}
-                    className="h-full w-full object-cover"
+                    className={largePreview ? "h-full w-full object-contain" : "h-full w-full object-cover"}
                     onError={() =>
                       setBrokenIds((prev) =>
                         prev.includes(file.id) ? prev : [...prev, file.id],

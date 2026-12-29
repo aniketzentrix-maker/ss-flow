@@ -405,46 +405,50 @@ export function LeadRequestedItemsPanel({
               label={(row.description || "Requested item") + " · " + row.quantity + " " + formatUomLabel(row.uom)} />}
             </div>
           </header>
-          <ItemFacts
-            fields={[
-              ["SKU", row.sku],
-              ["Grade", row.grade],
-              ["Thickness", row.thicknessDisplay ?? row.thickness],
-              ["Finish", row.finish],
-              ["Cut profile", row.cutProfile],
-              ["Diameter", row.diameterDisplay ?? row.diameter],
-              ["Length", row.lengthDisplay],
-              ["Breadth", row.breadthDisplay],
-              ["Packing", row.packing],
-              ["Estimated weight (kg)", row.weight],
-              [
-                "Offer rate",
-                row.offerRate
-                  ? `₹${row.offerRate}${offerRateUnitSuffix(row.pricingBasis, row.uom)}`
-                  : "",
-              ],
-              ["GST", row.gstPercent],
-              isPerKgPricingBasis(row.pricingBasis, row.uom)
-                ? ["Amount incl. GST (kg)", row.amountInclGstKg]
-                : ["Amount incl. GST (pcs)", row.amountInclGstPcs],
-              ["Specifications", row.specificationsDisplay],
-              ["Required delivery", row.requiredDeliveryLabel],
-              ["Promised delivery", row.promisedDeliveryLabel],
-            ]}
-          />
-          <div className="min-w-0 border-t border-border pt-3">
-            <p className="text-xs text-muted">Remarks</p>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{row.notes || "\u2014"}</p>
-          </div>
-          {row.designFiles && row.designFiles.length > 0 ? (
-            <div className="space-y-2">
-              <p className="text-xs text-muted">Design drawings</p>
-              <DesignFilesGallery files={row.designFiles} />
+          <div className={row.designFiles?.length ? "grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_28rem]" : "min-w-0"}>
+            {row.designFiles && row.designFiles.length > 0 ? (
+              <div className="space-y-2 lg:order-last">
+                <p className="text-sm font-semibold">Design drawings</p>
+                <DesignFilesGallery files={row.designFiles} largePreview />
+              </div>
+            ) : null}
+            <div className="min-w-0 space-y-4">
+              <ItemFacts
+                fields={[
+                  ["SKU", row.sku],
+                  ["Grade", row.grade],
+                  ["Thickness", row.thicknessDisplay ?? row.thickness],
+                  ["Finish", row.finish],
+                  ["Cut profile", row.cutProfile],
+                  ["Diameter", row.diameterDisplay ?? row.diameter],
+                  ["Length", row.lengthDisplay],
+                  ["Breadth", row.breadthDisplay],
+                  ["Packing", row.packing],
+                  ["Estimated weight (kg)", row.weight],
+                  [
+                    "Offer rate",
+                    row.offerRate
+                      ? `₹${row.offerRate}${offerRateUnitSuffix(row.pricingBasis, row.uom)}`
+                      : "",
+                  ],
+                  ["GST", row.gstPercent],
+                  isPerKgPricingBasis(row.pricingBasis, row.uom)
+                    ? ["Amount incl. GST (kg)", row.amountInclGstKg]
+                    : ["Amount incl. GST (pcs)", row.amountInclGstPcs],
+                  ["Specifications", row.specificationsDisplay],
+                  ["Required delivery", row.requiredDeliveryLabel],
+                  ["Promised delivery", row.promisedDeliveryLabel],
+                ]}
+              />
+              <div className="min-w-0 border-t border-border pt-3">
+                <p className="text-xs text-muted">Remarks</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm">{row.notes || "\u2014"}</p>
+              </div>
+              {row.requiredDeliveryDate && row.promisedDeliveryDate > row.requiredDeliveryDate ? (
+                <p className="text-sm text-danger">Promised delivery is later than required.</p>
+              ) : null}
             </div>
-          ) : null}
-          {row.requiredDeliveryDate && row.promisedDeliveryDate > row.requiredDeliveryDate ? (
-            <p className="text-sm text-danger">Promised delivery is later than required.</p>
-          ) : null}
+          </div>
         </article>
       ))}
 
