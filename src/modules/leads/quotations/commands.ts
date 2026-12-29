@@ -537,8 +537,6 @@ export async function removeDraftProduct(tx: Tx, session: SessionUser, leadId: s
   confirmApprovalReset(drafts, confirmation, sessionSkipsQuotationPricingApproval(session));
   for (const quote of drafts) {
     const remaining = quote.items.filter(line => line.leadItemId !== itemId);
-    if (!remaining.length) throw new AppError(409, "INVALID_STATE",
-      "This is the only product on draft " + quote.quotationNumber + ". Add another product to the draft first.");
     const totals = headerTotals({
       freightAmount: quote.freightAmount.toString(), loadingCharges: quote.loadingCharges.toString(),
       gstPercent: quote.gstPercent.toString(),
@@ -1469,6 +1467,7 @@ export async function sendQuotation(
         include: quotationDetailInclude,
       });
       if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
+      if (!quote.items.length) throw new AppError(409, "INVALID_STATE", "Add a product before sending this quotation.");
       if (!quotationCanSend(quote.status)) {
         throw new AppError(409, "INVALID_STATE", "Only draft quotations can be sent.");
       }

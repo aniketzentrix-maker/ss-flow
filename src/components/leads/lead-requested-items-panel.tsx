@@ -162,13 +162,13 @@ function showField(
 export function LeadRequestedItemsPanel({
   leadId,
   updatedAt,
-  removableIds,
+  canDelete,
   canEdit,
   items,
 }: {
   leadId: string;
   updatedAt?: string;
-  removableIds?: string[];
+  canDelete?: boolean;
   canEdit: boolean;
   items: LeadRequestedItemDraft[];
 }) {
@@ -400,7 +400,7 @@ export function LeadRequestedItemsPanel({
                 <Pencil size={15} /> Edit item
               </button>
             ) : null}
-            {updatedAt && removableIds?.includes(row.id) && <DeleteLeadProduct key={updatedAt} leadId={leadId}
+            {updatedAt && canDelete && <DeleteLeadProduct key={updatedAt} leadId={leadId}
               updatedAt={updatedAt} itemId={row.id} pricingVersion={row.pricingVersion}
               label={(row.description || "Requested item") + " · " + row.quantity + " " + formatUomLabel(row.uom)} />}
             </div>

@@ -3,7 +3,6 @@ import { hasLeadControl, canTransferLead, isRecipient } from "@/modules/leads/ac
 import { transferOptions } from "@/modules/leads/transfer";
 import { TransferLeadForm } from "@/components/leads/transfer-lead-form";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
-import { canRemoveProduct } from "@/modules/leads/remove-product";
 import { CreateDialog } from "@/components/create-dialog";
 import { LeadStageTracker } from "@/components/leads/lead-stage-tracker";
 import Link from "next/link";
@@ -547,19 +546,11 @@ export default async function LeadDetailPage({
     lead.status !== "CONVERTED" &&
     !lead.salesOrder;
 
-  const [orderLines, deletions] = await Promise.all([
-    canManageLead && lead.salesOrderId
-      ? prisma.salesOrderItem.findMany({ where: { orderId: lead.salesOrderId }, select: { specs: true } })
-      : [],
-    prisma.auditEvent.findMany({
-      where: { resource: "lead", resourceId: lead.id, action: "lead.item_deleted" },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, createdAt: true, payload: true, reason: true, userId: true },
-    }),
-  ]);
-  const removableIds = canManageLead
-    ? lead.items.filter(item => canRemoveProduct(lead, lead.items, orderLines, item.id)).map(item => item.id)
-    : [];
+  const deletions = await prisma.auditEvent.findMany({
+    where: { resource: "lead", resourceId: lead.id, action: "lead.item_deleted" },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, createdAt: true, payload: true, reason: true, userId: true },
+  });
   const editableItems = lead.items.map((item, index) => {
     const row = rows[index]!;
     const specs = parseSpecifications(item.specifications);
@@ -1096,7 +1087,7 @@ export default async function LeadDetailPage({
           <LeadRequestedItemsPanel
             leadId={lead.id}
             updatedAt={lead.updatedAt.toISOString()}
-            removableIds={removableIds}
+            canDelete={canManageLead}
             canEdit={canEditRequestedItems}
             items={editableItems}
           />

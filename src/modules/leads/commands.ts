@@ -1,4 +1,3 @@
-import { canRemoveProduct } from "./remove-product";
 import { itemPricingVersion, lockLeadPricing } from "./quotations/pricing-guard";
 import { leadScope, transferEvent } from "@/modules/leads/access";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
@@ -1772,13 +1771,6 @@ export async function deleteLeadItem(
       if (!item) throw new AppError(404, "NOT_FOUND", "Product not found on this lead. Refresh the page.");
       if (lead.updatedAt.toISOString() !== input.updatedAt || itemPricingVersion(item) !== input.pricingVersion)
         throw new AppError(409, "CONFLICT", "This lead has changed. Refresh and review the product before deleting it.");
-      const lines = await tx.leadItem.findMany({ where: { leadId }, select: { id: true } });
-      if (lines.length <= 1) throw new AppError(409, "INVALID_STATE", "Keep at least one product on the lead.");
-      const orderLines = lead.salesOrderId ? await tx.salesOrderItem.findMany({
-        where: { orderId: lead.salesOrderId }, select: { specs: true },
-      }) : [];
-      if (!canRemoveProduct(lead, lines, orderLines, item.id))
-        throw new AppError(409, "INVALID_STATE", "This product is locked. Check the lead status and sales order items.");
       const drafts = await removeDraftProduct(tx, session, leadId, item.id, input.confirmReset);
       const specs = parseSpecifications(item.specifications);
       const name = item.parentProduct?.name ?? item.product?.name ??

@@ -10,7 +10,6 @@ import { existingLeadSession } from "./lead-permission";
 import { itemPricingVersion } from "./quotations/pricing-guard";
 import { deleteLeadItem } from "./commands";
 import { reviseQuotation } from "./quotations/commands";
-import { canRemoveProduct } from "./remove-product";
 import { addLeadItems, updateLeadItems } from "./commands";
 import { AppError } from "@/lib/errors";
 import { createQuotationDraft, updateQuotationDraft, sendQuotation, approveQuotation, requestQuotationPricingApproval, updatePendingOfferRates } from "./quotations/commands";
@@ -275,12 +274,6 @@ test("private leads, selective transfer, approval and revocation", {
   assert.equal((await quote()).items.length, 2);
   assert.equal((await quote()).pendingApproverUserId, null);
   const second = await prisma.leadItem.findFirstOrThrow({ where: { leadId: lead, id: { not: item } } });
-  const order = { status: "CONVERTED", salesOrderId: id(), result: "SUCCESS" };
-  const lines = [await product(), second];
-  const ordered = [{ specs: { leadItemId: item } }];
-  assert.equal(canRemoveProduct(order, lines, ordered, item), false);
-  assert.equal(canRemoveProduct(order, lines, ordered, second.id), true);
-  assert.equal(canRemoveProduct(order, lines, [{ specs: {} }], second.id), false);
   const leadVersion = async () => (await prisma.lead.findUniqueOrThrow({ where: { id: lead } })).updatedAt.toISOString();
   const removal = { itemId: second.id, pricingVersion: itemPricingVersion(second),
     reason: "  Customer only wants Sheet  ", updatedAt: await leadVersion() };
@@ -305,8 +298,6 @@ test("private leads, selective transfer, approval and revocation", {
   assert.equal(log[0].userId, owner.userId);
   assert.equal(log[0].reason, "Customer only wants Sheet");
   assert.equal(await prisma.leadActivity.count({ where: { leadId: lead, activityType: "product_deleted" } }), 1);
-  await assert.rejects(deleteLeadItem(owner, lead, { ...removal, updatedAt: await leadVersion(),
-    itemId: item, pricingVersion: itemPricingVersion(await product()) }, id()), { status: 409 });
   await add();
   await requestPrice();
   await requestPrice();
@@ -345,4 +336,10 @@ test("private leads, selective transfer, approval and revocation", {
   assert.deepEqual(reopened.items.map(i => i.leadItemId), [item]);
   assert.equal(reopened.approvedAt, null);
   assert.equal(reopened.subtotal.toString(), reopened.items[0].amount.toString());
+  await prisma.lead.update({ where: { id: lead }, data: { status: "CONVERTED", result: "SUCCESS" } });
+  await deleteLeadItem(owner, lead, { ...removal, itemId: item,
+    updatedAt: await leadVersion(), pricingVersion: itemPricingVersion(await product()) }, id());
+  assert.equal(await prisma.leadItem.count({ where: { leadId: lead } }), 0);
+  assert.equal((await quote()).items.length, 0);
+  assert.equal(await prisma.auditEvent.count({ where: { resourceId: lead, action: "lead.item_deleted" } }), 3);
 });
