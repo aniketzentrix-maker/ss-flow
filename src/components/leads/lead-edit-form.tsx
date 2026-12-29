@@ -59,7 +59,6 @@ type FormValues = {
   queryTime: string;
   orderType: (typeof LEAD_ORDER_TYPES)[number];
   attendedById: string;
-  officeRemarks: string;
 };
 
 const fieldClass =
@@ -220,7 +219,7 @@ export function LeadEditForm({
           queryTime: values.queryTime,
           orderType: values.orderType,
           attendedById: values.attendedById || undefined,
-          officeRemarks: values.officeRemarks.trim(),
+          officeRemarks: "",
           customerType: values.customerType,
           advancePayment:
             values.customerType === "CASH" ? values.advancePayment.trim() || "0" : "0",
@@ -448,18 +447,11 @@ export function LeadEditForm({
                 })}
               </div>
             </div>
-            <LeadField label="Customer remarks">
+            <LeadField label="Remark">
               <textarea
                 className={`${fieldClass} h-auto min-h-[88px] py-2.5`}
                 placeholder="Anything this team should know…"
                 {...form.register("notes")}
-              />
-            </LeadField>
-            <LeadField label="Office remarks">
-              <textarea
-                className={`${fieldClass} h-auto min-h-[72px] py-2.5`}
-                placeholder="Internal office notes…"
-                {...form.register("officeRemarks")}
               />
             </LeadField>
           </fieldset>

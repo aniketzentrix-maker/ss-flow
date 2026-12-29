@@ -1074,7 +1074,7 @@ export const leadHeaderUpdateSchema = z.object({
   priority: z.enum(["HOT", "WARM", "COLD", "low", "normal", "high", "urgent"]).optional(),
   gstin: gstinSchema,
   assigneeId: optionalUuid,
-  notes: z.string().max(2000).optional().or(z.literal("")),
+  notes: z.string().max(4002).optional().or(z.literal("")),
   queryDate: z.string().optional().or(z.literal("")),
   queryTime: z.string().optional().or(z.literal("")),
   orderType: z.enum(["READY_STOCK", "CUSTOM", "STANDARD"]).optional(),

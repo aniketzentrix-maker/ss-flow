@@ -1,3 +1,4 @@
+import { leadRemark } from "@/lib/domain/lead-remark";
 import { notFound, redirect } from "next/navigation";
 import { DeskFormPage } from "@/components/desk";
 import { itemPricingVersion } from "@/modules/leads/quotations/pricing-guard";
@@ -195,12 +196,11 @@ export default async function EditLeadPage({
           source: asLeadSource(lead.source),
           priority,
           assigneeId: lead.assigneeId || "",
-          notes: lead.notes || "",
+          notes: leadRemark(lead),
           queryDate: dateOnly(lead.queryDate),
           queryTime: timeOnly(lead.queryTime),
           orderType,
           attendedById: lead.attendedById || "",
-          officeRemarks: lead.officeRemarks || "",
         }}
         items={items}
       />

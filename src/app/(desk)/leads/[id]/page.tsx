@@ -1,3 +1,4 @@
+import { leadRemark } from "@/lib/domain/lead-remark";
 import { hasLeadControl, canTransferLead, isRecipient } from "@/modules/leads/access";
 import { transferOptions } from "@/modules/leads/transfer";
 import { TransferLeadForm } from "@/components/leads/transfer-lead-form";
@@ -931,14 +932,6 @@ export default async function LeadDetailPage({
                       ? "Deal closed as success from office follow-up"
                       : undefined,
               },
-              ...(lead.officeRemarks
-                ? [
-                    {
-                      label: "Office remarks",
-                      value: lead.officeRemarks,
-                    },
-                  ]
-                : []),
               {
                 label: "Verified",
                 value: lead.verifiedAt
@@ -1086,15 +1079,9 @@ export default async function LeadDetailPage({
               },
             ]}
           />
-          <div className="mt-3 grid gap-4 border-t border-border pt-3 sm:grid-cols-2">
-            <div className="min-w-0">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Office remarks</h3>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.officeRemarks || "—"}</p>
-            </div>
+          <div className="mt-3 min-w-0 border-t border-border pt-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Remark</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{leadRemark(lead) || "—"}</p>
           </div>
         </SectionCard>
         <SectionCard
