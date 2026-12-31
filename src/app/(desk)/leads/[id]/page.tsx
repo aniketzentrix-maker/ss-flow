@@ -1,3 +1,4 @@
+import { LeadSections } from "@/components/leads/lead-sections";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import { CreateDialog } from "@/components/create-dialog";
 import { LeadStageTracker } from "@/components/leads/lead-stage-tracker";
@@ -425,7 +426,14 @@ export default async function LeadDetailPage({
       mfgInStock: item.inStock,
       mfgLeadDays: item.estimatedLeadTimeDays,
     };
-    const allSpecs = collectLeadItemSpecEntries(baseRow);
+    const cutProfile = typeof specs.cutProfile === "string" ? specs.cutProfile.trim() : "";
+    const otherProfile = typeof specs.cutProfileOther === "string" ? specs.cutProfileOther.trim() : "";
+    const profile = !cutProfile || cutProfile.toLowerCase() === "other"
+      ? otherProfile || cutProfile
+      : cutProfile;
+    const allSpecs = profile
+      ? [{ label: "Cut profile", value: profile }]
+      : "laserCosting" in specs ? [] : collectLeadItemSpecEntries(baseRow);
     const skipLabels = specsAlreadyInColumns({
       ...baseRow,
       finish,
@@ -930,7 +938,10 @@ export default async function LeadDetailPage({
             <p className="text-sm">Converted {when(lead.convertedAt)}</p>
           ) : null}
         </CreateDialog>
-        <CreateDialog secondary label="History" title="Lead history">
+      </div>
+      <LeadSections
+        count={lead.items.length}
+        history={
           <div className="grid gap-[18px] lg:grid-cols-2">
             <SectionCard
               title="Activity history"
@@ -952,82 +963,84 @@ export default async function LeadDetailPage({
               <StatusHistoryList items={statusHistory} />
             </SectionCard>
           </div>
-        </CreateDialog>
-      </div>
-      <div className="grid min-w-0 grid-cols-1 gap-4">
-        <SectionCard
-          title="Customer & contact"
-          action={
-            canEditCustomer ? (
-              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
-            ) : undefined
-          }
-        >
-          <FieldGrid
-            fields={[
-              { label: "Customer / company", value: companyName },
-              {
-                label: "Contact person",
-                value: contactName,
-                subline: lead.contactDesignation || undefined,
-              },
-              {
-                label: "Phone / email",
-                value: lead.phone ? (
-                  <a href={`tel:${lead.phone}`} className="hover:underline">
-                    {lead.phone}
-                  </a>
-                ) : undefined,
-                subline: lead.email ? (
-                  <a href={`mailto:${lead.email}`} className="hover:underline">
-                    {lead.email}
-                  </a>
-                ) : undefined,
-              },
-              {
-                label: "Customer record",
-                value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
-                subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
-              },
-              {
-                label: "Customer type",
-                value: customerTypeLabel(lead.customerType),
-                subline:
-                  isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
-                    ? `Advance ₹${lead.advancePayment.toString()}`
-                    : undefined,
-              },
-              { label: "Address", value: lead.address },
-              {
-                label: "Enquiry date / time",
-                value: [
-                  lead.queryDate && formatDate(lead.queryDate),
-                  lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
-                ].filter(Boolean).join(" · "),
-              },
-            ]}
-          />
-          <div className="mt-3 border-t border-border pt-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
-          </div>
-        </SectionCard>
-        <SectionCard
-          title="Required items"
-          count={lead.items.length}
-          action={
-            canEditRequestedItems ? (
-              <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
-            ) : undefined
-          }
-        >
-          <LeadRequestedItemsPanel
-            leadId={lead.id}
-            canEdit={canEditRequestedItems}
-            items={editableItems}
-          />
-        </SectionCard>
-      </div>
+        }
+        overview={
+          <SectionCard
+            title="Customer & contact"
+            action={
+              canEditCustomer ? (
+                <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
+              ) : undefined
+            }
+          >
+            <FieldGrid
+              fields={[
+                { label: "Customer / company", value: companyName },
+                {
+                  label: "Contact person",
+                  value: contactName,
+                  subline: lead.contactDesignation || undefined,
+                },
+                {
+                  label: "Phone / email",
+                  value: lead.phone ? (
+                    <a href={`tel:${lead.phone}`} className="hover:underline">
+                      {lead.phone}
+                    </a>
+                  ) : undefined,
+                  subline: lead.email ? (
+                    <a href={`mailto:${lead.email}`} className="hover:underline">
+                      {lead.email}
+                    </a>
+                  ) : undefined,
+                },
+                {
+                  label: "Customer record",
+                  value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
+                  subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
+                },
+                {
+                  label: "Customer type",
+                  value: customerTypeLabel(lead.customerType),
+                  subline:
+                    isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
+                      ? `Advance ₹${lead.advancePayment.toString()}`
+                      : undefined,
+                },
+                { label: "Address", value: lead.address },
+                {
+                  label: "Enquiry date / time",
+                  value: [
+                    lead.queryDate && formatDate(lead.queryDate),
+                    lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
+                  ].filter(Boolean).join(" · "),
+                },
+              ]}
+            />
+            <div className="mt-3 border-t border-border pt-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
+            </div>
+          </SectionCard>
+        }
+        products={
+          <SectionCard
+            title="Required items"
+            count={lead.items.length}
+            action={
+              canEditRequestedItems ? (
+                <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
+              ) : undefined
+            }
+          >
+            <LeadRequestedItemsPanel
+              leadId={lead.id}
+              canEdit={canEditRequestedItems}
+              items={editableItems}
+            />
+          </SectionCard>
+        }
+      />
     </div>
   );
 }

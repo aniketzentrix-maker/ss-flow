@@ -246,12 +246,15 @@ export type LeadListFilters = {
   status?: string;
   source?: string;
   assigneeId?: string;
+  unassigned?: boolean;
+  createdSince?: Date;
+  priority?: string;
   overdueFollowUp?: boolean;
   unconfirmedPromised?: boolean;
   stale?: boolean;
   page?: number;
   pageSize?: number;
-  sort?: "createdAt" | "nextFollowUpAt" | "leadNumber" | "requiredDeliveryDate" | "promisedDeliveryDate";
+  sort?: "customerName" | "createdAt" | "nextFollowUpAt" | "leadNumber" | "requiredDeliveryDate" | "promisedDeliveryDate";
   dir?: "asc" | "desc";
 };
 
@@ -302,32 +305,26 @@ export async function leadDashboardStats(plantIds: string[]) {
 export async function listLeads(filters: LeadListFilters) {
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
+  const activeOnly = filters.overdueFollowUp || filters.unconfirmedPromised || filters.stale;
   const where = {
     plantId: { in: filters.plantIds },
     deletedAt: null,
-    // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.
-    ...(filters.status ? { status: filters.status } : { status: { notIn: ["DRAFT", "DISCARDED"] } }),
+    status: filters.status || { notIn: ["DRAFT", "DISCARDED"] },
+    ...(activeOnly ? { AND: [{ status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] } }] } : {}),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
-    ...(filters.overdueFollowUp
-      ? {
-          nextFollowUpAt: { lt: new Date() },
-          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
-        }
-      : {}),
-    ...(filters.unconfirmedPromised
-      ? {
-          promisedDeliveryDate: null,
-          requiredDeliveryDate: { not: null },
-          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
-        }
-      : {}),
-    ...(filters.stale
-      ? {
-          status: { notIn: ["DRAFT", "CONVERTED", "LOST", "REJECTED"] },
-          lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) },
-        }
-      : {}),
+    ...(filters.unassigned ? { assigneeId: null } : {}),
+    ...(filters.createdSince ? { createdAt: { gte: filters.createdSince } } : {}),
+    ...(filters.priority ? {
+      priority: {
+        in: filters.priority === "HOT" ? ["HOT", "high", "urgent"]
+          : filters.priority === "COLD" ? ["COLD", "low"] : ["WARM", "normal"],
+        mode: "insensitive" as const,
+      },
+    } : {}),
+    ...(filters.overdueFollowUp ? { nextFollowUpAt: { lt: new Date() } } : {}),
+    ...(filters.unconfirmedPromised ? { promisedDeliveryDate: null, requiredDeliveryDate: { not: null } } : {}),
+    ...(filters.stale ? { lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) } } : {}),
     ...(filters.q
       ? {
           OR: [
@@ -340,16 +337,8 @@ export async function listLeads(filters: LeadListFilters) {
       : {}),
   };
 
-  const orderBy =
-    filters.sort === "nextFollowUpAt"
-      ? { nextFollowUpAt: filters.dir ?? "asc" }
-      : filters.sort === "leadNumber"
-        ? { leadNumber: filters.dir ?? "desc" }
-        : filters.sort === "requiredDeliveryDate"
-          ? { requiredDeliveryDate: filters.dir ?? "asc" }
-          : filters.sort === "promisedDeliveryDate"
-            ? { promisedDeliveryDate: filters.dir ?? "asc" }
-            : { createdAt: filters.dir ?? "desc" };
+  const sort = filters.sort ?? "createdAt";
+  const direction = filters.dir ?? (sort === "createdAt" || sort === "leadNumber" ? "desc" : "asc");
 
   const [total, rows] = await Promise.all([
     prisma.lead.count({ where }),
@@ -360,7 +349,7 @@ export async function listLeads(filters: LeadListFilters) {
         customer: { select: { id: true, code: true, name: true } },
         _count: { select: { items: true } },
       },
-      orderBy,
+      orderBy: [{ [sort]: direction }, { id: "asc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),

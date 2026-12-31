@@ -5,7 +5,7 @@ import { formatShortInputDate } from "@/lib/format";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Upload, X, FileText, Loader2 } from "lucide-react";
+import { ChevronDown, Plus, Upload, X, FileText, Loader2 } from "lucide-react";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
 import { ContactPersonSearchSelect } from "@/components/leads/contact-person-search-select";
 import { CustomerPastOrders } from "@/components/leads/customer-past-orders";
@@ -329,6 +329,14 @@ function LeadField({
   );
 }
 
+function jumpToSection(step: number) {
+  const section = document.getElementById(`lead-section-${step}`);
+  if (!(section instanceof HTMLDetailsElement)) return;
+  section.open = true;
+  section.querySelector("summary")?.focus({ preventScroll: true });
+  section.scrollIntoView({ block: "start" });
+}
+
 function SectionCard({
   step,
   title,
@@ -341,18 +349,19 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-      <header className="mb-5 flex items-start gap-3">
+    <details open id={`lead-section-${step}`} className="group/section scroll-mt-36 rounded-xl border border-border bg-card shadow-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 sm:px-6 [&::-webkit-details-marker]:hidden">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-info text-sm font-semibold text-white">
           {step}
         </span>
-        <div>
-          <h2 className="text-base font-semibold tracking-tight">{title}</h2>
-          <p className="text-sm text-muted">{detail}</p>
-        </div>
-      </header>
-      {children}
-    </section>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold tracking-tight">{title}</span>
+          <span className="block text-sm text-muted">{detail}</span>
+        </span>
+        <ChevronDown aria-hidden className="size-5 shrink-0 text-muted group-open/section:rotate-180" />
+      </summary>
+      <div className="border-t border-border p-4 sm:p-6">{children}</div>
+    </details>
   );
 }
 
@@ -2082,7 +2091,6 @@ export function LeadCreateForm({
       requirePrice: !isAppendMode && result === "SUCCESS",
     });
   }, [watchedFormValues, products, isAppendMode, result, form]);
-  const submitDisabled = submitting || pending || !canSubmitLead;
 
   const buildDraftPayload = useCallback(
     (
@@ -2558,20 +2566,23 @@ export function LeadCreateForm({
   }
 
   const saveLabel = draftSaveStatusLabel(draftAutosave.status, draftAutosave.lastSavedAt);
+  const submitDisabled = submitting || pending || !canSubmitLead || draftAutosave.status === "saving";
 
   return (
     <form
-      className="space-y-5"
-      onSubmit={form.handleSubmit((values) =>
-        void submitLead(
-          values,
-          isAppendMode
-            ? "none"
-            : values.result === "SUCCESS"
-              ? "sales_order"
-              : "none",
-        ),
-      )}
+      className="space-y-4 [&_input]:scroll-my-36 [&_select]:scroll-my-36 [&_textarea]:scroll-my-36"
+      onInvalidCapture={event => {
+        if (!(event.target instanceof Element)) return;
+        const section = event.target.closest("details");
+        if (section) section.open = true;
+      }}
+      onSubmit={event => {
+        event.preventDefault();
+        if (submitDisabled) return;
+        void form.handleSubmit(values => submitLead(
+          values, !isAppendMode && values.result === "SUCCESS" ? "sales_order" : "none",
+        ))(event);
+      }}
     >
       {isAppendMode ? (
         <div className="rounded-[14px] border border-border bg-card px-4 py-3 text-sm text-muted">
@@ -2593,13 +2604,18 @@ export function LeadCreateForm({
         <LeadDraftRecoveryBanner drafts={draftList} onDiscard={(id) => void discardDraft(id)} />
       ) : null}
       {!isAppendMode ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <p>
-            {draftAutosave.leadNumber
-              ? `Draft ${draftAutosave.leadNumber} autosaves as you type.`
-              : "This form autosaves as a draft so you can recover after a crash or power cut."}
-          </p>
-          <div className="flex items-center gap-2">
+        <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-2 text-xs text-muted shadow-sm">
+          <nav aria-label="Lead form sections" className="flex max-w-full items-center gap-1 overflow-x-auto">
+            {["Customer", `Products (${fields.length})`, "Follow-up"].map((label, index) => (
+              <button key={index} type="button" aria-controls={`lead-section-${index + 1}`}
+                onClick={() => jumpToSection(index + 1)}
+                className="shrink-0 rounded-md px-2 py-2 font-medium text-foreground hover:bg-blue-50 hover:text-blue-700 sm:px-3 sm:text-sm">
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="flex flex-wrap items-center gap-2 px-2" role="status">
+            <span>{draftAutosave.leadNumber ? `Draft ${draftAutosave.leadNumber}` : "Autosave on"}</span>
             {saveLabel ? (
               <span
                 className={
@@ -2628,7 +2644,7 @@ export function LeadCreateForm({
       {!isAppendMode ? (
         <SectionCard
           step={1}
-          title="Query & customer information"
+          title="Customer & enquiry"
           detail="Search by contact person to autofill details, or enter a new contact."
         >
         <div className="grid gap-4 md:grid-cols-3">
@@ -2818,7 +2834,7 @@ export function LeadCreateForm({
         title={
           isAppendMode
             ? "Add products to this lead"
-            : "Requested materials & specifications"
+            : `Products & specifications (${fields.length})`
         }
         detail={
           isAppendMode
@@ -2851,15 +2867,15 @@ export function LeadCreateForm({
           <span className="flex size-6 items-center justify-center rounded-full border border-info text-info">
             <Plus className="size-3.5" strokeWidth={2.4} />
           </span>
-          Add item
+          Add product
         </button>
       </SectionCard>
 
       {!isAppendMode ? (
         <SectionCard
           step={3}
-          title="Office use & follow-up"
-          detail="Internal tracking only."
+          title="Follow-up & internal details"
+          detail="Record the employee, priority and enquiry result."
         >
           <div className="grid gap-4 md:grid-cols-2">
             <LeadField label="Attended by">
@@ -2919,7 +2935,7 @@ export function LeadCreateForm({
       ) : null}
 
       <FormFeedback error={error} success={success} />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between md:sticky md:bottom-0 md:z-10">
         <p className="text-sm text-muted">
           <RequiredAsterisk /> Required field
           {!isAppendMode && result === "SUCCESS" ? (
@@ -2929,13 +2945,26 @@ export function LeadCreateForm({
             </span>
           ) : null}
         </p>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Link
             href={isAppendMode && appendToLeadId ? `/leads/${appendToLeadId}` : "/leads"}
             className="btn-secondary h-11 px-5"
           >
             Cancel
           </Link>
+          {!isAppendMode && (
+            <button
+              type="button"
+              className="btn-secondary h-11 px-4"
+              disabled={submitting || pending || draftAutosave.status === "saving" || !form.formState.isDirty}
+              onClick={async () => {
+                const saved = await draftAutosave.saveNow(form.getValues(), { forceMeaningful: true });
+                if (saved) toast.success(`Draft ${saved.leadNumber} saved.`);
+              }}
+            >
+              Save draft
+            </button>
+          )}
           {isAppendMode ? (
             <button
               type="submit"

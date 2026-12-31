@@ -3,9 +3,10 @@
 import { ChevronRight, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import { LEAD_SOURCES, LEAD_STATUSES, leadSourceLabel, leadStatusLabel } from "@/modules/leads/status";
+import { LEAD_PRIORITIES, leadPriorityLabel, LEAD_SOURCES, LEAD_STATUSES, leadSourceLabel, leadStatusLabel } from "@/modules/leads/status";
 
 const quickFilters = [
+  ["today", "Created today", "1"],
   ["overdue", "Overdue follow-ups", "1"],
   ["unconfirmed", "Unconfirmed promised dates", "1"],
   ["stale", "Stale (7+ days)", "1"],
@@ -34,6 +35,7 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
   const [expanded, setExpanded] = useState<string[]>([]);
   const fields = [
     { key: "status", label: "Status", options: LEAD_STATUSES.map(id => ({ id, name: leadStatusLabel(id) })) },
+    { key: "priority", label: "Priority", options: LEAD_PRIORITIES.map(id => ({ id, name: leadPriorityLabel(id) })) },
     { key: "source", label: "Source", options: LEAD_SOURCES.map(id => ({ id, name: leadSourceLabel(id) })) },
     { key: "assigneeId", label: "Assignee", options: employees },
   ];
@@ -41,6 +43,7 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
   function update(key: string, value: string) {
     if ((params.get(key) ?? "") === value) return;
     const next = new URLSearchParams(params.toString());
+    if (key === "assigneeId") next.delete("owner");
     const query = search.current?.value.trim();
     if (query) next.set("q", query);
     else next.delete("q");
@@ -112,7 +115,12 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
         onClick={() => {
           setExpanded([]);
           if (search.current) search.current.value = "";
-          router.push("/leads", { scroll: false });
+          const settings = new URLSearchParams();
+          for (const key of ["size", "sort", "hide"]) {
+            const value = params.get(key);
+            if (value) settings.set(key, value);
+          }
+          router.push(`/leads?${settings}`, { scroll: false });
         }}>
         Clear filters
       </button>
