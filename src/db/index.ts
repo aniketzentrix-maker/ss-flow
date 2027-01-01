@@ -9,11 +9,13 @@ const globalForPrisma = globalThis as unknown as {
 /** `channel_binding=require` often breaks Node/pg on Windows against Neon pooler. */
 export function normalizeDatabaseUrl(url: string | undefined): string | undefined {
   if (!url) return url;
-  let next = url.replace(/([?&])channel_binding=require(&|$)/g, (_, sep, amp) =>
-    amp === "&" ? sep : "",
-  );
-  next = next.replace(/\?&/, "?").replace(/[?&]$/, "");
-  return next;
+  const connection = new URL(url.trim().replace(/^(['"])(.*)\1$/, "$2"));
+  connection.searchParams.delete("channel_binding", "require");
+  // Login SQL uses ss_flow explicitly. Keep Prisma session and desk queries in sync.
+  if (!connection.searchParams.get("schema") || connection.searchParams.get("schema") === "public") {
+    connection.searchParams.set("schema", "ss_flow");
+  }
+  return connection.toString();
 }
 
 function currentClient() {
