@@ -1,7 +1,14 @@
-import { requireLeadPermission } from "@/modules/leads/lead-permission";
+import { assignLead } from "@/modules/leads/commands";
+import { leadAssignSchema } from "@/lib/schemas";
 import { transferLead } from "@/modules/leads/transfer";
-import { assertSameOrigin, jsonData, jsonError, readJson } from "@/lib/api";
-import { idempotencyKey } from "@/lib/api";
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
+import { jsonData, jsonError, readJson } from "@/lib/api";
+import { changeLeadWork, workSchema } from "@/modules/leads/work";
+import { after } from "next/server";
+import { deliverMeetingInvite } from "@/modules/leads/meeting-invite";
+
+export const maxDuration = 60;
+import { assertSameOrigin, idempotencyKey } from "@/lib/api";
 import { requirePermission } from "@/lib/access";
 import {
   deliveryDatesSchema,
@@ -41,6 +48,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const { id, action } = await ctx.params;
     const key = idempotencyKey(request);
 
+    if (action === "transfer") {
+      assertSameOrigin(request);
+      const session = await requirePermission("lead.manage");
+      const body = await readJson(request, z.object({
+        employeeIds: z.array(z.string().uuid()), updatedAt: z.string().datetime(),
+      }));
+      return jsonData(await transferLead(session, id, body, key));
+    }
+
     if (action === "delete") {
       const session = await requireLeadPermission("lead.manage");
       return jsonData(await softDeleteLead(session, id, key));
@@ -51,12 +67,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       const body = await readJson(request, leadStatusChangeSchema);
       return jsonData(await changeLeadStatus(session, id, body, key));
     }
-    if (action === "transfer") {
-      const session = await requirePermission("lead.manage");
-      const body = await readJson(request, z.object({
-        employeeIds: z.array(z.string().uuid()), updatedAt: z.string().datetime(),
-      }));
-      return jsonData(await transferLead(session, id, body, key));
+    if (action === "assign") {
+      const session = await requireLeadPermission("lead.manage");
+      const body = await readJson(request, leadAssignSchema);
+      return jsonData(await assignLead(session, id, body, key));
     }
     if (action === "verify") {
       const session = await requireLeadPermission("lead.verify");
@@ -100,7 +114,24 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       const { addLeadItems: appendLeadItems } = await import("@/modules/leads/commands");
       return jsonData(await appendLeadItems(session, id, body, key));
     }
+    if (action === "work") {
+      assertSameOrigin(request);
+      const session = await requireLeadPermission("lead.manage");
+      const result = await changeLeadWork(session, id, await readJson(request, workSchema), key);
+      if (result.meetingId) {
+        const meetingId = result.meetingId;
+        after(async () => {
+          try {
+            await deliverMeetingInvite(meetingId);
+          } catch {
+            console.error("Meeting invite delivery failed. A pending invite can be retried.");
+          }
+        });
+      }
+      return jsonData(result);
+    }
     if (action === "activity") {
+      assertSameOrigin(request);
       const session = await requireLeadPermission("lead.manage");
       const body = await readJson(request, leadActivitySchema);
       return jsonData(await addLeadActivityManual(session, id, body, key));

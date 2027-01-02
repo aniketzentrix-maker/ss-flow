@@ -1,6 +1,7 @@
 /** Human labels for known URL segments in desk / shop routes. */
 const SEGMENT_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
+  help: "Help Center",
   shop: "Shop",
   users: "Users",
   employees: "Employees",
@@ -11,6 +12,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   machines: "Machines",
   dies: "Dies",
   leads: "Leads",
+  "work-queue": "Activity Queue",
   sales: "Sales orders",
   "purchase-orders": "Purchase orders",
   requisitions: "Requisitions",

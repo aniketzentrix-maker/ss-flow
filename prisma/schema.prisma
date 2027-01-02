@@ -29,10 +29,23 @@ model User {
   userPermissions UserPermission[]
   plantAccess  UserPlantAccess[]
   notifications Notification[]
+  announcementsSent Announcement[] @relation("AnnouncementSender")
+  announcementInbox AnnouncementRecipient[]
+  stickyNotes StickyNote[]
+  savedContacts SavedContact[]
+  contactDiscussions ContactDiscussion[]
+  ownedTasks      Task[] @relation("TaskOwner")
+  createdTasks    Task[] @relation("TaskCreator")
+  hostedMeetings  Meeting[] @relation("MeetingHost")
+  createdMeetings Meeting[] @relation("MeetingCreator")
+  ownedCalls     Call[] @relation("CallOwner")
+  createdCalls   Call[] @relation("CallCreator")
   leadsVerified   Lead[] @relation("LeadVerifiedBy")
   leadsConverted  Lead[] @relation("LeadConvertedBy")
   leadTransfers   LeadTransfer[]
   leadsCreated    Lead[] @relation("LeadCreatedBy")
+  savedLeads      SavedLead[]
+  leadViews       LeadView[]
   leadActivities  LeadActivity[]
   leadStatusChanges LeadStatusHistory[]
   gradesCreated   GradeMaster[]  @relation("GradeCreatedBy")
@@ -135,6 +148,7 @@ model Plant {
   materials    MaterialMaster[]
   batches      MaterialBatch[]
   suppliers    Supplier[]
+  contactDiscussions ContactDiscussion[]
   orders       PurchaseOrder[]
   receipts     GoodsReceipt[]
   production   ProductionOrder[]
@@ -164,6 +178,7 @@ model Plant {
   productionOutputs ProductionOutput[]
   substitutionRequests MaterialSubstitutionRequest[]
   leads                  Lead[]
+  leadViews              LeadView[]
   customerNotifications  CustomerNotification[]
   intendedReceipts       GoodsReceipt[] @relation("IntendedPlantForReceipt")
   sourceTransfers        StockTransfer[] @relation("TransferSourcePlant")
@@ -176,6 +191,9 @@ model Plant {
   leadDesignFiles        LeadDesignFile[]
   fileAssets             FileAsset[]
   quotations             Quotation[]
+  tasks                  Task[]
+  meetings               Meeting[]
+  calls                  Call[]
   @@map("plants")
 }
 
@@ -403,6 +421,7 @@ model Employee {
   supervised         JobCard[]  @relation("JobSupervisor")
   sessions           JobSession[]
   materialRequests   MaterialRequest[]
+  discussions        ContactDiscussion[]
   @@unique([plantId, code])
   @@index([plantId, active])
   @@index([plantId, employmentStatus])
@@ -462,16 +481,46 @@ model Supplier {
   code      String
   name      String
   contact   String?
+  mobile    String?
   phone     String?
   email     String?
+  country   String?
+  building  String?
+  street    String?
+  city      String?
+  state     String?
+  postalCode String? @map("postal_code")
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
   isDemo    Boolean         @default(false) @map("is_demo")
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   plant     Plant           @relation(fields: [plantId], references: [id])
   portalUser User?
   orders    PurchaseOrder[]
   defaultProducts MaterialMaster[]
+  discussions ContactDiscussion[]
   @@unique([plantId, code])
   @@map("suppliers")
+}
+
+model ContactDiscussion {
+  id          String    @id @db.Uuid
+  plantId     String    @map("plant_id") @db.Uuid
+  employeeId  String?   @map("employee_id") @db.Uuid
+  supplierId  String?   @map("supplier_id") @db.Uuid
+  performedById String  @map("performed_by_id") @db.Uuid
+  subject     String
+  description String
+  occurredAt  DateTime  @map("occurred_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  plant       Plant     @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  employee    Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  performedBy User      @relation(fields: [performedById], references: [id])
+
+  @@index([plantId, employeeId, occurredAt(sort: Desc)])
+  @@index([plantId, supplierId, occurredAt(sort: Desc)])
+  @@map("contact_discussions")
 }
 
 model MaterialMaster {
@@ -1520,6 +1569,56 @@ model MachineDowntime {
   @@map("machine_downtime")
 }
 
+model StickyNote {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String
+  body      String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt, id])
+  @@map("sticky_notes")
+}
+
+model SavedContact {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String
+  phone     String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, name, id])
+  @@map("saved_contacts")
+}
+
+model Announcement {
+  id         String   @id @db.Uuid
+  plantId    String   @map("plant_id") @db.Uuid
+  senderId   String   @map("sender_id") @db.Uuid
+  title      String
+  message    String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  sender     User     @relation("AnnouncementSender", fields: [senderId], references: [id])
+  recipients AnnouncementRecipient[]
+
+  @@index([plantId, createdAt])
+  @@map("announcements")
+}
+
+model AnnouncementRecipient {
+  announcementId String       @map("announcement_id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  hiddenAt       DateTime?    @map("hidden_at") @db.Timestamptz(6)
+  announcement  Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([announcementId, userId])
+  @@index([userId, hiddenAt])
+  @@map("announcement_recipients")
+}
+
 model Notification {
   id        String    @id @db.Uuid
   userId    String    @map("user_id") @db.Uuid
@@ -1531,6 +1630,95 @@ model Notification {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+model Task {
+  leadId      String?  @map("lead_id") @db.Uuid
+  lead        Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  id          String   @id @db.Uuid
+  plantId     String   @map("plant_id") @db.Uuid
+  ownerId     String   @map("owner_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  subject     String
+  dueDate     DateTime? @map("due_date") @db.Date
+  status      String   @default("not_started")
+  priority    String   @default("normal")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant       Plant    @relation(fields: [plantId], references: [id])
+  owner       User     @relation("TaskOwner", fields: [ownerId], references: [id])
+  createdBy   User     @relation("TaskCreator", fields: [createdById], references: [id])
+  @@index([plantId, status])
+  @@index([ownerId, dueDate])
+  @@map("tasks")
+  @@index([leadId])
+}
+
+model Meeting {
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  inviteEmail String?   @map("invite_email")
+  inviteOrganizer String? @map("invite_organizer")
+  inviteProvider String? @map("invite_provider")
+  inviteStatus String? @map("invite_status")
+  inviteRevision Int @default(0) @map("invite_revision")
+  inviteAttemptAt DateTime? @map("invite_attempt_at") @db.Timestamptz(6)
+  meetingUrl String? @map("meeting_url")
+  leadId      String?  @map("lead_id") @db.Uuid
+  lead        Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  id          String   @id @db.Uuid
+  plantId     String   @map("plant_id") @db.Uuid
+  hostId      String   @map("host_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  title       String
+  venue       String   @default("client_location")
+  location    String?
+  allDay      Boolean  @default(false) @map("all_day")
+  startsAt    DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime @map("ends_at") @db.Timestamptz(6)
+  relatedTo   String?  @map("related_to")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant       Plant    @relation(fields: [plantId], references: [id])
+  host        User     @relation("MeetingHost", fields: [hostId], references: [id])
+  createdBy   User     @relation("MeetingCreator", fields: [createdById], references: [id])
+  @@index([plantId, startsAt])
+  @@index([hostId, startsAt])
+  @@map("meetings")
+  @@index([leadId])
+  @@index([inviteStatus, inviteAttemptAt])
+}
+
+model Call {
+  leadId        String?  @map("lead_id") @db.Uuid
+  lead          Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  id            String   @id @db.Uuid
+  plantId       String   @map("plant_id") @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
+  createdById   String   @map("created_by_id") @db.Uuid
+  subject       String
+  callType      String   @default("outbound") @map("call_type")
+  status        String   @default("scheduled")
+  startsAt      DateTime @map("starts_at") @db.Timestamptz(6)
+  durationMins  Int      @default(0) @map("duration_mins")
+  durationSecs  Int      @default(0) @map("duration_secs")
+  callFor       String?  @map("call_for")
+  relatedTo     String?  @map("related_to")
+  purpose       String?
+  agenda        String?
+  result        String?
+  description   String?
+  voiceRecording String? @map("voice_recording")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant         Plant    @relation(fields: [plantId], references: [id])
+  owner         User     @relation("CallOwner", fields: [ownerId], references: [id])
+  createdBy     User     @relation("CallCreator", fields: [createdById], references: [id])
+  @@index([plantId, startsAt])
+  @@index([ownerId, startsAt])
+  @@map("calls")
+  @@index([leadId])
 }
 
 model AuditEvent {
@@ -1566,6 +1754,33 @@ model IdempotencyKey {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   @@unique([userId, route, key])
   @@map("idempotency_keys")
+}
+
+model SavedLead {
+  userId    String   @map("user_id") @db.Uuid
+  leadId    String   @map("lead_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@id([userId, leadId])
+  @@index([leadId])
+  @@map("saved_leads")
+}
+
+model LeadView {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  plantId   String   @map("plant_id") @db.Uuid
+  name      String   @db.VarChar(60)
+  nameKey   String   @map("name_key")
+  query     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plant     Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, plantId, nameKey])
+  @@map("lead_views")
 }
 
 model Lead {
@@ -1643,9 +1858,13 @@ model Lead {
   createdBy         User?     @relation("LeadCreatedBy", fields: [createdById], references: [id])
   salesOrder        SalesOrder? @relation("LeadSalesOrder", fields: [salesOrderId], references: [id])
   items             LeadItem[]
-  transfers         LeadTransfer[]
   activities        LeadActivity[]
+  savedBy           SavedLead[]
+  tasks             Task[]
+  meetings          Meeting[]
+  calls             Call[]
   statusHistory     LeadStatusHistory[]
+  transfers         LeadTransfer[]
   customerNotifications CustomerNotification[]
   quotations            Quotation[]
   @@unique([plantId, leadNumber])

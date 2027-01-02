@@ -22,8 +22,7 @@ export default async function LeadReportsPage({
 
   const [report, employees] = await Promise.all([
     reportLeadAnalytics({
-      session,
-      plantIds,
+      plantIds, session,
       assigneeId: scope.assigneeId,
       from: from && !Number.isNaN(from.getTime()) ? from : undefined,
       to: toEnd && !Number.isNaN(toEnd.getTime()) ? toEnd : undefined,

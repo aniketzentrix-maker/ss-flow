@@ -208,6 +208,21 @@ test("farma PCS uses sheet-blank formula with L×B in inches", () => {
   assert.equal(formatPerPieceWeightLabel(result.unitWeightKg), "367 g / pc");
 });
 
+test("Laser Cut Farma totals use the unrounded disc weight for 10,000 pieces", () => {
+  const dimensionInputs: Record<string, string>[] = [
+    { dimensionsInputUnit: "inch", dimensionsInch: "8" },
+    { dimensionsInputUnit: "cm", dimensionsCm: "20.32" },
+    { dimensionsInputUnit: "mm", dimensions: "203.2" },
+  ];
+  for (const dimensions of dimensionInputs) {
+    const result = calculateLeadItemWeightKg({
+      configId: "laser_cut_farma", uom: "PCS", quantity: "10000",
+      specs: { thickness: "0.35", cutProfile: "Circular Disc", ...dimensions },
+    });
+    assert.equal(result.totalWeightKg, "896");
+  }
+});
+
 test("laser cut farma PCS uses Required dimensions (mm) as circle diameter", () => {
   // 18" = 457.2 mm, T 0.6 → Size²×4×T g = 324×4×0.6 = 777.6 g = 0.7776 kg
   const fromMm = calculateLeadItemWeightKg({

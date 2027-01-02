@@ -61,7 +61,7 @@ export function TransferLeadForm({ leadId, leadNumber, employees, updatedAt, pre
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-ghost" onClick={() => close?.()} disabled={pending}>Cancel</button>
         <button className="btn-primary" disabled={pending || !changed}>
-          {pending ? "Saving?" : previousCount ? "Save access" : "Transfer lead"}
+          {pending ? "Saving…" : previousCount ? "Save access" : "Transfer lead"}
         </button>
       </div>
     </form>

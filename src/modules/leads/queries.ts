@@ -1,6 +1,7 @@
-import { leadScope } from "./access";
+import type { Prisma } from "@prisma/client";
 import type { SessionUser } from "@/lib/auth/session";
-import { leadProductFilter } from "./product-filter";
+import { leadScope } from "./access";
+import { LEAD_TERMINAL_STATUSES } from "./follow-up";
 import { prisma } from "@/db";
 import { findDuplicateMatches } from "@/modules/leads/duplicates";
 import { LEAD_STALE_WARNING_DAYS, staleThresholdDate } from "@/modules/leads/follow-up";
@@ -175,7 +176,7 @@ export async function leadProductCatalog(plantIds: string[]) {
         categoryId: uiCat ? uiCat.id : (product.categoryId ?? ""),
         categoryName: uiCat ? uiCat.name : "",
         gstPercent: normalizeProductGst(product.gstPercent?.toString()),
-        variants: product.variants.filter(row => row.materialMaster).map((variant) => {
+        variants: product.variants.filter((variant) => variant.materialMaster).map((variant) => {
           const materialMaster = variant.materialMaster;
           const attributes =
             variant.attributes && typeof variant.attributes === "object" && !Array.isArray(variant.attributes)
@@ -225,118 +226,92 @@ export async function leadProductCatalog(plantIds: string[]) {
 }
 
 export type LeadListFilters = {
-  productId?: string;
+  session?: SessionUser;
   plantIds: string[];
   q?: string;
   status?: string;
   source?: string;
   assigneeId?: string;
+  unassigned?: boolean;
+  createdSince?: Date;
+  priority?: string;
+  savedById?: string;
+  open?: boolean;
+  dueToday?: boolean;
   overdueFollowUp?: boolean;
   unconfirmedPromised?: boolean;
   stale?: boolean;
   page?: number;
   pageSize?: number;
-  sort?: "createdAt" | "nextFollowUpAt" | "leadNumber" | "requiredDeliveryDate" | "promisedDeliveryDate";
+  sort?: "customerName" | "createdAt" | "nextFollowUpAt" | "leadNumber" | "requiredDeliveryDate" | "promisedDeliveryDate";
   dir?: "asc" | "desc";
 };
 
-export async function leadDashboardStats(session: SessionUser, plantIds: string[], productId?: string) {
-  const productFilter = { AND: [leadScope(session), await leadProductFilter(plantIds, productId)] };
-  const [byStatus, bySource, byAssignee, overdue] = await Promise.all([
-    prisma.lead.groupBy({
-      by: ["status"],
-      where: { ...productFilter, plantId: { in: plantIds }, deletedAt: null },
-      _count: true,
-    }),
-    prisma.lead.groupBy({
-      by: ["source"],
-      where: { ...productFilter, plantId: { in: plantIds }, deletedAt: null },
-      _count: true,
-    }),
-    prisma.lead.groupBy({
-      by: ["assigneeId"],
-      where: { ...productFilter, plantId: { in: plantIds }, deletedAt: null, assigneeId: { not: null } },
-      _count: true,
-    }),
-    prisma.lead.count({
-      where: {
-        ...productFilter, plantId: { in: plantIds },
-        deletedAt: null,
-        nextFollowUpAt: { lt: new Date() },
-        status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
-      },
-    }),
+const activeStatus = { notIn: ["DRAFT", "DISCARDED", ...LEAD_TERMINAL_STATUSES] };
+
+function todayInIndia() {
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const gte = new Date(day + "T00:00:00+05:30");
+  return { gte, lt: new Date(gte.getTime() + 86400000) };
+}
+
+export async function leadDashboardStats(plantIds: string[], session: SessionUser) {
+  const scope = { ...leadScope(session), plantId: { in: plantIds }, deletedAt: null };
+  const active = { ...scope, status: activeStatus };
+  const [open, due, overdue, converted] = await Promise.all([
+    prisma.lead.count({ where: active }),
+    prisma.lead.count({ where: { ...active, nextFollowUpAt: todayInIndia() } }),
+    prisma.lead.count({ where: { ...active, nextFollowUpAt: { lt: new Date() } } }),
+    prisma.lead.count({ where: { ...scope, status: "CONVERTED" } }),
   ]);
-
-  const assigneeIds = byAssignee.map((row) => row.assigneeId).filter((id): id is string => Boolean(id));
-  const assignees = assigneeIds.length
-    ? await prisma.employee.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, name: true } })
-    : [];
-
-  return {
-    byStatus: Object.fromEntries(byStatus.map((row) => [row.status, row._count])),
-    bySource: Object.fromEntries(bySource.map((row) => [row.source, row._count])),
-    byAssignee: byAssignee.map((row) => ({
-      assigneeId: row.assigneeId,
-      count: row._count,
-      name: assignees.find((employee) => employee.id === row.assigneeId)?.name ?? "—",
-    })),
-    overdueFollowUps: overdue,
-  };
+  return { open, due, overdue, converted };
 }
 
 export async function listLeads(session: SessionUser, filters: LeadListFilters) {
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
-  const where = {
-    AND: [leadScope(session), await leadProductFilter(filters.plantIds, filters.productId)],
+  const activeOnly = filters.open || filters.dueToday || filters.overdueFollowUp || filters.unconfirmedPromised || filters.stale;
+  const where: Prisma.LeadWhereInput = {
     plantId: { in: filters.plantIds },
     deletedAt: null,
-    // Incomplete autosaved drafts stay out of the main pipeline unless explicitly filtered.
-    ...(filters.status ? { status: filters.status } : { status: { notIn: ["DRAFT", "DISCARDED"] } }),
+    status: filters.status || { notIn: ["DRAFT", "DISCARDED"] },
+    AND: [leadScope(session), ...(activeOnly ? [{ status: activeStatus }] : [])],
+    ...(filters.savedById ? { savedBy: { some: { userId: filters.savedById } } } : {}),
     ...(filters.source ? { source: filters.source } : {}),
-    ...(filters.assigneeId ? { createdBy: { employee: { id: filters.assigneeId } } } : {}),
-    ...(filters.overdueFollowUp
-      ? {
-          nextFollowUpAt: { lt: new Date() },
-          status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
-        }
-      : {}),
-    ...(filters.unconfirmedPromised
-      ? {
-          promisedDeliveryDate: null,
-          requiredDeliveryDate: { not: null },
-          status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
-        }
-      : {}),
-    ...(filters.stale
-      ? {
-          status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] },
-          lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) },
-        }
-      : {}),
+    ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
+    ...(filters.unassigned ? { assigneeId: null } : {}),
+    ...(filters.createdSince ? { createdAt: { gte: filters.createdSince } } : {}),
+    ...(filters.priority ? {
+      priority: {
+        in: filters.priority === "HOT" ? ["HOT", "high", "urgent"]
+          : filters.priority === "COLD" ? ["COLD", "low"] : ["WARM", "normal"],
+        mode: "insensitive" as const,
+      },
+    } : {}),
+    ...(filters.dueToday || filters.overdueFollowUp ? {
+      nextFollowUpAt: {
+        ...(filters.dueToday ? todayInIndia() : {}),
+        ...(filters.overdueFollowUp ? { lt: new Date() } : {}),
+      },
+    } : {}),
+    ...(filters.unconfirmedPromised ? { promisedDeliveryDate: null, requiredDeliveryDate: { not: null } } : {}),
+    ...(filters.stale ? { lastActivityAt: { lt: staleThresholdDate(LEAD_STALE_WARNING_DAYS) } } : {}),
     ...(filters.q
       ? {
           OR: [
             { leadNumber: { contains: filters.q, mode: "insensitive" as const } },
             { customerName: { contains: filters.q, mode: "insensitive" as const } },
             { phone: { contains: filters.q } },
+            { companyName: { contains: filters.q, mode: "insensitive" as const } },
+            { contactPerson: { contains: filters.q, mode: "insensitive" as const } },
             { email: { contains: filters.q, mode: "insensitive" as const } },
           ],
         }
       : {}),
   };
 
-  const orderBy =
-    filters.sort === "nextFollowUpAt"
-      ? { nextFollowUpAt: filters.dir ?? "asc" }
-      : filters.sort === "leadNumber"
-        ? { leadNumber: filters.dir ?? "desc" }
-        : filters.sort === "requiredDeliveryDate"
-          ? { requiredDeliveryDate: filters.dir ?? "asc" }
-          : filters.sort === "promisedDeliveryDate"
-            ? { promisedDeliveryDate: filters.dir ?? "asc" }
-            : { createdAt: filters.dir ?? "desc" };
+  const sort = filters.sort ?? "createdAt";
+  const direction = filters.dir ?? (sort === "createdAt" || sort === "leadNumber" ? "desc" : "asc");
 
   const [total, rows] = await Promise.all([
     prisma.lead.count({ where }),
@@ -349,7 +324,7 @@ export async function listLeads(session: SessionUser, filters: LeadListFilters) 
         transfers: { select: { userId: true, user: { select: { name: true } } } },
         createdBy: { select: { name: true } },
       },
-      orderBy: [orderBy, { id: "desc" }],
+      orderBy: [{ [sort]: direction }, { id: "asc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
@@ -358,11 +333,10 @@ export async function listLeads(session: SessionUser, filters: LeadListFilters) 
   return { total, page, pageSize, rows };
 }
 
-export async function leadDetail(id: string, session: SessionUser, access: "view" | "manage" = "view") {
+export async function leadDetail(id: string, plantIds: string[], session: SessionUser, access: "view" | "manage" = "view") {
   return prisma.lead.findFirst({
-    where: { id, ...leadScope(session, access) },
+    where: { id, ...leadScope(session, access), plantId: { in: plantIds }, deletedAt: null },
     include: {
-      transfers: { select: { userId: true, user: { select: { name: true } } } },
       createdBy: { select: { name: true } },
       assignee: { select: { id: true, name: true } },
       attendedBy: { select: { id: true, name: true } },
@@ -414,6 +388,7 @@ export async function leadDetail(id: string, session: SessionUser, access: "view
         include: { performedBy: { select: { id: true, name: true } } },
         take: 50,
       },
+      transfers: { select: { userId: true, user: { select: { name: true } } } },
       statusHistory: {
         orderBy: { createdAt: "desc" },
         include: { changedBy: { select: { id: true, name: true } } },

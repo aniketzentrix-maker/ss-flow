@@ -13,6 +13,7 @@ export async function sendEmail(input: {
   text: string;
   html?: string;
   attachments?: EmailAttachment[];
+  calendar?: { method: "REQUEST" | "CANCEL"; content: string };
 }) {
   const to = input.to.trim();
   if (!to) throw new Error("Missing recipient email.");
@@ -40,6 +41,7 @@ export async function sendEmail(input: {
     secure: config.secure,
     requireTLS: !config.secure && config.port === 587,
     auth: { user: config.user, pass: config.password },
+    ...(input.calendar ? { connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 } : {}),
   });
 
   try {
@@ -49,6 +51,7 @@ export async function sendEmail(input: {
       subject: input.subject,
       text: input.text,
       html: input.html ?? textToHtml(input.text),
+      icalEvent: input.calendar,
       attachments: input.attachments?.map((row) => ({
         filename: row.filename,
         content: row.content,

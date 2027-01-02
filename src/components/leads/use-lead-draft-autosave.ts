@@ -65,6 +65,8 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
   const lastHashRef = useRef<string>("");
   const lastSyncedHashRef = useRef<string>("");
   const savingRef = useRef(false);
+  // A lost response must not allocate a second lead number on retry.
+  const creation = useRef<{ key: string; hash: string; body: string } | null>(null);
   const pendingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const periodicRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -72,10 +74,6 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
   useEffect(() => {
     draftIdRef.current = draftId;
   }, [draftId]);
-
-  useEffect(() => {
-    if (initialDraftId) setDraftId(initialDraftId);
-  }, [initialDraftId]);
 
   const persistLocal = useCallback(
     (values: T, id: string | null) => {
@@ -100,29 +98,15 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
   }, [userHint]);
 
   const saveNow = useCallback(
-    async (values: T, opts?: { forceMeaningful?: boolean; beacon?: boolean }) => {
+    async function save(values: T, opts?: { forceMeaningful?: boolean; beacon?: boolean }): Promise<AutosaveResult | null> {
       if (!enabled) return null;
       const hash = contentHash(values);
       const meaningfulChange =
         opts?.forceMeaningful === true || hash !== lastSyncedHashRef.current;
-      // Skip no-op network saves unless forced (still keep local copy).
-      if (!meaningfulChange && draftIdRef.current && !opts?.forceMeaningful) {
-        persistLocal(values, draftIdRef.current);
-        return null;
-      }
+      // An untouched new form needs no draft.
+      if (!meaningfulChange && !savingRef.current && !creation.current) return null;
 
       if (savingRef.current) {
-        if (opts?.beacon && typeof navigator.sendBeacon === "function") {
-          const payload = buildPayload(values, {
-            draftId: draftIdRef.current,
-            contentHash: hash,
-            meaningfulChange,
-          });
-          persistLocal(values, draftIdRef.current);
-          const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
-          navigator.sendBeacon("/api/v1/leads/draft", blob);
-          return null;
-        }
         pendingRef.current = true;
         persistLocal(values, draftIdRef.current);
         return null;
@@ -145,38 +129,37 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
           return null;
         }
 
-        if (opts?.beacon && typeof navigator.sendBeacon === "function") {
-          const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
-          const ok = navigator.sendBeacon("/api/v1/leads/draft", blob);
-          if (ok) {
-            lastSyncedHashRef.current = hash;
-            setStatus("saved");
-            setLastSavedAt(new Date().toISOString());
-            return null;
-          }
-        }
-
+        const request = { key: crypto.randomUUID(), hash, body: JSON.stringify(payload) };
+        if (!draftIdRef.current) creation.current ??= request;
+        const sending = creation.current ?? request;
         const response = await fetch("/api/v1/leads/draft", {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "idempotency-key": crypto.randomUUID(),
+            "idempotency-key": sending.key,
           },
-          body: JSON.stringify(payload),
-          keepalive: Boolean(opts?.beacon),
+          body: sending.body,
+          keepalive: Boolean(opts?.beacon) && new Blob([sending.body]).size < 64 * 1024,
         });
         const json = await response.json().catch(() => null);
         if (!response.ok) {
+          if (response.status >= 400 && response.status < 500) creation.current = null;
           throw new Error(json?.error?.message ?? "Draft save failed");
         }
         const data = json.data as AutosaveResult;
+        if (!data?.id) throw new Error("Draft save was not confirmed.");
+        creation.current = null;
         draftIdRef.current = data.id;
         setDraftId(data.id);
         setLeadNumber(data.leadNumber);
-        lastSyncedHashRef.current = hash;
+        lastSyncedHashRef.current = sending.hash;
+        if (hash !== sending.hash) {
+          pendingRef.current = true;
+          return null;
+        }
         setLastSavedAt(data.autosavedAt);
         setStatus("saved");
-        persistLocal(values, data.id);
+        persistLocal(watch() as T, data.id);
         return data;
       } catch (err) {
         setStatus(navigator.onLine ? "error" : "offline");
@@ -187,7 +170,7 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
         if (pendingRef.current) {
           pendingRef.current = false;
           const latest = watch();
-          void saveNow(latest as T);
+          void save(latest as T);
         }
       }
     },
@@ -203,7 +186,7 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
       lastHashRef.current = hash;
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
-        void saveNow(values as T);
+        void saveNow(watch() as T);
       }, 1500);
     });
     return () => {
@@ -228,13 +211,13 @@ export function useLeadDraftAutosave<T extends Record<string, unknown>>({
     if (!enabled) return;
 
     const flush = () => {
-      void saveNow(watch() as T, { beacon: true, forceMeaningful: true });
+      void saveNow(watch() as T, { beacon: true });
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
     };
     const onOnline = () => {
-      void saveNow(watch() as T, { forceMeaningful: true });
+      void saveNow(watch() as T);
     };
 
     window.addEventListener("pagehide", flush);

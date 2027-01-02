@@ -4,7 +4,8 @@ import { DeskFormPage } from "@/components/desk";
 import { itemPricingVersion } from "@/modules/leads/quotations/pricing-guard";
 import { LeadEditForm } from "@/components/leads/lead-edit-form";
 import type { LeadRequestedItemDraft } from "@/components/leads/lead-requested-items-panel";
-import { requireLeadPermission } from "@/modules/leads/lead-permission";
+import { requirePage } from "@/lib/access";
+import { existingLeadSession } from "@/modules/leads/lead-permission";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { resolveProductFieldConfig } from "@/lib/domain/product-spec-fields";
 import { listLeadFormCustomers, listLeadFormEmployees } from "@/lib/queries";
@@ -49,9 +50,9 @@ export default async function EditLeadPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await requireLeadPermission("lead.manage");
+  const session = existingLeadSession(await requirePage("lead.view"), "lead.manage");
   const { id } = await params;
-  const lead = await leadDetail(id, session, "manage");
+  const lead = await leadDetail(id, session.plantIds, session, "manage");
   if (!lead) notFound();
   if (lead.status === "DRAFT") {
     redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);

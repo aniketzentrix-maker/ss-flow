@@ -1,6 +1,7 @@
 import { InventoryCards } from "@/components/listing-cards";
 import { Suspense } from "react";
 import { DataTable, DeskListShell } from "@/components/desk";
+import { FilterLayout } from "@/components/filter-layout";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { SortHeader } from "@/components/inventory/sort-header";
@@ -41,15 +42,13 @@ export default async function StockRegisterPage({
         ) : null
       }
     >
-      <Suspense>
-        <InventoryCards label="Stock entries" list={list} />
-        <InventoryFilterBar
+      <FilterLayout filter={<Suspense><InventoryFilterBar
           action="/inventory/register"
           fields={["q", "plant", "category", "material", "grade", "form", "uom", "status", "thickness", "minAvailable", "maxAvailable"]}
           options={options}
           searchPlaceholder="Material name or SKU"
-        />
-      </Suspense>
+        /></Suspense>}>
+      <p className="text-sm text-muted">{list.total} matching materials</p>
       <DataTable
         columns={[
           { id: "code", header: <SortHeader action="/inventory/register" id="code" label="SKU" />, cell: (row) => row.code },
@@ -72,6 +71,7 @@ export default async function StockRegisterPage({
         emptyDetail="Clear filters or post a goods receipt to create batch balances."
       />
       <InventoryPager action="/inventory/register" page={list.page} pageSize={list.pageSize} total={list.total} />
+      </FilterLayout>
     </DeskListShell>
   );
 }

@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
   reactCompiler: true,
+  experimental: {
+    turbopackServerFastRefresh: false,
+  },
   serverExternalPackages: [
     "@prisma/client",
     "@node-rs/argon2",

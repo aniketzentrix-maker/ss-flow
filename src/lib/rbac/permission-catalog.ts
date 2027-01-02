@@ -32,6 +32,12 @@ export const LEAD_WORKFLOW_PERMISSIONS = [
 
 export const PERMISSION_CATALOG: PermissionDef[] = [
   { code: "dashboard.view", name: "View dashboard", module: "General" },
+  {
+    code: "announcement.send",
+    name: "Send announcements",
+    module: "General",
+    description: "Create and send announcements to employees in the active plant.",
+  },
 
   { code: "sales.view", name: "View sales orders", module: "Sales Orders" },
   { code: "sales.manage", name: "Create and edit sales orders", module: "Sales Orders" },
@@ -117,6 +123,7 @@ export const ROLE_PERMISSION_MAP: Record<string, readonly string[]> = {
   admin: PERMISSION_CATALOG.map((p) => p.code),
   manager: [
     "dashboard.view",
+    "announcement.send",
     "sales.view",
     "sales.manage",
     "sales.approve",

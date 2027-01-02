@@ -62,7 +62,7 @@ export function InventoryFilterBar({
   const selectClass = `${controlClass} h-10`;
 
   return (
-    <AutoFilters action={action} className="space-y-3 rounded-xl border border-border bg-card p-4">
+    <AutoFilters action={action} className="space-y-3 rounded-xl border border-border bg-card p-3">
       {["pageSize", "sort", "dir"].map(key => <input key={key} type="hidden" name={key} value={params.get(key) ?? ""} />)}
       <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         {fields.includes("q") ? (

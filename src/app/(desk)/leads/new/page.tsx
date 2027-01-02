@@ -1,4 +1,3 @@
-import { hasPermission } from "@/lib/rbac/authz";
 import { Suspense } from "react";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
 import { DeskFormPage } from "@/components/desk";
@@ -8,22 +7,34 @@ import { listLeadFormCustomers, listLeadFormEmployees, listUoms } from "@/lib/qu
 import { leadProductCatalog } from "@/modules/leads/queries";
 import { getLeadDraft, listMyLeadDrafts } from "@/modules/leads/draft-commands";
 
+function measureLeadLoad(stage: string) {
+  if (process.env.NODE_ENV !== "development" && process.env.LEAD_NEW_PERF !== "1") return;
+  const start = performance.now();
+  return (detail = "") => console.info(`[perf] /leads/new ${stage}=${Math.round(performance.now() - start)}ms${detail}`);
+}
+
 function NewLeadFormFallback() {
   return (
     <div
       aria-label="Loading new lead form"
       aria-busy="true"
-      className="animate-pulse space-y-5"
+      className="animate-pulse space-y-3"
     >
-      <div className="h-40 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
+      <div className="h-12 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
       <div className="h-64 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
-      <div className="h-52 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
+      <div className="h-14 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
     </div>
   );
 }
 
-async function loadNewLeadData(session: SessionUser, draftId?: string) {
-  const dataStart = performance.now();
+async function NewLeadFormReady({
+  session,
+  draftId,
+}: {
+  session: SessionUser;
+  draftId?: string;
+}) {
+  const finishLoading = measureLeadLoad("data");
   const [customers, employees, catalog, uoms, myDrafts, resumed] = await Promise.all([
     listLeadFormCustomers(session),
     listLeadFormEmployees(session.plantIds),
@@ -35,17 +46,16 @@ async function loadNewLeadData(session: SessionUser, draftId?: string) {
       : Promise.resolve(null),
   ]);
 
-  if (process.env.NODE_ENV === "development" || process.env.LEAD_NEW_PERF === "1") {
-    console.info(
-      `[perf] /leads/new data=${Math.round(performance.now() - dataStart)}ms products=${catalog.products.length} customers=${customers.length} employees=${employees.length}`,
+  finishLoading?.(` products=${catalog.products.length} customers=${customers.length} employees=${employees.length}`);
+
+  if (draftId && !resumed?.isOwner) {
+    return (
+      <DeskFormPage title="Draft unavailable" detail="This draft could not be opened. Check your drafts and try again." backHref="/leads">
+        <p role="alert">Only your active drafts can be resumed.</p>
+      </DeskFormPage>
     );
   }
 
-  return { customers, employees, catalog, uoms, myDrafts, resumed };
-}
-
-async function NewLeadFormReady({ session, draftId }: { session: SessionUser; draftId?: string }) {
-  const { customers, employees, catalog, uoms, myDrafts, resumed } = await loadNewLeadData(session, draftId);
   const snapshot =
     resumed?.formSnapshot && typeof resumed.formSnapshot === "object"
       ? (resumed.formSnapshot as Record<string, unknown>)
@@ -53,18 +63,14 @@ async function NewLeadFormReady({ session, draftId }: { session: SessionUser; dr
 
   return (
     <DeskFormPage
-      title={resumed ? `Resume draft ${resumed.leadNumber}` : "New lead"}
-      detail={
-        resumed
-          ? "Continuing your autosaved incomplete lead."
-          : "Record a visit, call, or referral enquiry."
-      }
+      title={resumed ? `Resume draft ${resumed.leadNumber}` : "Create lead"}
+      compact
       backHref="/leads"
       boxed={false}
       wide
     >
       <LeadCreateForm
-        canDirectOrder={hasPermission(session, "lead.direct_order") && hasPermission(session, "lead.convert")}
+        key={resumed?.id ?? "new"}
         customers={customers}
         employees={employees}
         defaultAssigneeId={session.employeeId ?? ""}
@@ -94,21 +100,18 @@ async function NewLeadFormReady({ session, draftId }: { session: SessionUser; dr
   );
 }
 
-async function loadNewLeadSession(searchParams: Promise<{ draftId?: string }>) {
-  const pageStart = performance.now();
+export default async function NewLeadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ draftId?: string }>;
+}) {
+  const finishAuth = measureLeadLoad("auth");
   const session = await requirePage("lead.manage");
   const params = await searchParams;
   const draftId = params.draftId?.trim() || undefined;
 
-  if (process.env.NODE_ENV === "development" || process.env.LEAD_NEW_PERF === "1") {
-    console.info(`[perf] /leads/new auth=${Math.round(performance.now() - pageStart)}ms`);
-  }
+  finishAuth?.();
 
-  return { session, draftId };
-}
-
-export default async function NewLeadPage({ searchParams }: { searchParams: Promise<{ draftId?: string }> }) {
-  const { session, draftId } = await loadNewLeadSession(searchParams);
   return (
     <Suspense fallback={<NewLeadFormFallback />}>
       <NewLeadFormReady session={session} draftId={draftId} />

@@ -1,7 +1,11 @@
-import { leadRemark } from "@/lib/domain/lead-remark";
-import { hasLeadControl, canTransferLead, isRecipient } from "@/modules/leads/access";
-import { transferOptions } from "@/modules/leads/transfer";
 import { TransferLeadForm } from "@/components/leads/transfer-lead-form";
+import { canTransferLead, isRecipient, hasLeadControl } from "@/modules/leads/access";
+import { transferOptions } from "@/modules/leads/transfer";
+import { SaveLead } from "@/components/leads/lead-view-tools";
+import { LeadWork } from "@/components/leads/lead-work";
+import { listLeadTaskAssignees, listLeadWork } from "@/modules/leads/work";
+import { isOpenLeadStatus } from "@/modules/leads/follow-up";
+import { LeadSections } from "@/components/leads/lead-sections";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import { CreateDialog } from "@/components/create-dialog";
 import { LeadStageTracker } from "@/components/leads/lead-stage-tracker";
@@ -306,30 +310,15 @@ export default async function LeadDetailPage({
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
   const { id } = await params;
-  let lead = await leadDetail(id, session);
+  const lead = await leadDetail(id, plantIds, session);
   if (!lead) notFound();
-  // Older creates stripped designFileIds before linking — reattach orphans once.
-  if (
-    await repairLeadDesignFileLinks({
-      id: lead.id,
-      plantId: lead.plantId,
-      createdById: lead.createdById,
-      createdAt: lead.createdAt,
-      items: lead.items.map((item) => ({
-        id: item.id,
-        specifications: item.specifications,
-        designFiles: item.designFiles,
-      })),
-    })
-  ) {
-    lead = (await leadDetail(id, session)) ?? lead;
-  }
-
-  /** Success create already raised quote ± SO — detail is read-only for conversion CTAs. */
   const canControl = hasLeadControl(session, lead);
   const received = isRecipient(session, lead);
-  const canManageLead = canControl && (received || session.permissions.has("lead.manage"));
-  const canTransfer = canManageLead && canTransferLead(session, lead) && !["DRAFT", "DISCARDED"].includes(lead.status);
+  const canManage = canControl && (received || session.permissions.has("lead.manage"));
+  const canTransfer = canManage && canTransferLead(session, lead) && !["DRAFT", "DISCARDED"].includes(lead.status);
+  const recipients = canTransfer ? await transferOptions(lead.plantId, lead.createdById, lead.transfers.map(row => row.userId)) : [];
+
+  /** Success create already raised quote ± SO — detail is read-only for conversion CTAs. */
   const dealClosed = Boolean(lead.salesOrder) || lead.status === "CONVERTED";
   const canConvert =
     !dealClosed &&
@@ -347,24 +336,31 @@ export default async function LeadDetailPage({
     fulfillmentPreviewStatuses.includes(
       lead.status as (typeof fulfillmentPreviewStatuses)[number],
     ) &&
-    (canManageLead ||
+    (canManage ||
       (canControl && (received || session.permissions.has("lead.convert"))));
   const needsSalesProducts = canConvert || showFulfillmentPreview;
   const showLeadPipelineActions =
     !dealClosed &&
-    (canManageLead ||
+    (canManage ||
       (canControl && (received || session.permissions.has("lead.verify"))) ||
       (canControl && (received || session.permissions.has("lead.convert"))));
   const canManageQuotations =
-    !dealClosed && canManageLead;
+    !dealClosed && canManage;
   const canApproveQuotations =
     !dealClosed && session.permissions.has("quotation.approve");
 
-  const [sentQuotations, salesProducts, categories, recipients] = await Promise.all([
+  const published = !["DRAFT", "DISCARDED"].includes(lead.status);
+  const canSchedule = session.permissions.has("dashboard.view");
+  const taskAssignees = canSchedule && canManage && published && isOpenLeadStatus(lead.status)
+    ? await listLeadTaskAssignees(session, lead.plantId) : [];
+  const [sentQuotations, salesProducts, categories, saved, work] = await Promise.all([
     listSentQuotationsForLead(lead.id, session),
     needsSalesProducts ? listSalesOrderProducts(plantIds) : Promise.resolve([]),
     listCategories(plantIds),
-    canTransfer ? transferOptions(lead.plantId, lead.createdById, lead.transfers.map(t => t.userId)) : [],
+    published ? prisma.savedLead.findUnique({
+      where: { userId_leadId: { userId: session.userId, leadId: id } }, select: { leadId: true },
+    }) : null,
+    published && canSchedule ? listLeadWork(id, lead.plantId, session.userId, isAdminSession(session)) : [],
   ]);
 
   const productStock: Record<string, number> = {};
@@ -456,7 +452,14 @@ export default async function LeadDetailPage({
       mfgInStock: item.inStock,
       mfgLeadDays: item.estimatedLeadTimeDays,
     };
-    const allSpecs = collectLeadItemSpecEntries(baseRow);
+    const cutProfile = typeof specs.cutProfile === "string" ? specs.cutProfile.trim() : "";
+    const otherProfile = typeof specs.cutProfileOther === "string" ? specs.cutProfileOther.trim() : "";
+    const profile = !cutProfile || cutProfile.toLowerCase() === "other"
+      ? otherProfile || cutProfile
+      : cutProfile;
+    const allSpecs = profile
+      ? [{ label: "Cut profile", value: profile }]
+      : "laserCosting" in specs ? [] : collectLeadItemSpecEntries(baseRow);
     const skipLabels = specsAlreadyInColumns({
       ...baseRow,
       finish,
@@ -539,9 +542,9 @@ export default async function LeadDetailPage({
     return final ? formatPrice(final) : "—";
   };
   const canEditCustomer =
-    canManageLead && lead.status !== "DRAFT";
+    canManage && lead.status !== "DRAFT";
   const canEditRequestedItems =
-    canManageLead &&
+    canManage &&
     (lead.result ?? "PENDING").toUpperCase() === "PENDING" &&
     lead.status !== "CONVERTED" &&
     !lead.salesOrder;
@@ -694,16 +697,22 @@ export default async function LeadDetailPage({
   }));
 
   return (
-    <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
+    <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5 max-lg:has-[[data-lead-activity-bar]]:pr-7">
       <DeskPageLabel label={lead.leadNumber} />
       <LeadDetailHeader
         leadNumber={lead.leadNumber}
+        customerName={contactName}
+        company={companyName}
+        owner={lead.assignee?.name ?? "Unassigned"}
+        phone={lead.phoneNormalized || lead.phone}
+        email={lead.email}
+        bookmark={published && <SaveLead id={lead.id} number={lead.leadNumber} saved={Boolean(saved)} />}
         status={lead.status}
         source={lead.source}
         priority={lead.priority}
         createdAt={lead.createdAt}
         salesOrder={lead.salesOrder}
-        canResumeDraft={canManageLead && lead.status === "DRAFT"}
+        canResumeDraft={canManage && lead.status === "DRAFT" && lead.createdById === session.userId}
         resumeHref={
           lead.status === "DRAFT"
             ? `/leads/new?draftId=${encodeURIComponent(lead.id)}`
@@ -764,6 +773,7 @@ export default async function LeadDetailPage({
               updatedAt={lead.updatedAt.toISOString()} previousCount={lead.transfers.length} />
           </CreateDialog>
         )}
+        {lead.transfers.length > 0 && <span className="self-center text-sm text-muted">Transferred to {lead.transfers.map(row => row.user.name).join(", ")}</span>}
         {showLeadPipelineActions ? (
           <LeadDetailActions
             leadId={lead.id}
@@ -773,7 +783,7 @@ export default async function LeadDetailPage({
               (canControl && (received || session.permissions.has("lead.verify"))) &&
               leadCanVerify(lead.status)
             }
-            canManage={canManageLead}
+            canManage={canManage}
             canConvert={canConvert}
             showFulfillmentPreview={showFulfillmentPreview}
             productStock={needsSalesProducts ? productStock : undefined}
@@ -977,23 +987,13 @@ export default async function LeadDetailPage({
             <p className="text-sm">Converted {when(lead.convertedAt)}</p>
           ) : null}
         </CreateDialog>
-        <CreateDialog secondary label="Product Audit Trail" title="Product Audit Trail">
-          <SectionCard title="Deleted products" count={deletions.length}>
-            {!deletions.length && <p className="text-sm text-muted">No products have been deleted.</p>}
-            <Timeline items={deletions.map(event => {
-              const data = parseSpecifications(event.payload);
-              const drafts = Array.isArray(data.drafts) ? data.drafts : [];
-              return {
-                title: "Deleted " + String(data.summary),
-                user: String(data.actor || event.userId),
-                date: event.createdAt,
-                description: "Reason: " + event.reason +
-                  (drafts.length ? " · Updated drafts: " + drafts.join(", ") : ""),
-              };
-            })} />
-          </SectionCard>
-        </CreateDialog>
-        <CreateDialog secondary label="History" title="Lead history">
+      </div>
+      {published && <LeadWork leadId={lead.id} key={lead.id} items={work} taskAssignees={taskAssignees} clientEmail={lead.email}
+        canManage={canManage} canSchedule={canSchedule}
+        open={isOpenLeadStatus(lead.status)} />}
+      <LeadSections
+        count={lead.items.length}
+        history={
           <div className="grid gap-[18px] lg:grid-cols-2">
             <SectionCard
               title="Activity history"
@@ -1015,84 +1015,84 @@ export default async function LeadDetailPage({
               <StatusHistoryList items={statusHistory} />
             </SectionCard>
           </div>
-        </CreateDialog>
-      </div>
-      <div className="grid min-w-0 grid-cols-1 gap-4">
-        <SectionCard
-          title="Customer & contact"
-          action={
-            canEditCustomer ? (
-              <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
-            ) : undefined
-          }
-        >
-          <FieldGrid
-            fields={[
-              { label: "Customer / company", value: companyName },
-              {
-                label: "Contact person",
-                value: contactName,
-                subline: lead.contactDesignation || undefined,
-              },
-              {
-                label: "Phone / email",
-                value: lead.phone ? (
-                  <a href={`tel:${lead.phone}`} className="hover:underline">
-                    {lead.phone}
-                  </a>
-                ) : undefined,
-                subline: lead.email ? (
-                  <a href={`mailto:${lead.email}`} className="hover:underline">
-                    {lead.email}
-                  </a>
-                ) : undefined,
-              },
-              {
-                label: "Customer record",
-                value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
-                subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
-              },
-              {
-                label: "Customer type",
-                value: customerTypeLabel(lead.customerType),
-                subline:
-                  isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
-                    ? `Advance ₹${lead.advancePayment.toString()}`
-                    : undefined,
-              },
-              { label: "Address", value: lead.address },
-              {
-                label: "Enquiry date / time",
-                value: [
-                  lead.queryDate && formatDate(lead.queryDate),
-                  lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
-                ].filter(Boolean).join(" · "),
-              },
-            ]}
-          />
-          <div className="mt-3 min-w-0 border-t border-border pt-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Remark</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{leadRemark(lead) || "—"}</p>
-          </div>
-        </SectionCard>
-        <SectionCard
-          title="Required items"
-          count={lead.items.length}
-          action={
-            canEditRequestedItems ? (
-              <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
-            ) : undefined
-          }
-        >
-          <LeadRequestedItemsPanel
-            leadId={lead.id}
-            updatedAt={lead.updatedAt.toISOString()}
-            canDelete={canManageLead}
-            canEdit={canEditRequestedItems}
-            items={editableItems}
-          />
-        </SectionCard>
-      </div>
+        }
+        overview={
+          <SectionCard
+            title="Customer & contact"
+            action={
+              canEditCustomer ? (
+                <DetailActionLink href={`/leads/${lead.id}/edit`}>Edit</DetailActionLink>
+              ) : undefined
+            }
+          >
+            <FieldGrid
+              fields={[
+                { label: "Customer / company", value: companyName },
+                {
+                  label: "Contact person",
+                  value: contactName,
+                  subline: lead.contactDesignation || undefined,
+                },
+                {
+                  label: "Phone / email",
+                  value: lead.phone ? (
+                    <a href={`tel:${lead.phone}`} className="hover:underline">
+                      {lead.phone}
+                    </a>
+                  ) : undefined,
+                  subline: lead.email ? (
+                    <a href={`mailto:${lead.email}`} className="hover:underline">
+                      {lead.email}
+                    </a>
+                  ) : undefined,
+                },
+                {
+                  label: "Customer record",
+                  value: lead.customer ? `${lead.customer.code} · ${lead.customer.name}` : undefined,
+                  subline: [leadPriorityLabel(lead.priority), lead.gstin && `GSTIN ${lead.gstin}`].filter(Boolean).join(" · "),
+                },
+                {
+                  label: "Customer type",
+                  value: customerTypeLabel(lead.customerType),
+                  subline:
+                    isCashCustomer(lead.customerType) && Number(lead.advancePayment) > 0
+                      ? `Advance ₹${lead.advancePayment.toString()}`
+                      : undefined,
+                },
+                { label: "Address", value: lead.address },
+                {
+                  label: "Enquiry date / time",
+                  value: [
+                    lead.queryDate && formatDate(lead.queryDate),
+                    lead.queryTime?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
+                  ].filter(Boolean).join(" · "),
+                },
+              ]}
+            />
+            <div className="mt-3 border-t border-border pt-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Customer remarks</h3>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm">{lead.notes || "—"}</p>
+            </div>
+          </SectionCard>
+        }
+        products={
+          <SectionCard
+            title="Required items"
+            count={lead.items.length}
+            action={
+              canEditRequestedItems ? (
+                <DetailActionLink href={`/leads/${lead.id}/add-product`}>Edit products</DetailActionLink>
+              ) : undefined
+            }
+          >
+            <LeadRequestedItemsPanel
+              leadId={lead.id}
+              canEdit={canEditRequestedItems}
+              items={editableItems}
+            />
+          </SectionCard>
+        }
+      />
     </div>
   );
 }

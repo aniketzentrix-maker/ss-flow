@@ -4,6 +4,7 @@ export function DeskFormPage({
   children,
   boxed = true,
   wide = false,
+  compact = false,
 }: {
   title: string;
   detail?: string;
@@ -14,15 +15,16 @@ export function DeskFormPage({
   children: React.ReactNode;
   boxed?: boolean;
   wide?: boolean;
+  compact?: boolean;
 }) {
   return (
     <div
-      className={`mx-auto w-full space-y-6 px-1 ${
+      className={`mx-auto w-full px-1 ${compact ? "space-y-3" : "space-y-6"} ${
         wide ? "max-w-[min(100%,1680px)]" : "max-w-[min(100%,1600px)]"
       }`}
     >
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
+        <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-[var(--ink)]">{title}</h1>
         {detail ? <p className="mt-1 text-sm text-[var(--ink-muted)]">{detail}</p> : null}
       </div>
       {boxed ? (

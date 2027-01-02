@@ -2,6 +2,7 @@ import { InventoryCards } from "@/components/listing-cards";
 import { CreateDialog } from "@/components/create-dialog";
 import { MoveForm } from "@/components/forms";
 import { DataTable, DeskListShell } from "@/components/desk";
+import { FilterLayout } from "@/components/filter-layout";
 import { InventoryFilterBar } from "@/components/inventory/filter-bar";
 import { InventoryPager } from "@/components/inventory/pager";
 import { plantIdsForSession, requirePage } from "@/lib/access";
@@ -42,8 +43,7 @@ export default async function AdjustPage({
         </CreateDialog>
       }
     >
-      <InventoryCards label="Adjustments" list={list} />
-      <InventoryFilterBar action="/inventory/adjust" fields={["q", "plant", "material", "from", "to"]} options={options} />
+      <FilterLayout filter={<InventoryFilterBar action="/inventory/adjust" fields={["q", "plant", "material", "from", "to"]} options={options} />}>
       <p className="text-sm text-muted">{list.total} posted adjustments. There is no separate approval queue — posting requires inventory.move.</p>
       <DataTable
         columns={[
@@ -61,6 +61,7 @@ export default async function AdjustPage({
         emptyDetail="Use Post adjustment to correct counted quantity through the ledger."
       />
       <InventoryPager action="/inventory/adjust" page={list.page} pageSize={list.pageSize} total={list.total} />
+      </FilterLayout>
     </DeskListShell>
   );
 }

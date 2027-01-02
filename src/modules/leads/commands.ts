@@ -1,5 +1,7 @@
+import { notifyUsers } from "@/lib/inventory/post";
 import { itemPricingVersion, lockLeadPricing } from "./quotations/pricing-guard";
 import { leadScope, transferEvent } from "@/modules/leads/access";
+import { isOpenLeadStatus } from "./follow-up";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
@@ -645,11 +647,12 @@ export async function createLeadManual(
       if (draft) {
         id = draft.id;
         leadNumber = draft.leadNumber;
-        await tx.leadItem.deleteMany({ where: { leadId: id } });
-        await tx.lead.update({
-          where: { id },
+        const published = await tx.lead.updateMany({
+          where: { id, plantId, createdById: session.userId, deletedAt: null, status: "DRAFT" },
           data: headerData,
         });
+        if (!published.count) throw new AppError(409, "CONFLICT", "Draft is no longer active.");
+        await tx.leadItem.deleteMany({ where: { leadId: id } });
         await createLeadItems(tx, session.userId, id, plantId, input.items);
         await recordLeadStatus(tx, id, session.userId, "DRAFT", "NEW", "Draft submitted as new lead", {
           skipLeadUpdate: true,
@@ -1434,7 +1437,14 @@ export async function addLeadActivityManual(
     route: "lead.activity",
     key,
     run: async (tx) => {
-      await leadForSession(tx, leadId, session);
+      const lead = await leadForSession(tx, leadId, session);
+      if (["DRAFT", "DISCARDED"].includes(lead.status)) {
+        throw new AppError(409, "INVALID_STATE", "Submit this draft first.");
+      }
+      if (input.nextFollowUpAt && (!isOpenLeadStatus(lead.status) || !Number.isFinite(Date.parse(input.nextFollowUpAt)))) {
+        throw new AppError(400, "VALIDATION", "Choose a valid follow-up time for an open lead.");
+      }
+      if (input.description.trim().length < 3) throw new AppError(400, "VALIDATION", "Enter a longer note.");
       await addLeadActivity(tx, {
         leadId,
         userId: session.userId,
@@ -2277,3 +2287,49 @@ export async function updateLeadDeliveryDates(
     },
   });
 }
+
+async function notifyAssignee(tx: Tx, plantId: string, assigneeId: string | null, leadId: string, leadNumber: string) {
+  if (!assigneeId) return;
+  const employee = await tx.employee.findUnique({ where: { id: assigneeId }, select: { userId: true } });
+  if (!employee?.userId) return;
+  await notifyUsers(tx, {
+    userIds: [employee.userId],
+    type: "lead.assigned",
+    title: "Lead assigned to you",
+    body: `${leadNumber} needs follow-up.`,
+    href: `/leads/${leadId}`,
+  });
+}
+
+export async function assignLead(
+  session: SessionUser,
+  leadId: string,
+  input: { assigneeId: string | null },
+  key: string | null,
+) {
+  allow(session, "lead.manage");
+  return runCommand({
+    userId: session.userId,
+    route: "lead.assign",
+    key,
+    run: async (tx) => {
+      const lead = await leadForSession(tx, leadId, session);
+      const plantId = lead.plantId;
+      if (lead.status === "CONVERTED") throw new AppError(409, "INVALID_STATE", "Lead already converted.");
+      if (input.assigneeId) {
+        const emp = await tx.employee.findFirst({ where: { id: input.assigneeId, plantId } });
+        if (!emp) throw new AppError(400, "VALIDATION", "Employee not found.");
+      }
+      await tx.lead.update({ where: { id: leadId }, data: { assigneeId: input.assigneeId } });
+      await addLeadActivity(tx, {
+        leadId,
+        userId: session.userId,
+        activityType: "assignment",
+        description: input.assigneeId ? "Lead reassigned." : "Lead unassigned.",
+      });
+      await notifyAssignee(tx, plantId, input.assigneeId, leadId, lead.leadNumber);
+      return { id: leadId };
+    },
+  });
+}
+

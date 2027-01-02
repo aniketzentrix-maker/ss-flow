@@ -12,7 +12,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const result = await listLeads(session, {
       plantIds,
-      productId: searchParams.get("productId") ?? undefined,
+      session,
+      savedById: searchParams.get("saved") === "1" ? session.userId : undefined,
+      dueToday: searchParams.get("due") === "1",
+      open: searchParams.get("open") === "1",
       q: searchParams.get("q") ?? undefined,
       status: searchParams.get("status") ?? undefined,
       source: searchParams.get("source") ?? undefined,

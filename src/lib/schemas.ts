@@ -17,6 +17,7 @@ const optionalQty = z
 
 const mobileNumber = z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.");
 const optionalMobileNumber = mobileNumber.optional().or(z.literal(""));
+const optionalPhoneNumber = z.string().trim().min(7).max(30).optional().or(z.literal(""));
 const optionalEmail = z.string().email("Enter a valid email").optional().or(z.literal(""));
 
 export const loginSchema = z.object({
@@ -26,10 +27,19 @@ export const loginSchema = z.object({
 
 export const supplierSchema = z.object({
   roleCode: z.literal("supplier").default("supplier"),
-  name: z.string().trim().min(2, "Enter a supplier name with at least two characters."),
+  name: z.string().trim().min(2),
   contact: z.string().trim().optional(),
-  phone: optionalMobileNumber,
+  mobile: optionalMobileNumber,
+  phone: optionalPhoneNumber,
   email: optionalEmail,
+  country: z.string().max(100).optional(),
+  building: z.string().max(200).optional(),
+  street: z.string().max(200).optional(),
+  city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
+  postalCode: z.string().max(20).optional(),
+  latitude: z.string().regex(/^-?\d{1,3}(\.\d+)?$/).optional().or(z.literal("")),
+  longitude: z.string().regex(/^-?\d{1,3}(\.\d+)?$/).optional().or(z.literal("")),
 });
 
 export const orderLineSchema = z.object({
@@ -192,6 +202,44 @@ export const createJobSchema = z.object({
   sourceBatchId: z.string().uuid().optional().or(z.literal("")),
   inputQty: z.string().optional(),
   targetQty: qty,
+});
+
+export const createTaskSchema = z.object({
+  ownerId: z.string().uuid(),
+  subject: z.string().min(2, "Subject is required").max(200),
+  dueDate: z.string().optional(),
+  status: z.enum(["not_started", "in_progress", "completed", "deferred", "waiting"]),
+  priority: z.enum(["low", "normal", "high", "highest"]),
+  description: z.string().max(5000).optional(),
+});
+
+export const createMeetingSchema = z.object({
+  hostId: z.string().uuid(),
+  title: z.string().min(2, "Title is required").max(200),
+  venue: z.enum(["client_location", "online", "office", "other"]),
+  location: z.string().max(250).optional(),
+  allDay: z.coerce.boolean().default(false),
+  startsAt: z.string().min(1, "Start time is required"),
+  endsAt: z.string().min(1, "End time is required"),
+  relatedTo: z.string().max(200).optional(),
+  description: z.string().max(5000).optional(),
+});
+
+export const createCallSchema = z.object({
+  ownerId: z.string().uuid(),
+  subject: z.string().min(2, "Subject is required").max(200),
+  callType: z.enum(["outbound", "inbound"]),
+  status: z.enum(["scheduled", "completed"]),
+  startsAt: z.string().min(1, "Call start time is required"),
+  durationMins: z.coerce.number().int().min(0).max(1440),
+  durationSecs: z.coerce.number().int().min(0).max(59),
+  callFor: z.string().max(200).optional(),
+  relatedTo: z.string().max(200).optional(),
+  purpose: z.string().max(200).optional(),
+  agenda: z.string().max(2000).optional(),
+  result: z.string().max(200).optional(),
+  description: z.string().max(5000).optional(),
+  voiceRecording: z.string().url().optional().or(z.literal("")),
 });
 
 export const assignSchema = z.object({

@@ -12,6 +12,7 @@ export type PostRedirectOptions = {
   /** The caller inserts the saved record locally while editing an unsaved form. */
   skipRefresh?: boolean;
   successMessage?: string;
+  method?: "POST" | "PUT";
   /** Delay before redirect so the success message is visible (ms). */
   delayMs?: number;
   /** No success banner; redirect immediately (e.g. login). */
@@ -69,10 +70,10 @@ export function usePost() {
     setErrorCode(null);
     setErrorDetails(null);
     setSuccess(null);
-    const { redirectTo, keepDialogOpen, skipRefresh, successMessage, delayMs = 1600, silent = false } = resolveRedirect(redirect);
+    const { redirectTo, successMessage, delayMs = 1600, silent = false, keepDialogOpen, skipRefresh, method = "POST" } = resolveRedirect(redirect);
     try {
       const response = await fetch(url, {
-        method: "POST",
+        method,
         headers: {
           "content-type": "application/json",
           "idempotency-key": key.current,
@@ -96,6 +97,9 @@ export function usePost() {
         return null;
       }
       key.current = crypto.randomUUID();
+      if (/^\/api\/v1\/(?:tasks|calls|meetings)$|^\/api\/v1\/contacts$|^\/api\/v1\/tasks\/[^/]+\/complete$|^\/api\/v1\/leads\/[^/]+\/(?:activity|work|status)$/.test(url)) {
+        window.dispatchEvent(new Event("ss-flow:activities-changed"));
+      }
       if (!keepDialogOpen) closeDialog?.();
 
       // Hand data back immediately so callers can update local UI before the success delay / refresh.

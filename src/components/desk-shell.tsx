@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
+import { DeskUtilityBar } from "@/components/desk-utility-bar";
 import { DeskSidebar } from "@/components/desk-sidebar";
 import { DeskTopbar } from "@/components/desk-topbar";
 import { DeskPageNavProvider } from "@/components/desk-page-label";
@@ -21,6 +22,7 @@ export function DeskShell({
   notes,
   items,
   sidebarBlocks,
+  workspace = "desk",
   children,
 }: {
   greetingLabel: string;
@@ -33,15 +35,18 @@ export function DeskShell({
   notes: BellNote[];
   items: { href: string; label: string; group: string }[];
   sidebarBlocks?: SidebarBlock[];
+  workspace?: "desk" | "shop";
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
     document.documentElement.dataset.theme = "light";
   }, [pathname]);
-  const shopMode = items.some((item) => item.href.startsWith("/shop"));
+  const shopMode = workspace === "shop";
+  const showActivityReminders = !shopMode && items.some(item => item.href === "/leads");
   const phoneTabHrefs = shopMode
     ? ["/shop", "/shop/jobs", "/shop/requests"]
     : ["/dashboard", "/inventory", "/jobs"];
@@ -55,7 +60,7 @@ export function DeskShell({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]" data-activity-dock="">
       <div className="flex min-h-screen">
         <DeskSidebar
           items={items}
@@ -63,6 +68,8 @@ export function DeskShell({
           plantName={plantName}
           shiftLabel={shiftLabel}
           mobileOpen={mobileOpen}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
           onMobileClose={() => setMobileOpen(false)}
         />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -73,9 +80,12 @@ export function DeskShell({
             greetingLabel={greetingLabel}
             dateLabel={dateLabel}
             userName={userName}
-            onOpenMenu={() => setMobileOpen(true)}
+            onOpenMenu={() => {
+              setSidebarCollapsed(false);
+              setMobileOpen(true);
+            }}
           />
-          <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-10 lg:pb-10">
+          <main className="flex-1 px-4 pt-6 pb-36 sm:px-6 lg:px-10 lg:pt-10 lg:pb-20">
             <DeskPageNavProvider>
               <DeskPageNav />
               {children}
@@ -83,6 +93,7 @@ export function DeskShell({
           </main>
         </div>
       </div>
+      <DeskUtilityBar workspace={workspace} showReminders={showActivityReminders} />
       <nav
         className="fixed inset-x-0 bottom-0 z-30 grid border-t border-[var(--border)] bg-[var(--surface)] lg:hidden"
         style={{ gridTemplateColumns: `repeat(${phoneTabs.length + 1}, minmax(0, 1fr))` }}

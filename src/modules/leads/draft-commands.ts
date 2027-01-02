@@ -79,7 +79,7 @@ async function assertDraftOwned(
   const draft = await tx.lead.findFirst({
     where: {
       id: draftId,
-      ...(session.roles.has("admin") ? {} : { createdById: session.userId }),
+      createdById: session.userId,
       plantId: { in: plantIds },
       deletedAt: null,
       status: "DRAFT",
@@ -160,8 +160,8 @@ export async function upsertLeadDraft(
 
       if (input.draftId) {
         const existing = await assertDraftOwned(tx, input.draftId, session, plantIds);
-        await tx.lead.update({
-          where: { id: existing.id },
+        const updated = await tx.lead.updateMany({
+          where: { id: existing.id, createdById: session.userId, deletedAt: null, status: "DRAFT" },
           data: {
             ...header,
             lastActivityAt: meaningful ? now : existing.lastActivityAt,
@@ -173,6 +173,7 @@ export async function upsertLeadDraft(
               : {}),
           },
         });
+        if (!updated.count) throw new AppError(409, "CONFLICT", "Draft is no longer active.");
         return {
           id: existing.id,
           leadNumber: existing.leadNumber,
@@ -358,10 +359,11 @@ export async function discardLeadDraft(session: SessionUser, draftId: string, ke
     key,
     run: async (tx) => {
       const draft = await assertDraftOwned(tx, draftId, session, plantIds);
-      await tx.lead.update({
-        where: { id: draft.id },
+      const discarded = await tx.lead.updateMany({
+        where: { id: draft.id, createdById: session.userId, deletedAt: null, status: "DRAFT" },
         data: { status: "DISCARDED", lastActivityAt: new Date() },
       });
+      if (!discarded.count) throw new AppError(409, "CONFLICT", "Draft is no longer active.");
       await recordLeadStatus(tx, draft.id, session.userId, "DRAFT", "DISCARDED", "Draft lead discarded", {
         skipLeadUpdate: true,
       });

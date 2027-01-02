@@ -144,7 +144,7 @@ export function LeadEditDeliveryForm({
           type="button"
           disabled={saving || !rows.length}
           onClick={() => void save()}
-          className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          className="btn-primary"
         >
           {saving ? "Saving…" : "Save delivery dates"}
         </button>
