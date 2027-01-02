@@ -7,12 +7,15 @@ import { usePost } from "@/components/use-post";
 import { statusRequiresNextFollowUp } from "@/modules/leads/follow-up";
 import { lostReasonOptions } from "@/modules/leads/lost-reason";
 import { LEAD_STATUS_FLOW_ORDER, leadStatusLabel, type LeadStatus } from "@/modules/leads/status";
-import { LeadCheckbox } from "./lead-view-tools";
+import { LeadCheckbox, SaveLead } from "./lead-view-tools";
 
 type Card = {
   id: string;
   number: string;
   customer: string;
+  company: string | null;
+  saved: boolean;
+  priority: string;
   owner: string;
   status: string;
   followUp: string;
@@ -115,13 +118,19 @@ export function LeadBoard({ cards }: { cards: Card[] }) {
                 className="rounded-lg border border-border bg-card p-3 text-sm shadow-sm [&[draggable=true]]:cursor-grab">
                 <div className="flex items-center gap-2 text-xs text-muted">
                   <LeadCheckbox id={card.id} number={card.number} />
+                  {!["DRAFT", "DISCARDED"].includes(card.status) &&
+                    <SaveLead id={card.id} number={card.number} saved={card.saved} />}
                   {card.number}
                   {!!card.targets.length && <GripVertical className="ml-auto" size={16} aria-hidden />}
                 </div>
                 <Link draggable={false} href={`/leads/${card.id}`} className="mt-2 block break-words font-semibold hover:underline">
                   {card.customer}
                 </Link>
-                <p className="mt-1 break-words text-muted">{card.owner}</p>
+                {card.company && card.company !== card.customer && <p className="break-words text-xs text-muted">{card.company}</p>}
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="break-words text-muted">{card.owner}</p>
+                  <span className={card.priority === "High" ? "text-xs font-medium text-danger" : "text-xs text-muted"}>{card.priority} priority</span>
+                </div>
                 {card.followUp && <p className={card.overdue ? "mt-2 text-danger" : "mt-2"}>Follow-up {card.followUp}</p>}
                 {!!card.targets.length && (
                   <select value="" aria-label={"Move " + card.number} className="mt-3 w-full rounded-md border border-border bg-card p-2 text-xs"

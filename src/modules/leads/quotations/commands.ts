@@ -1,3 +1,4 @@
+import { leadScope } from "../access";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import type { SessionUser } from "@/lib/auth/session";
@@ -110,9 +111,9 @@ function parseSpecs(value: unknown): Record<string, unknown> {
   return {};
 }
 
-async function loadLeadForQuote(tx: Tx, leadId: string, plantIds: string[]) {
+async function loadLeadForQuote(tx: Tx, leadId: string, session: SessionUser) {
   const lead = await tx.lead.findFirst({
-    where: { id: leadId, plantId: { in: plantIds }, deletedAt: null },
+    where: { id: leadId, ...leadScope(session, "manage") },
     include: {
       items: {
         orderBy: { id: "asc" },
@@ -518,13 +519,12 @@ export async function createQuotationDraft(
   key: string | null,
 ) {
   allow(session, "lead.manage");
-  const plantIds = await plantIdsForSession(session);
   return runCommand({
     userId: session.userId,
     route: "quotation.create",
     key,
     run: async (tx) => {
-      const lead = await loadLeadForQuote(tx, leadId, plantIds);
+      const lead = await loadLeadForQuote(tx, leadId, session);
       const plantId = lead.plantId;
 
       const sourcingFromLeadItems = !input.items?.length && !input.fromQuotationId;
@@ -848,7 +848,7 @@ export async function updateQuotationDraft(
     key,
     run: async (tx) => {
       const existing = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, plantId: { in: plantIds }, lead: leadScope(session, "manage") },
         include: {
           items: { select: { leadItemId: true, rate: true, listRate: true } },
           lead: { select: { id: true, leadNumber: true, createdById: true } },
@@ -881,7 +881,7 @@ export async function updateQuotationDraft(
         return { id: quotationId };
       }
 
-      const lead = await loadLeadForQuote(tx, existing.leadId, [existing.plantId]);
+      const lead = await loadLeadForQuote(tx, existing.leadId, session);
       const incoming = input.items;
       const coveredLeadItems = new Set(incoming.map((l) => l.leadItemId).filter(Boolean));
       const missingFromLead = lead.items.filter((item) => !coveredLeadItems.has(item.id));
@@ -987,7 +987,7 @@ export async function requestQuotationPricingApproval(
     key,
     run: async (tx) => {
       const quote = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, plantId: { in: plantIds }, lead: leadScope(session, "manage") },
         select: {
           id: true,
           plantId: true,
@@ -1082,7 +1082,7 @@ export async function approveQuotation(session: SessionUser, quotationId: string
     route: "quotation.approve",
     key,
     run: async (tx) => {
-      const quote = await tx.quotation.findFirst({ where: { id: quotationId, plantId: { in: plantIds } } });
+      const quote = await tx.quotation.findFirst({ where: { id: quotationId, plantId: { in: plantIds }, lead: leadScope(session) } });
       if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
       if (quote.status !== "DRAFT") throw new AppError(409, "INVALID_STATE", "Only draft quotations can be approved.");
       if (quote.approvedAt) {
@@ -1168,7 +1168,7 @@ export async function sendQuotation(
     key,
     run: async (tx) => {
       const quote = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, plantId: { in: plantIds }, lead: leadScope(session, "manage") },
         include: quotationDetailInclude,
       });
       if (!quote) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
@@ -1332,7 +1332,7 @@ export async function reviseQuotation(session: SessionUser, quotationId: string,
     key,
     run: async (tx) => {
       const source = await tx.quotation.findFirst({
-        where: { id: quotationId, plantId: { in: plantIds } },
+        where: { id: quotationId, plantId: { in: plantIds }, lead: leadScope(session, "manage") },
         include: {
           lead: { select: { id: true, status: true, orderType: true } },
         },
@@ -1412,7 +1412,7 @@ export async function markQuotationAccepted(tx: Tx, quotationId: string, userId:
 export async function getQuotationForSession(session: SessionUser, id: string) {
   allow(session, "lead.view");
   const plantIds = await plantIdsForSession(session);
-  const row = await quotationDetail(id, plantIds);
+  const row = await quotationDetail(id, plantIds, leadScope(session));
   if (!row) throw new AppError(404, "NOT_FOUND", "Quotation not found.");
   return serializeQuotation(row);
 }

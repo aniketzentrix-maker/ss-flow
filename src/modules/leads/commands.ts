@@ -1,3 +1,6 @@
+import { leadScope } from "./access";
+import { extractLaserCostingFromSpecs, LASER_COSTING_SPEC_KEY, type LaserCostingPersistedState } from "@/lib/domain/laser-cut-costing";
+import { isOpenLeadStatus } from "./follow-up";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import type { Prisma } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
@@ -76,7 +79,7 @@ function randomPortalPassword() {
 async function leadForSession(tx: Tx, leadId: string, session: SessionUser) {
   const plantIds = await plantIdsForSession(session);
   if (!plantIds.length) throw new AppError(404, "NOT_FOUND", "Lead not found.");
-  const lead = await tx.lead.findFirst({ where: { id: leadId, plantId: { in: plantIds }, deletedAt: null } });
+  const lead = await tx.lead.findFirst({ where: { id: leadId, ...leadScope(session, "manage") } });
   if (!lead) throw new AppError(404, "NOT_FOUND", "Lead not found.");
   return lead;
 }
@@ -191,7 +194,7 @@ const variantSelectForLead = {
   },
 } as const;
 
-async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: LeadItemInput[]) {
+async function createLeadItems(tx: Tx, userId: string, leadId: string, plantId: string, items: LeadItemInput[]) {
   const variantIds = [...new Set(items.map((line) => line.productVariantId).filter((id): id is string => Boolean(id)))];
   const parentIds = [...new Set(items.map((line) => line.parentProductId).filter((id): id is string => Boolean(id)))];
 
@@ -209,12 +212,17 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       : Promise.resolve([]),
     parentIds.length
       ? tx.product.findMany({
-          where: { id: { in: parentIds } },
+          where: { id: { in: parentIds }, plantId, isActive: true },
           select: { id: true, sku: true, name: true },
         })
       : Promise.resolve([]),
   ]);
 
+  const directMaterials = await tx.materialMaster.findMany({
+    where: { plantId, active: true, salesAllowed: true, code: { in: parents.map(parent => parent.sku) } },
+    select: { id: true, code: true },
+  });
+  const materialByCode = new Map(directMaterials.map(row => [row.code, row.id]));
   const variantById = new Map(variants.map((row) => [row.id, row]));
   const parentById = new Map(parents.map((row) => [row.id, row]));
   const uomCache = new Map<string, { unitId: string; uom: string }>();
@@ -234,15 +242,18 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
     ) {
       throw new AppError(400, "VALIDATION", "Each line needs a product, description, or specification.");
     }
+    // Preserve nested objects before string-only spec rebuild strips arrays/objects.
+    const incomingLaserCosting: LaserCostingPersistedState | null = extractLaserCostingFromSpecs(
+      line.specifications as Record<string, unknown> | undefined,
+    );
+    const incomingDesignFileIds = extractDesignFileIds(
+      line.specifications as Record<string, unknown> | undefined,
+    );
     let parentProductId = line.parentProductId;
     if (parentProductId) {
       const parentProduct = parentById.get(parentProductId);
       if (!parentProduct) {
-        const fetched = await tx.product.findUnique({
-          where: { id: parentProductId },
-          select: { id: true, sku: true, name: true },
-        });
-        if (fetched) parentById.set(fetched.id, fetched);
+        throw new AppError(400, "VALIDATION", "This product is no longer available. Select an active product from the catalog.");
       }
       if (isProductComingSoon(parentById.get(parentProductId) ?? null)) {
         throw new AppError(400, "VALIDATION", "Semi Finish Utensils is coming soon and cannot be requested yet.");
@@ -255,7 +266,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       }
       if (
         !line.productId ||
-        line.productId !== (variant.materialMasterId ?? variant.id) ||
+        line.productId !== variant.materialMasterId ||
         (parentProductId && parentProductId !== variant.productId)
       ) {
         throw new AppError(400, "VALIDATION", "Choose an active variant that belongs to the selected parent product.");
@@ -320,6 +331,7 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
           formSpecs.diameter ?? variant.diameterMm?.toString() ?? savedVariantSpecs.diameter,
         ...formSpecs,
         variantDisplayName: variant.displayName ?? undefined,
+        ...(incomingLaserCosting ? { [LASER_COSTING_SPEC_KEY]: incomingLaserCosting } : {}),
       };
     } else if (parentProductId) {
       // Price-pending lead items are allowed: store parent + specs without a catalog rate.
@@ -335,12 +347,13 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       if (line.finish?.trim()) formSpecs.finish = line.finish.trim();
       line.specifications = {
         ...formSpecs,
-        ratePending: true,
+        ratePending: !line.priceOffered,
+        ...(incomingLaserCosting ? { [LASER_COSTING_SPEC_KEY]: incomingLaserCosting } : {}),
       };
       if (!line.itemDescription?.trim() && parent?.name) {
         line.itemDescription = parent.name;
       }
-      line.productId = undefined;
+      line.productId = parent ? materialByCode.get(parent.sku) : undefined;
       line.productVariantId = undefined;
       // Keep lead-entered rates so quotation can use them even without a catalog variant yet.
     }
@@ -350,6 +363,10 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       ...(line.thickness ? { thickness: line.thickness } : {}),
       ...(line.grade ? { grade: line.grade } : {}),
       ...(line.size ? { size: line.size } : {}),
+      // Re-attach after formSpecs rebuild skips arrays (designFileIds / designFiles).
+      ...(incomingDesignFileIds.length > 0
+        ? { designFileIds: incomingDesignFileIds }
+        : {}),
     };
     let unitId = line.unitId ?? null;
     let uom = line.uom?.trim() || "PCS";
@@ -404,7 +421,9 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       uom,
       quantity: line.quantity,
       specs: Object.fromEntries(
-        Object.entries(specs).map(([key, value]) => [key, String(value ?? "")]),
+        Object.entries(specs)
+          .filter(([, value]) => value == null || typeof value !== "object")
+          .map(([key, value]) => [key, String(value ?? "")]),
       ),
     });
     if (
@@ -453,10 +472,9 @@ async function createLeadItems(tx: Tx, leadId: string, plantId: string, items: L
       },
     });
 
-    const designFileIds = extractDesignFileIds(line.specifications as Record<string, unknown> | undefined);
-    if (designFileIds.length > 0) {
+    if (incomingDesignFileIds.length > 0) {
       await tx.leadDesignFile.updateMany({
-        where: { id: { in: designFileIds }, plantId },
+        where: { id: { in: incomingDesignFileIds }, plantId, uploadedById: userId, leadItemId: null },
         data: { leadItemId: createdItem.id },
       });
     }
@@ -628,12 +646,13 @@ export async function createLeadManual(
       if (draft) {
         id = draft.id;
         leadNumber = draft.leadNumber;
-        await tx.leadItem.deleteMany({ where: { leadId: id } });
-        await tx.lead.update({
-          where: { id },
+        const published = await tx.lead.updateMany({
+          where: { id, plantId, createdById: session.userId, deletedAt: null, status: "DRAFT" },
           data: headerData,
         });
-        await createLeadItems(tx, id, plantId, input.items);
+        if (!published.count) throw new AppError(409, "CONFLICT", "Draft is no longer active.");
+        await tx.leadItem.deleteMany({ where: { leadId: id } });
+        await createLeadItems(tx, session.userId, id, plantId, input.items);
         await recordLeadStatus(tx, id, session.userId, "DRAFT", "NEW", "Draft submitted as new lead", {
           skipLeadUpdate: true,
         });
@@ -657,7 +676,7 @@ export async function createLeadManual(
             ...headerData,
           },
         });
-        await createLeadItems(tx, id, plantId, input.items);
+        await createLeadItems(tx, session.userId, id, plantId, input.items);
         // Lead row already has status/lastActivityAt/nextFollowUpAt from create.
         await recordLeadStatus(tx, id, session.userId, null, "NEW", "Lead created", {
           skipLeadUpdate: true,
@@ -1011,9 +1030,8 @@ export async function convertLeadToSalesOrder(
 
   // Free-spec lead lines (parent + specs + rate, no MaterialMaster yet) must be linked before
   // SalesOrderItem.productId is written — do this outside the convert tx.
-  const plantIdsForEnsure = await plantIdsForSession(session);
   const leadForEnsure = await prisma.lead.findFirst({
-    where: { id: leadId, plantId: { in: plantIdsForEnsure }, deletedAt: null },
+    where: { id: leadId, ...leadScope(session, "manage") },
     select: {
       items: {
         select: {
@@ -1088,7 +1106,7 @@ export async function convertLeadToSalesOrder(
     run: async (tx) => {
       const plantIds = await plantIdsForSession(session);
       const lead = await tx.lead.findFirst({
-        where: { id: leadId, plantId: { in: plantIds }, deletedAt: null },
+        where: { id: leadId, ...leadScope(session, "manage"), plantId: { in: plantIds } },
         include: {
           items: {
             include: {
@@ -1450,7 +1468,14 @@ export async function addLeadActivityManual(
     route: "lead.activity",
     key,
     run: async (tx) => {
-      await leadForSession(tx, leadId, session);
+      const lead = await leadForSession(tx, leadId, session);
+      if (["DRAFT", "DISCARDED"].includes(lead.status)) {
+        throw new AppError(409, "INVALID_STATE", "Submit this draft first.");
+      }
+      if (input.nextFollowUpAt && (!isOpenLeadStatus(lead.status) || !Number.isFinite(Date.parse(input.nextFollowUpAt)))) {
+        throw new AppError(400, "VALIDATION", "Choose a valid follow-up time for an open lead.");
+      }
+      if (input.description.trim().length < 3) throw new AppError(400, "VALIDATION", "Enter a longer note.");
       await addLeadActivity(tx, {
         leadId,
         userId: session.userId,
@@ -2012,7 +2037,7 @@ export async function addLeadItems(
         throw new AppError(400, "VALIDATION", "Provide at least one product to add.");
       }
 
-      await createLeadItems(tx, leadId, lead.plantId, input.items);
+      await createLeadItems(tx, session.userId, leadId, lead.plantId, input.items);
 
       const refreshed = await tx.leadItem.findMany({
         where: { leadId },

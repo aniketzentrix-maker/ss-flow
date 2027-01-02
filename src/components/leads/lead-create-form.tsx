@@ -5,7 +5,11 @@ import { formatShortInputDate } from "@/lib/format";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Plus, Upload, X, FileText, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
+import {
+  DesignFilesField,
+  type UploadedDesignFile,
+} from "@/components/leads/design-files-field";
 import { CreatableSpecSelect } from "@/components/ui/creatable-spec-select";
 import { ContactPersonSearchSelect } from "@/components/leads/contact-person-search-select";
 import { CustomerPastOrders } from "@/components/leads/customer-past-orders";
@@ -18,15 +22,16 @@ import {
   useLeadDraftAutosave,
 } from "@/components/leads/use-lead-draft-autosave";
 import { RequiredAsterisk } from "@/components/required-asterisk";
-import { formatRatePerUom, formatUomLabel } from "@/lib/domain/uom";
+import { formatUomLabel } from "@/lib/domain/uom";
 import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
 import {
   LeadDimensionMmField,
+  LeadInchMmField,
   type LeadDimensionSpecKey,
 } from "@/components/leads/lead-dimension-mm-field";
+import { LeadDimensionsUnitField } from "@/components/leads/lead-dimensions-unit-field";
 import { isInchConvertibleSpecKey } from "@/lib/domain/dimension-units";
-import { AlertCallout } from "@/components/alert-callout";
 import { toast } from "@/components/toast";
 import {
   resolveProductFieldConfig,
@@ -35,18 +40,6 @@ import {
   invalidNumericSpecFields,
   resolveExactPricedVariant,
   isProductComingSoon,
-  isAllowedDesignFile,
-  DESIGN_FILE_ACCEPT,
-  DESIGN_FILE_FORMAT_HINT,
-  DESIGN_FILE_MAX_COUNT,
-  RATE_AMBIGUOUS_MESSAGE,
-  RATE_CONFLICT_CODE,
-  STALE_SPECIFICATION_CODE,
-  activePricingMatchKeys,
-  buildNormalizedPricingFingerprint,
-  cutProfileIsOther,
-  cutProfileNeedsRemarks,
-  specFieldLabel,
 } from "@/lib/domain/product-spec-fields";
 import { normalizeProductGst } from "@/lib/domain/gst";
 import { normalizeUom, quantityInRateUom } from "@/lib/domain/uom";
@@ -66,6 +59,14 @@ import {
   formatPerPieceWeightLabel,
   requiresDimensionsForPieceWeight,
 } from "@/modules/leads/estimate-item-weight";
+import { LaserCutCostingPanel } from "@/components/leads/laser-cut-costing-panel";
+import {
+  extractLaserCostingFromSpecs,
+  LASER_COSTING_SPEC_KEY,
+  mergeLaserCostingIntoSpecs,
+  stripLaserCostingFromSpecs,
+  type LaserCostingPersistedState,
+} from "@/lib/domain/laser-cut-costing";
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
@@ -135,6 +136,7 @@ type LeadItemValues = {
   productId: string;
   parentProductId: string;
   productVariantId: string;
+  laserCosting?: LaserCostingPersistedState | null;
   specifications: Record<string, string>;
   size: string;
   quantity: string;
@@ -175,13 +177,12 @@ type FormValues = {
   attendedById: string;
   result: "PENDING" | "SUCCESS" | "FAILURE";
   resultReason: string;
-  officeRemarks: string;
   customerType: "CASH" | "CREDIT";
   advancePayment: string;
 };
 
 const fieldClass =
-  "h-11 w-full rounded-[10px] border border-border bg-card px-3 text-sm text-foreground outline-none transition placeholder:text-muted/70 focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25";
+  "h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition placeholder:text-muted/70 focus-visible:border-info focus-visible:ring-2 focus-visible:ring-info/25";
 
 function pad(value: number) {
   return String(value).padStart(2, "0");
@@ -224,23 +225,58 @@ function emptyItem(uom: string): LeadItemValues {
   };
 }
 
+function splitSpecsAndLaserCosting(raw: unknown): {
+  specifications: Record<string, string>;
+  laserCosting: LaserCostingPersistedState | null;
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { specifications: {}, laserCosting: null };
+  }
+  const record = raw as Record<string, unknown>;
+  const laserCosting = extractLaserCostingFromSpecs(record);
+  const stripped = stripLaserCostingFromSpecs(record);
+  const specifications: Record<string, string> = {};
+  for (const [key, value] of Object.entries(stripped)) {
+    if (value == null || typeof value === "object") continue;
+    specifications[key] = String(value);
+  }
+  return { specifications, laserCosting };
+}
+
 function normalizeDraftSnapshot(
-  snapshot: Partial<FormValues> | null | undefined,
+  snapshot: (Partial<FormValues> & { officeRemarks?: string }) | null | undefined,
   defaultUom: string,
 ): Partial<FormValues> {
   if (!snapshot || typeof snapshot !== "object") return {};
   const items = Array.isArray(snapshot.items)
-    ? snapshot.items.map((line) => ({
-        ...emptyItem(defaultUom),
-        ...(line && typeof line === "object" ? line : {}),
-        specifications:
-          line && typeof line === "object" && line.specifications && typeof line.specifications === "object"
-            ? (line.specifications as Record<string, string>)
-            : {},
-      }))
+    ? snapshot.items.map((line) => {
+        const split =
+          line && typeof line === "object"
+            ? splitSpecsAndLaserCosting(
+                (line as LeadItemValues).laserCosting
+                  ? {
+                      ...((line as LeadItemValues).specifications ?? {}),
+                      [LASER_COSTING_SPEC_KEY]: (line as LeadItemValues).laserCosting,
+                    }
+                  : (line as { specifications?: unknown }).specifications,
+              )
+            : { specifications: {}, laserCosting: null };
+        return {
+          ...emptyItem(defaultUom),
+          ...(line && typeof line === "object" ? line : {}),
+          specifications: split.specifications,
+          laserCosting:
+            (line && typeof line === "object" && (line as LeadItemValues).laserCosting) ||
+            split.laserCosting,
+        };
+      })
     : undefined;
+  const { officeRemarks, notes, ...draft } = snapshot;
+  const remark = [...new Set([notes?.trim(), officeRemarks?.trim()].filter(Boolean))].join("\n\n");
+
   return {
-    ...snapshot,
+    ...draft,
+    notes: remark,
     ...(items?.length ? { items } : {}),
   };
 }
@@ -329,174 +365,26 @@ function LeadField({
   );
 }
 
-function jumpToSection(step: number) {
-  const section = document.getElementById(`lead-section-${step}`);
-  if (!(section instanceof HTMLDetailsElement)) return;
-  section.open = true;
-  section.querySelector("summary")?.focus({ preventScroll: true });
-  section.scrollIntoView({ block: "start" });
-}
+const leadTabs = ["Customer", "Products", "Follow-up"] as const;
+type LeadTab = typeof leadTabs[number];
 
-function SectionCard({
-  step,
-  title,
-  detail,
-  children,
-}: {
-  step: number;
-  title: string;
-  detail: string;
+function LeadPanel({ tab, active, standalone, children }: {
+  tab: LeadTab;
+  active: LeadTab;
+  standalone?: boolean;
   children: React.ReactNode;
 }) {
+  // Keep the inputs mounted so switching tabs preserves product editors and form values.
   return (
-    <details open id={`lead-section-${step}`} className="group/section scroll-mt-36 rounded-xl border border-border bg-card shadow-sm">
-      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 sm:px-6 [&::-webkit-details-marker]:hidden">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-info text-sm font-semibold text-white">
-          {step}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-base font-semibold tracking-tight">{title}</span>
-          <span className="block text-sm text-muted">{detail}</span>
-        </span>
-        <ChevronDown aria-hidden className="size-5 shrink-0 text-muted group-open/section:rotate-180" />
-      </summary>
-      <div className="border-t border-border p-4 sm:p-6">{children}</div>
-    </details>
-  );
-}
-
-type UploadedDesignFile = {
-  id: string;
-  originalName: string;
-  sizeBytes: number;
-  mimeType: string;
-  url: string;
-};
-
-function DesignFilesField({
-  files,
-  onChange,
-  disabled,
-}: {
-  files: UploadedDesignFile[];
-  onChange: (files: UploadedDesignFile[]) => void;
-  disabled?: boolean;
-}) {
-  const [uploading, setUploading] = useState(false);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-
-  const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = event.target.files;
-    if (!fileList || fileList.length === 0) return;
-    const selected = Array.from(fileList);
-    if (files.length + selected.length > DESIGN_FILE_MAX_COUNT) {
-      toast.error(`You can attach up to ${DESIGN_FILE_MAX_COUNT} design files.`);
-      event.target.value = "";
-      return;
-    }
-    for (const f of selected) {
-      if (!isAllowedDesignFile({ name: f.name, type: f.type, size: f.size })) {
-        toast.error(
-          `"${f.name}" is not supported. Upload ${DESIGN_FILE_FORMAT_HINT} up to 10MB.`,
-        );
-        return;
-      }
-    }
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      selected.forEach((f) => formData.append("files", f));
-      const response = await fetch("/api/v1/leads/design-files", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data.data?.files)) {
-        throw new Error(data.error?.message || "Failed to upload design file");
-      }
-      const newFiles = [...files, ...(data.data?.files ?? [])];
-      onChange(newFiles);
-      toast.success("Design file uploaded successfully");
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Upload failed");
-    } finally {
-      setUploading(false);
-      event.target.value = "";
-    }
-  };
-
-  const removeFile = async (id: string) => {
-    setRemovingId(id);
-    try {
-      const response = await fetch(`/api/v1/leads/design-files?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error?.message || "Failed to remove design file");
-      onChange(files.filter((f) => f.id !== id));
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Failed to remove design file");
-    } finally {
-      setRemovingId(null);
-    }
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <label
-          className={`inline-flex w-full items-center justify-center gap-2 rounded-[10px] border border-info bg-info px-4 py-3 text-sm font-semibold text-white shadow-sm cursor-pointer transition hover:bg-info/90 hover:shadow ${
-            disabled || uploading ? "opacity-50 pointer-events-none" : ""
-          }`}
-        >
-          {uploading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Upload className="h-4 w-4" />
-          )}
-          <span>
-            {uploading
-              ? "Uploading..."
-              : `Upload drawing (${DESIGN_FILE_FORMAT_HINT})`}
-          </span>
-          <input
-            type="file"
-            className="hidden"
-            multiple
-            accept={DESIGN_FILE_ACCEPT}
-            onChange={handleUpload}
-            disabled={disabled || uploading}
-          />
-        </label>
-      </div>
-      {files.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {files.map((file) => (
-            <div
-              key={file.id}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs"
-            >
-              <FileText className="h-3.5 w-3.5 text-accent" />
-              <a href={file.url} target="_blank" rel="noreferrer" className="max-w-[140px] truncate underline" title={file.originalName}>
-                {file.originalName}
-              </a>
-              <span className="text-[10px] text-muted">
-                ({(file.sizeBytes / 1024).toFixed(0)} KB)
-              </span>
-              <button
-                type="button"
-                onClick={() => void removeFile(file.id)}
-                disabled={removingId === file.id || disabled}
-                className="text-muted hover:text-danger ml-0.5"
-                title="Remove file"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <section
+      id={`lead-panel-${tab}`}
+      role={standalone ? undefined : "tabpanel"}
+      aria-labelledby={standalone ? undefined : `lead-tab-${tab}`}
+      hidden={tab !== active}
+      className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4"
+    >
+      {children}
+    </section>
   );
 }
 
@@ -542,8 +430,6 @@ function isLeadItemLineReady(
   if (config) {
     if (missingRequiredSpecFields(config, specs).length > 0) return false;
     if (invalidNumericSpecFields(config, specs).length > 0) return false;
-  } else if (product.variants.length > 0 && !line.productVariantId?.trim()) {
-    return false;
   }
 
   if (
@@ -573,34 +459,24 @@ type LeadCreateReadyOptions = {
   appendMode?: boolean;
 };
 
-function isLeadCreateFormReady(
+function incompleteLeadTab(
   values: FormValues,
   products: LeadCatalogProduct[],
   options?: LeadCreateReadyOptions,
-) {
+): LeadTab | null {
   if (!options?.appendMode) {
-    if ((values.contactPerson?.trim() ?? "").length < 2) return false;
-    if (!values.customerType) return false;
-    if (!values.source) return false;
-    if (values.result === "FAILURE" && !(values.resultReason?.trim())) return false;
+    if ((values.contactPerson?.trim() ?? "").length < 2 || !values.customerType || !values.source) {
+      return "Customer";
+    }
+    if (values.result === "FAILURE" && !values.resultReason?.trim()) return "Follow-up";
   }
 
   const productLines = values.items.filter((line) => line.parentProductId?.trim());
-  if (!productLines.length) return false;
-  return productLines.every((line) =>
+  if (!productLines.length || !productLines.every((line) =>
     isLeadItemLineReady(line, products, { requirePrice: options?.requirePrice }),
-  );
+  )) return "Products";
+  return null;
 }
-
-type RateEditorState = {
-  mode: "create" | "set_price";
-  fingerprint: string;
-  specs: Record<string, string>;
-  unitRate: string;
-  conflictExistingRate?: string;
-  saving: boolean;
-  error?: string;
-};
 
 function LeadItemFields({
   index,
@@ -611,7 +487,6 @@ function LeadItemFields({
   onRemove,
   products,
   canManageProducts,
-  onCatalogVariantApplied,
   unitPriceRequired = false,
 }: {
   index: number;
@@ -622,11 +497,6 @@ function LeadItemFields({
   onRemove: () => void;
   products: LeadCatalogProduct[];
   canManageProducts: boolean;
-  onCatalogVariantApplied: (
-    productId: string,
-    variant: LeadCatalogProduct["variants"][number],
-    masters?: { grade?: { id: string; name: string }; finish?: { id: string; name: string } },
-  ) => void;
   /** When Result = Success, unit price is mandatory for quotation / sales order. */
   unitPriceRequired?: boolean;
 }) {
@@ -642,6 +512,10 @@ function LeadItemFields({
   const selectedSpecs =
     (useWatch({ control, name: `items.${index}.specifications` }) as Record<string, string> | undefined) ??
     EMPTY_SPECIFICATIONS;
+  const laserCosting = useWatch({
+    control,
+    name: `items.${index}.laserCosting`,
+  }) as LaserCostingPersistedState | null | undefined;
   const uom = useWatch({ control, name: `items.${index}.uom` });
   const quantity = useWatch({ control, name: `items.${index}.quantity` }) ?? "";
   const unitPrice = useWatch({ control, name: `items.${index}.unitPrice` }) ?? "";
@@ -665,7 +539,6 @@ function LeadItemFields({
     { id: string; symbol: string; name: string; isDefault: boolean }[]
   >([]);
   const [uomsLoading, setUomsLoading] = useState(false);
-  const [rateEditor, setRateEditor] = useState<RateEditorState | null>(null);
 
   const selectedParent = products.find(
     (product) => product.id === parentProductId,
@@ -693,17 +566,15 @@ function LeadItemFields({
     selectedParent &&
       (config
         ? missingRequired.length === 0 && invalidNumeric.length === 0
-        : selectedVariantId),
+        : true),
   );
 
-  const weightCalculation = useMemo(() => {
-    return calculateLeadItemWeightKg({
+  const weightCalculation = calculateLeadItemWeightKg({
         configId: config?.id ?? null,
         uom: uom || "",
         quantity: quantity || "1",
         specs: selectedSpecs,
       });
-  }, [config?.id, uom, quantity, selectedSpecs]);
   const autoEstimatedWeight =
     weightCalculation.status === "calculated" ? weightCalculation.totalWeightKg : "";
   const perPieceWeightLabel =
@@ -781,7 +652,6 @@ function LeadItemFields({
       packing: "Packing",
       cutProfile: "Cut Profile",
       cutProfileOther: "Other Cut Profile",
-      cutProfileRemarks: "Cut Profile Remarks",
       decorativeSubtype: "Decorative Subtype",
       sizeNote: "Size Note",
       breadth: "Breadth",
@@ -825,21 +695,18 @@ function LeadItemFields({
   };
 
   useEffect(() => {
-    if (!parentProductId) {
-      setAllowedUoms([]);
-      return;
-    }
     let cancelled = false;
-    setUomsLoading(true);
     void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setAllowedUoms([]);
+      setUomsLoading(Boolean(parentProductId));
+      if (!parentProductId) return;
       try {
         const res = await fetch(`/api/v1/products/${parentProductId}/uoms`);
         const json = await res.json().catch(() => null);
         if (cancelled) return;
-        if (!res.ok) {
-          setAllowedUoms([]);
-          return;
-        }
+        if (!res.ok) throw new Error("Unit lookup failed");
         const allowed = (json?.data?.allowed ?? []) as {
           id: string;
           symbol: string;
@@ -857,6 +724,8 @@ function LeadItemFields({
             "";
           setValue(`items.${index}.uom`, defaultUom);
         }
+      } catch {
+        if (!cancelled) toast.error("Could not load units. Please select the product again.");
       } finally {
         if (!cancelled) setUomsLoading(false);
       }
@@ -915,16 +784,6 @@ function LeadItemFields({
     if (config?.id === "sheet" && key === "finish") {
       if (!/pvd|mirror|matt/i.test(value)) {
         delete nextSpecs.decorativeSubtype;
-      }
-    }
-
-    // Laser Cut Farma: remarks / Other free-text only for matching profiles
-    if (config?.id === "laser_cut_farma" && key === "cutProfile") {
-      if (!cutProfileNeedsRemarks(value)) {
-        delete nextSpecs.cutProfileRemarks;
-      }
-      if (!cutProfileIsOther(value)) {
-        delete nextSpecs.cutProfileOther;
       }
     }
 
@@ -1001,18 +860,6 @@ function LeadItemFields({
     }
   }
 
-  const pricedResolution = config
-    ? resolveExactPricedVariant(variants, selectedSpecs, config)
-    : selectedVariantId
-      ? ({ status: "exact" as const, matches: [], variant: variants.find((v) => v.id === selectedVariantId) })
-      : ({ status: "incomplete" as const, matches: [] as typeof variants });
-  const ratePending =
-    isSpecComplete &&
-    (pricedResolution.status === "none" ||
-      pricedResolution.status === "ambiguous" ||
-      (pricedResolution.status === "exact" &&
-        !(pricedResolution.variant?.sellingPrice ?? unitPrice)?.toString().trim()));
-
   return (
     <div className="rounded-xl border border-border p-4">
       <div className="mb-3 flex items-center justify-between">
@@ -1036,13 +883,14 @@ function LeadItemFields({
                 setValue(`items.${index}.productVariantId`, "");
                 setValue(`items.${index}.productId`, "");
                 setValue(`items.${index}.specifications`, {});
+                setValue(`items.${index}.laserCosting`, null);
                 setValue(`items.${index}.uom`, "");
                 setValue(`items.${index}.unitPrice`, "");
                 const parent = products.find(
                   (product) => product.id === event.target.value,
                 );
                 setValue(`items.${index}.categoryId`, parent?.categoryId ?? "");
-                if (parent?.variants.length === 1 && !config) {
+                if (parent?.variants.length === 1 && !resolveProductFieldConfig(parent)) {
                   const variant = parent.variants[0];
                   setValue(`items.${index}.productVariantId`, variant.id);
                   setValue(
@@ -1070,13 +918,14 @@ function LeadItemFields({
             <option value="">Select</option>
             {products.map((product) => {
               const comingSoon = isProductComingSoon(product);
+              const duplicateName = products.some(other => other.id !== product.id && other.name.trim().toLowerCase() === product.name.trim().toLowerCase());
               return (
                 <option
                   key={product.id}
                   value={product.id}
                   disabled={comingSoon}
                 >
-                  {product.name}
+                  {product.name}{duplicateName ? " (" + product.sku + ")" : ""}
                   {comingSoon ? " (Coming soon)" : ""}
                 </option>
               );
@@ -1087,12 +936,6 @@ function LeadItemFields({
               </option>
             ) : null}
           </select>
-          {selectedParent && !variants.length ? (
-            <p className="mt-1 text-xs text-muted">
-              No catalog variants yet for this product. Enter the full specification and unit price
-              below — needed if you later send quotation or create a sales order.
-            </p>
-          ) : null}
         </LeadField>
 
         {config ? (
@@ -1144,15 +987,11 @@ function LeadItemFields({
             }
 
             if (field.type === "select") {
-              const fixedOptions = field.options ? [...field.options] : null;
-              const draftMaster =
-                !fixedOptions &&
-                (field.key === "grade" ||
-                  field.key === "finish" ||
-                  field.key === "finishOrCondition") &&
-                canManageProducts;
-              const allowCreate =
-                field.allowCreate !== false && !fixedOptions && canManageProducts;
+              const fromMaster = ["grade", "finish", "finishOrCondition"].includes(field.key);
+              const fixedOptions = !fromMaster && field.options ? [...field.options] : null;
+              const allowCreate = !fromMaster && (field.allowCreate === true ||
+                (field.allowCreate !== false && !fixedOptions && canManageProducts));
+              const draftOnly = Boolean(fixedOptions) && field.allowCreate === true;
               return (
                 <LeadField key={field.key} label={field.label} required={field.required}>
                   <CreatableSpecSelect
@@ -1161,14 +1000,14 @@ function LeadItemFields({
                     unit={unit}
                     value={selectedSpecs[field.key] ?? ""}
                     onChange={(val) => handleSpecChange(field.key, val)}
-                    options={fixedOptions ?? optionsFor(field.key)}
+                    options={fromMaster ? [] : fixedOptions ?? optionsFor(field.key)}
                     canCreate={allowCreate}
-                    draftOnly={draftMaster}
-                    categoryId={fixedOptions ? undefined : categoryId}
-                    productId={fixedOptions ? undefined : parentProductId}
+                    draftOnly={draftOnly}
+                    categoryId={fixedOptions && field.allowCreate !== true ? undefined : categoryId}
+                    productId={fixedOptions && field.allowCreate !== true ? undefined : parentProductId}
                     placeholder={field.placeholder}
                     ariaLabel={
-                      fixedOptions ? `Select ${field.label}` : `Select or add ${field.label}`
+                      allowCreate ? `Select or add ${field.label}` : `Select ${field.label}`
                     }
                   />
                 </LeadField>
@@ -1186,6 +1025,26 @@ function LeadItemFields({
                   <LeadDimensionMmField
                     specKey={field.key as LeadDimensionSpecKey}
                     label={field.label}
+                    specs={selectedSpecs}
+                    disabled={!selectedParent}
+                    onSpecsChange={(next) => {
+                      setValue(`items.${index}.specifications`, next);
+                      syncVariantAndUom(next);
+                    }}
+                  />
+                </LeadField>
+              );
+            }
+
+            if (
+              field.type === "number" &&
+              field.unit === "inch" &&
+              (field.key === "length" || field.key === "breadth")
+            ) {
+              return (
+                <LeadField key={field.key} label={field.label} required={field.required}>
+                  <LeadInchMmField
+                    specKey={field.key}
                     specs={selectedSpecs}
                     disabled={!selectedParent}
                     onSpecsChange={(next) => {
@@ -1215,7 +1074,12 @@ function LeadItemFields({
 
             if (field.type === "file") {
               return (
-                <LeadField key={field.key} label={field.label} className="md:col-span-2">
+                <LeadField
+                  key={field.key}
+                  label={field.label}
+                  required={field.required}
+                  className="md:col-span-2"
+                >
                   <DesignFilesField
                     files={
                       Array.isArray((selectedSpecs as Record<string, unknown>).designFiles)
@@ -1223,6 +1087,24 @@ function LeadItemFields({
                         : []
                     }
                     onChange={handleFilesChange}
+                    disabled={!selectedParent}
+                  />
+                </LeadField>
+              );
+            }
+
+            if (field.key === "dimensions") {
+              return (
+                <LeadField key={field.key} label={field.label} required={field.required}>
+                  <LeadDimensionsUnitField
+                    label={field.label}
+                    specs={selectedSpecs}
+                    required={field.required}
+                    disabled={!selectedParent}
+                    onSpecsChange={(next) => {
+                      setValue(`items.${index}.specifications`, next);
+                      syncVariantAndUom(next);
+                    }}
                   />
                 </LeadField>
               );
@@ -1248,7 +1130,8 @@ function LeadItemFields({
                       onChange={(event) => handleSpecChange(field.key, event.target.value)}
                     />
                   )}
-                  {field.key === "designReference" ? (
+                  {field.key === "designReference" &&
+                  !fields.some((item) => item.key === "designFiles" || item.type === "file") ? (
                     <DesignFilesField
                       files={
                         Array.isArray((selectedSpecs as Record<string, unknown>).designFiles)
@@ -1330,11 +1213,8 @@ function LeadItemFields({
                     unit={specUnit(key)}
                     value={selectedSpecs[key] ?? ""}
                     onChange={(val) => setFallbackSpec(key, val)}
-                    options={optionsFor(key)}
-                    canCreate={canManageProducts}
-                    draftOnly={
-                      key === "grade" || key === "finish" || key === "finishOrCondition"
-                    }
+                    options={["grade", "finish", "finishOrCondition"].includes(key) ? [] : optionsFor(key)}
+                    canCreate={canManageProducts && !["grade", "finish", "finishOrCondition"].includes(key)}
                     categoryId={categoryId}
                     productId={parentProductId}
                     ariaLabel={`Select or add ${specLabel(key)}`}
@@ -1387,6 +1267,18 @@ function LeadItemFields({
                       categoryId={categoryId}
                       parentProductId={parentProductId}
                       onSharedUnitChange={(mm) => setValue(`items.${index}.gaugeThicknessMm`, mm)}
+                      onSpecsChange={(next) => setValue(`items.${index}.specifications`, next)}
+                    />
+                  </LeadField>
+                );
+              }
+              if (key === "dimensions") {
+                return (
+                  <LeadField key={key} label={specLabel(key)}>
+                    <LeadDimensionsUnitField
+                      label={specLabel(key)}
+                      specs={selectedSpecs}
+                      disabled={!selectedParent}
                       onSpecsChange={(next) => setValue(`items.${index}.specifications`, next)}
                     />
                   </LeadField>
@@ -1477,6 +1369,27 @@ function LeadItemFields({
           ) : null}
         </LeadField>
 
+        {config?.id === "laser_cut_farma" && selectedParent ? (
+          <LaserCutCostingPanel
+            grade={selectedSpecs.grade || null}
+            thicknessMm={
+              selectedSpecs.thicknessConvertedMm?.trim() ||
+              selectedSpecs.thickness?.trim() ||
+              null
+            }
+            orderQuantity={quantity}
+            value={laserCosting}
+            onChange={(next) =>
+              setValue(`items.${index}.laserCosting`, next, { shouldDirty: true })
+            }
+            finishedPartWeightKg={
+              weightCalculation.status === "calculated" && weightCalculation.unitWeightKg != null
+                ? Number(weightCalculation.unitWeightKg)
+                : null
+            }
+          />
+        ) : null}
+
         {(() => {
           const matchedVariant = variants.find((variant) => variant.id === selectedVariantId);
           const priceUom = matchedVariant?.uom || uom || "UOM";
@@ -1504,163 +1417,13 @@ function LeadItemFields({
             taxableAmount != null && gstAmount != null
               ? Math.round((taxableAmount + gstAmount) * 100) / 100
               : null;
-          async function submitApplyRate(options?: { applyExistingRate?: boolean }) {
-            if (!selectedParent || !rateEditor || !config) return;
-            setRateEditor((prev) =>
-              prev ? { ...prev, saving: true, error: undefined } : prev,
-            );
-            try {
-              const liveKeys = activePricingMatchKeys(config, selectedSpecs);
-              const liveFingerprint = buildNormalizedPricingFingerprint(
-                selectedSpecs,
-                liveKeys,
-                config,
-              );
-              if (liveFingerprint !== rateEditor.fingerprint) {
-                setRateEditor((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        saving: false,
-                        error:
-                          "Specification changed while the rate editor was open. Close and review the updated specification.",
-                      }
-                    : prev,
-                );
-                return;
-              }
-              const response = await fetch("/api/v1/leads/apply-catalog-rate", {
-                method: "POST",
-                headers: {
-                  "content-type": "application/json",
-                  "idempotency-key": crypto.randomUUID(),
-                },
-                body: JSON.stringify({
-                  productId: selectedParent.id,
-                  specifications: rateEditor.specs,
-                  unitRate: rateEditor.unitRate.trim(),
-                  uom: uom || priceUom || undefined,
-                  expectedPricingFingerprint: rateEditor.fingerprint,
-                  applyExistingRate: options?.applyExistingRate || undefined,
-                }),
-              });
-              const json = await response.json().catch(() => null);
-              if (!response.ok) {
-                const err = json?.error;
-                if (err?.code === RATE_CONFLICT_CODE) {
-                  setRateEditor((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          saving: false,
-                          conflictExistingRate: String(err.details?.existingRate ?? ""),
-                          error: err.message || "Rate conflict with Product Master.",
-                        }
-                      : prev,
-                  );
-                  return;
-                }
-                if (err?.code === STALE_SPECIFICATION_CODE) {
-                  setRateEditor((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          saving: false,
-                          error: err.message || "Specification changed. Review and try again.",
-                        }
-                      : prev,
-                  );
-                  return;
-                }
-                throw new Error(err?.message || "Failed to save & apply rate.");
-              }
-              const data = json?.data ?? json;
-              const nextSpecs = {
-                ...rateEditor.specs,
-                ...(data.specs && typeof data.specs === "object" ? data.specs : {}),
-              } as Record<string, string>;
-              const resolvedSpecs = Object.fromEntries(
-                Object.entries(nextSpecs)
-                  .filter(([, value]) => value != null && typeof value !== "object")
-                  .map(([key, value]) => [key, String(value)]),
-              );
-              setValue(`items.${index}.specifications`, resolvedSpecs);
-              setValue(`items.${index}.productVariantId`, data.productVariantId);
-              setValue(`items.${index}.productId`, data.materialMasterId);
-              setValue(`items.${index}.unitPrice`, data.sellingPrice ?? "");
-              if (data.uom) setValue(`items.${index}.uom`, data.uom);
-              onCatalogVariantApplied(
-                selectedParent.id,
-                {
-                  id: data.productVariantId,
-                  materialMasterId: data.materialMasterId,
-                  sku: data.sku || data.productVariantId,
-                  displayName: data.displayName || selectedParent.name,
-                  uom: data.uom || priceUom,
-                  sellingPrice: data.sellingPrice,
-                  specs: resolvedSpecs,
-                },
-                {
-                  grade: data.grade
-                    ? { id: data.grade.id, name: data.grade.name }
-                    : undefined,
-                  finish: data.finish
-                    ? { id: data.finish.id, name: data.finish.name }
-                    : undefined,
-                },
-              );
-              if (data.grade?.name) {
-                window.dispatchEvent(
-                  new CustomEvent("spec-options-updated", {
-                    detail: {
-                      fieldName: "grade",
-                      option: { id: data.grade.id, value: data.grade.name, label: data.grade.name },
-                    },
-                  }),
-                );
-              }
-              if (data.finish?.name) {
-                window.dispatchEvent(
-                  new CustomEvent("spec-options-updated", {
-                    detail: {
-                      fieldName: "finish",
-                      option: {
-                        id: data.finish.id,
-                        value: data.finish.name,
-                        label: data.finish.name,
-                      },
-                    },
-                  }),
-                );
-              }
-              toast.success(
-                data.appliedExistingRate
-                  ? "Existing Product Master rate applied."
-                  : rateEditor.mode === "create"
-                    ? "Specification created and selected on this lead line."
-                    : "Rate saved to Product Master and applied.",
-              );
-              setRateEditor(null);
-            } catch (error) {
-              setRateEditor((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      saving: false,
-                      error: error instanceof Error ? error.message : "Failed to save rate.",
-                    }
-                  : prev,
-              );
-            }
-          }
-
           return (
             <>
               <LeadField
                 label="Unit price"
                 required={unitPriceRequired}
                 detail="excl. GST"
-                className={rateEditor ? "md:col-span-4" : "md:col-span-2"}
+                className="md:col-span-2"
               >
                 <div className="space-y-2">
                   <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
@@ -1706,118 +1469,12 @@ function LeadItemFields({
                   </div>
                   <p className="text-[11px] font-medium text-info">
                     {effectivePricingBasis === "PER_PIECE"
-                      ? "Price in pcs — final amount = qty × rate + GST."
-                      : "Price in kg — final amount = est. weight × rate + GST."}
+                      ? "Price in pcs."
+                      : "Price in kg."}
                   </p>
-                  {ratePending && pricedResolution.status === "ambiguous" ? (
-                    <AlertCallout size="sm">
-                      <p>{RATE_AMBIGUOUS_MESSAGE}</p>
-                    </AlertCallout>
-                  ) : null}
-                  {rateEditor ? (
-                    <AlertCallout>
-                      <p className="text-sm font-semibold">
-                        {rateEditor.mode === "create"
-                          ? "Create specification as product variant"
-                          : "Save & apply catalog rate"}
-                      </p>
-                      <p className="mt-1 text-[11px] font-normal opacity-90">
-                        Product: <span className="font-medium">{selectedParent?.name}</span>
-                        {rateEditor.mode === "create"
-                          ? " · Review the prefilled details, set the unit rate, then save."
-                          : " · Enter the unit rate to save on Product Master."}
-                      </p>
-                      <dl className="mt-2 grid gap-1 rounded-lg border border-border/60 bg-card/60 p-2 text-xs font-normal sm:grid-cols-2">
-                        {Object.entries(rateEditor.specs)
-                          .filter(([, value]) => String(value ?? "").trim())
-                          .map(([key, value]) => (
-                            <div key={key} className="flex gap-1">
-                              <dt className="text-muted">{specFieldLabel(key)}:</dt>
-                              <dd className="font-medium">{String(value)}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                      <div className="mt-2 relative">
-                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted">
-                          ₹
-                        </span>
-                        <input
-                          className={`${fieldClass} pl-7`}
-                          inputMode="decimal"
-                          placeholder={`Catalog rate (${formatRatePerUom(priceUom)})`}
-                          value={rateEditor.unitRate}
-                          disabled={rateEditor.saving || Boolean(rateEditor.conflictExistingRate)}
-                          onChange={(event) =>
-                            setRateEditor((prev) =>
-                              prev ? { ...prev, unitRate: event.target.value } : prev,
-                            )
-                          }
-                        />
-                      </div>
-                      {rateEditor.conflictExistingRate ? (
-                        <p className="mt-2 text-xs">
-                          Master rate is{" "}
-                          <span className="font-semibold">
-                            {formatInr(Number(rateEditor.conflictExistingRate))}/
-                            {formatUomLabel(priceUom)}
-                          </span>
-                          . Submitted rate was not saved.
-                        </p>
-                      ) : null}
-                      {rateEditor.error ? (
-                        <p className="mt-2 text-xs text-danger">{rateEditor.error}</p>
-                      ) : null}
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {rateEditor.conflictExistingRate ? (
-                          <button
-                            type="button"
-                            className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
-                            disabled={rateEditor.saving}
-                            onClick={() =>
-                              void submitApplyRate({ applyExistingRate: true })
-                            }
-                          >
-                            {rateEditor.saving ? "Applying…" : "Apply Existing Rate"}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="h-9 rounded-lg bg-info px-3 text-sm font-medium text-white disabled:opacity-60"
-                            disabled={
-                              rateEditor.saving ||
-                              !rateEditor.unitRate.trim() ||
-                              !(Number(rateEditor.unitRate) > 0)
-                            }
-                            onClick={() => void submitApplyRate()}
-                          >
-                            {rateEditor.saving
-                              ? "Saving…"
-                              : rateEditor.mode === "create"
-                                ? "Create & Select"
-                                : "Save & Apply Rate"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="h-9 rounded-lg border border-border px-3 text-sm font-medium"
-                          disabled={rateEditor.saving}
-                          onClick={() => setRateEditor(null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </AlertCallout>
-                  ) : null}
                 </div>
               </LeadField>
-              <LeadField
-                label="Line amount"
-                detail={
-                  effectivePricingBasis === "PER_PIECE"
-                    ? "qty × per pcs rate, excl. GST"
-                    : "est. weight × rate, excl. GST"
-                }
-              >
+              <LeadField label="Line amount" detail="excl. GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90`}
                   readOnly
@@ -1832,14 +1489,6 @@ function LeadItemFields({
                 />
                 {lineTotal?.missing ? (
                   <p className="mt-1 text-[11px] font-medium text-warning">{lineTotal.missing}</p>
-                ) : effectivePricingBasis === "PER_PIECE" && lineTotal?.basis === "quantity" ? (
-                  <p className="mt-1 text-[11px] text-muted">
-                    {quantity || "0"} pcs × {formatInr(Number(unitPrice) || 0)}
-                  </p>
-                ) : lineTotal?.basis === "weight" && autoEstimatedWeight ? (
-                  <p className="mt-1 text-[11px] text-muted">
-                    {autoEstimatedWeight} kg × {formatInr(Number(unitPrice) || 0)}
-                  </p>
                 ) : null}
               </LeadField>
               <LeadField label="GST">
@@ -1850,14 +1499,7 @@ function LeadItemFields({
                   value={selectedParent ? `${gstPercent}%` : "—"}
                 />
               </LeadField>
-              <LeadField
-                label="Final amount"
-                detail={
-                  effectivePricingBasis === "PER_PIECE"
-                    ? "qty × rate + GST"
-                    : "weight × rate + GST"
-                }
-              >
+              <LeadField label="Final amount" detail="incl. GST">
                 <input
                   className={`${fieldClass} bg-muted/30 cursor-not-allowed opacity-90 font-semibold`}
                   readOnly
@@ -2015,28 +1657,33 @@ export function LeadCreateForm({
   appendCustomerHint?: string;
 }) {
   const isAppendMode = Boolean(appendToLeadId);
+  const [activeTab, setActiveTab] = useState<LeadTab>(isAppendMode ? "Products" : "Customer");
+  const tabBar = useRef<HTMLDivElement>(null);
+  const tabIndex = leadTabs.indexOf(activeTab);
+
+  function switchTab(tab: LeadTab) {
+    if (isAppendMode) return;
+    setActiveTab(tab);
+    document.getElementById(`lead-tab-${tab}`)?.focus({ preventScroll: true });
+    // Return to the tab row when switching from deep inside a multi-product enquiry.
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(`lead-panel-${tab}`);
+      const bar = tabBar.current;
+      if (panel && bar && panel.getBoundingClientRect().top < bar.getBoundingClientRect().bottom) {
+        window.scrollBy({ top: panel.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 12 });
+      }
+    });
+  }
   const { error, success, pending } = usePost();
   const idempotencyKeyRef = useRef(crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
   const [quoteValidityHours, setQuoteValidityHours] = useState(
     String(DEFAULT_QUOTE_VALIDITY_HOURS),
   );
-  const [products, setProducts] = useState(initialProducts);
+  const products = initialProducts;
   const [draftList, setDraftList] = useState(myDrafts);
   const router = useRouter();
 
-  function handleCatalogVariantApplied(
-    productId: string,
-    variant: LeadCatalogProduct["variants"][number],
-  ) {
-    setProducts((prev) =>
-      prev.map((product) => {
-        if (product.id !== productId) return product;
-        const without = product.variants.filter((row) => row.id !== variant.id);
-        return { ...product, variants: [...without, variant] };
-      }),
-    );
-  }
   const defaultUom =
     uoms.find((uom) => uom.symbol === "PCS")?.symbol ??
     uoms[0]?.symbol ??
@@ -2067,7 +1714,6 @@ export function LeadCreateForm({
           : "",
       result: "PENDING",
       resultReason: "",
-      officeRemarks: "",
       customerType: "CREDIT",
       advancePayment: "0",
       ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
@@ -2084,9 +1730,9 @@ export function LeadCreateForm({
   const contactPersonValue = useWatch({ control: form.control, name: "contactPerson" });
   const selectedCustomer = customers.find((row) => row.id === selectedCustomerId) ?? null;
   const watchedFormValues = useWatch({ control: form.control }) as FormValues;
-  const canSubmitLead = useMemo(() => {
+  const incompleteTab = useMemo(() => {
     const values = watchedFormValues ?? form.getValues();
-    return isLeadCreateFormReady(values, products, {
+    return incompleteLeadTab(values, products, {
       appendMode: isAppendMode,
       requirePrice: !isAppendMode && result === "SUCCESS",
     });
@@ -2119,7 +1765,6 @@ export function LeadCreateForm({
       attendedById: values.attendedById || undefined,
       result: values.result,
       resultReason: values.resultReason || undefined,
-      officeRemarks: values.officeRemarks || undefined,
       customerType: values.customerType || "CREDIT",
       advancePayment:
         values.customerType === "CASH" ? values.advancePayment || "0" : "0",
@@ -2137,31 +1782,10 @@ export function LeadCreateForm({
 
   useEffect(() => {
     if (initialDraftLeadNumber) draftAutosave.setLeadNumber(initialDraftLeadNumber);
-    if (initialDraftSnapshot) {
-      draftAutosave.markSyncedHash(form.getValues());
-    }
-    // Run once on mount for resumed drafts.
+    draftAutosave.markSyncedHash(form.getValues());
+    // New and resumed drafts mount separately, with their own initial values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Next.js can preserve this client component when only ?draftId changes
-  // (for example, clicking Resume from the draft banner). defaultValues are
-  // mount-only in react-hook-form, so hydrate the new server snapshot explicitly.
-  useEffect(() => {
-    if (!initialDraftId || !initialDraftSnapshot) return;
-    form.reset({
-      ...form.getValues(),
-      ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
-    });
-    draftAutosave.setDraftId(initialDraftId);
-    if (initialDraftLeadNumber) draftAutosave.setLeadNumber(initialDraftLeadNumber);
-    draftAutosave.markSyncedHash({
-      ...form.getValues(),
-      ...normalizeDraftSnapshot(initialDraftSnapshot, defaultUom),
-    });
-    // The route transition is the intentional external change that triggers this reset.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialDraftId, initialDraftSnapshot]);
 
   async function discardDraft(id: string) {
     try {
@@ -2276,7 +1900,10 @@ export function LeadCreateForm({
         productVariantId: ratePendingLine
           ? undefined
           : line.productVariantId || undefined,
-        specifications: line.specifications,
+        specifications: mergeLaserCostingIntoSpecs(
+          line.specifications as Record<string, unknown>,
+          line.laserCosting,
+        ),
         size: line.size || undefined,
         quantity: normalizeQty(line.quantity),
         uom: line.uom?.trim() || defaultUom,
@@ -2417,6 +2044,7 @@ export function LeadCreateForm({
               !(Number(line.unitPrice) > 0),
           );
           if (!filledLines.length || blocking.length > 0) {
+            switchTab("Products");
             toast.error(
               "Sending quotation or creating a sales order requires every item to have a product and a positive unit price.",
             );
@@ -2425,6 +2053,7 @@ export function LeadCreateForm({
         }
         const gstinRaw = values.gstin.trim().toUpperCase();
         if (gstinRaw.length > 0 && gstinRaw.length !== 15) {
+          switchTab("Customer");
           form.setError("gstin", {
             type: "validate",
             message: "Enter a valid 15-character GSTIN or leave blank.",
@@ -2448,6 +2077,7 @@ export function LeadCreateForm({
           }).status !== "calculated";
         });
         if (invalidPieceWeight) {
+          switchTab("Products");
           toast.error("For piece quantities, complete valid positive dimensions to calculate total weight.");
           return;
         }
@@ -2482,7 +2112,6 @@ export function LeadCreateForm({
           attendedById: values.attendedById || undefined,
           result: values.result,
           resultReason: values.resultReason || undefined,
-          officeRemarks: values.officeRemarks || undefined,
           customerType: values.customerType || "CREDIT",
           advancePayment:
             values.customerType === "CASH" ? values.advancePayment || "0" : "0",
@@ -2520,6 +2149,7 @@ export function LeadCreateForm({
         return;
       }
       draftAutosave.clearLocal();
+      draftAutosave.markSyncedHash(form.getValues());
       const createdId = String(json?.data?.id ?? "");
       const leadNumber = String(json?.data?.leadNumber ?? "");
       const createKey = idempotencyKeyRef.current;
@@ -2560,28 +2190,64 @@ export function LeadCreateForm({
 
       router.push(createdId ? `/leads/${createdId}` : "/leads");
       void router.refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the lead. Please retry.");
     } finally {
       setSubmitting(false);
     }
   }
 
   const saveLabel = draftSaveStatusLabel(draftAutosave.status, draftAutosave.lastSavedAt);
-  const submitDisabled = submitting || pending || !canSubmitLead || draftAutosave.status === "saving";
+  const busy = submitting || pending || draftAutosave.status === "saving";
+  const lastTab = activeTab === "Follow-up";
+  const submitDisabled = busy || (isAppendMode && !!incompleteTab);
 
   return (
     <form
-      className="space-y-4 [&_input]:scroll-my-36 [&_select]:scroll-my-36 [&_textarea]:scroll-my-36"
-      onInvalidCapture={event => {
-        if (!(event.target instanceof Element)) return;
-        const section = event.target.closest("details");
-        if (section) section.open = true;
-      }}
+      noValidate
+      className="space-y-3 [&_input]:scroll-my-36 [&_select]:scroll-my-36 [&_textarea]:scroll-my-36"
       onSubmit={event => {
         event.preventDefault();
+        if (!isAppendMode && !lastTab) {
+          switchTab(leadTabs[tabIndex + 1]);
+          return;
+        }
         if (submitDisabled) return;
-        void form.handleSubmit(values => submitLead(
-          values, !isAppendMode && values.result === "SUCCESS" ? "sales_order" : "none",
-        ))(event);
+
+        // Reveal the invalid control before the browser attempts to focus it.
+        const invalid = event.currentTarget.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          "input:invalid, select:invalid, textarea:invalid",
+        );
+        if (invalid) {
+          const panel = invalid.closest("section[role=tabpanel]");
+          const tab = leadTabs.find(name => panel?.id === `lead-panel-${name}`);
+          if (tab) switchTab(tab);
+          const details = invalid.closest("details");
+          if (details) details.open = true;
+          requestAnimationFrame(() => invalid.reportValidity());
+          return;
+        }
+        if (incompleteTab) {
+          switchTab(incompleteTab);
+          toast.error(incompleteTab === "Customer" ? "Complete the contact name and customer details."
+            : incompleteTab === "Follow-up" ? "Select a reason for the unsuccessful enquiry."
+            : result === "SUCCESS" ? "Complete the product details and enter a positive unit price."
+            : "Select a product and complete the required specifications, quantity and unit.");
+          return;
+        }
+        const submitter = (event.nativeEvent as SubmitEvent).submitter;
+        const sendQuote = submitter instanceof HTMLButtonElement && submitter.value === "quotation";
+        void form.handleSubmit(
+          values => submitLead(values, !isAppendMode && values.result === "SUCCESS"
+            ? sendQuote ? "quotation" : "sales_order"
+            : "none"),
+          errors => {
+            switchTab("Customer");
+            const field = errors.phone ? "phone" : "email";
+            toast.error(errors[field]?.message ?? "Check the customer details.");
+            requestAnimationFrame(() => form.setFocus(field));
+          },
+        )(event);
       }}
     >
       {isAppendMode ? (
@@ -2604,16 +2270,36 @@ export function LeadCreateForm({
         <LeadDraftRecoveryBanner drafts={draftList} onDiscard={(id) => void discardDraft(id)} />
       ) : null}
       {!isAppendMode ? (
-        <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-2 text-xs text-muted shadow-sm">
-          <nav aria-label="Lead form sections" className="flex max-w-full items-center gap-1 overflow-x-auto">
-            {["Customer", `Products (${fields.length})`, "Follow-up"].map((label, index) => (
-              <button key={index} type="button" aria-controls={`lead-section-${index + 1}`}
-                onClick={() => jumpToSection(index + 1)}
-                className="shrink-0 rounded-md px-2 py-2 font-medium text-foreground hover:bg-blue-50 hover:text-blue-700 sm:px-3 sm:text-sm">
-                {label}
+        <div ref={tabBar} className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-1.5 text-xs text-muted">
+          <div role="tablist" aria-label="Lead form sections" className="flex w-full gap-1 sm:w-auto">
+            {leadTabs.map((tab, index) => (
+              <button
+                key={tab}
+                id={`lead-tab-${tab}`}
+                role="tab"
+                type="button"
+                aria-selected={activeTab === tab}
+                aria-controls={`lead-panel-${tab}`}
+                tabIndex={activeTab === tab ? 0 : -1}
+                onClick={() => switchTab(tab)}
+                onKeyDown={event => {
+                  const next = {
+                    ArrowLeft: (index + leadTabs.length - 1) % leadTabs.length,
+                    ArrowRight: (index + 1) % leadTabs.length,
+                    Home: 0,
+                    End: leadTabs.length - 1,
+                  }[event.key];
+                  if (next === undefined) return;
+                  event.preventDefault();
+                  switchTab(leadTabs[next]);
+                }}
+                className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 py-2.5 font-medium text-foreground hover:bg-slate-50 aria-selected:bg-accent aria-selected:text-white sm:px-4 sm:text-sm"
+              >
+                {tab}
+                {tab === "Products" && <span className="rounded-full bg-black/10 px-1.5 text-xs tabular-nums">{fields.length}</span>}
               </button>
             ))}
-          </nav>
+          </div>
           <div className="flex flex-wrap items-center gap-2 px-2" role="status">
             <span>{draftAutosave.leadNumber ? `Draft ${draftAutosave.leadNumber}` : "Autosave on"}</span>
             {saveLabel ? (
@@ -2629,101 +2315,138 @@ export function LeadCreateForm({
                 {saveLabel}
               </span>
             ) : null}
+            {draftAutosave.status === "error" && <span role="alert" className="text-danger">{draftAutosave.error}</span>}
             {draftAutosave.status === "error" ? (
               <button
                 type="button"
                 className="underline"
                 onClick={() => void draftAutosave.saveNow(form.getValues(), { forceMeaningful: true })}
               >
-                Retry
+                Retry save
               </button>
             ) : null}
           </div>
         </div>
       ) : null}
       {!isAppendMode ? (
-        <SectionCard
-          step={1}
-          title="Customer & enquiry"
-          detail="Search by contact person to autofill details, or enter a new contact."
-        >
-        <div className="grid gap-4 md:grid-cols-3">
-          <LeadField
-            label="Contact person"
-            required
-  
-          >
-            <ContactPersonSearchSelect
-              value={contactPersonValue ?? ""}
-              selectedCustomerId={selectedCustomerId ?? ""}
-              onChange={(next) => form.setValue("contactPerson", next, { shouldDirty: true })}
-              onSelectCustomer={applyCustomerSelection}
-              onUnlinkCustomer={unlinkCustomerSelection}
-              customers={customers}
-              required
-              placeholder="e.g. Rahul"
-            />
-          </LeadField>
-          <LeadField label="Designation">
-            <input
-              className={fieldClass}
-              placeholder="e.g. Purchase Manager"
-              {...form.register("contactDesignation")}
-            />
-          </LeadField>
-          <LeadField label="Company / firm">
-            <input
-              className={fieldClass}
-              placeholder="Company name"
-              {...form.register("companyName")}
-            />
-          </LeadField>
-          <LeadField label="GSTIN">
-            <input
-              className={fieldClass}
-              placeholder="22AAAAA0000A1Z5"
-              maxLength={15}
-              {...form.register("gstin")}
-            />
-          </LeadField>
-          <LeadField label="Mobile">
-            <input
-              className={fieldClass}
-              type="tel"
-              inputMode="numeric"
-              maxLength={10}
-              pattern="[6-9][0-9]{9}"
-              onInput={(event) => {
-                const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
-                event.currentTarget.value = digits && !/^[6-9]/.test(digits) ? "" : digits;
-              }}
-              placeholder="10-digit number (optional)"
-              {...form.register("phone", {
-                validate: (value) =>
-                  !value ||
-                  /^[6-9]\d{9}$/.test(value) ||
-                  "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
-              })}
-            />
-          </LeadField>
-          <LeadField label="Email">
-            <input
-              className={fieldClass}
-              type="email"
-              inputMode="email"
-              pattern="[^\\s@]+@[^\\s@]+"
-              placeholder="name@company.com (optional)"
-              {...form.register("email", {
-                validate: (value) =>
-                  !value ||
-                  /^[^\s@]+@[^\s@]+$/.test(value) ||
-                  "Enter a valid email address containing @.",
-              })}
-            />
-          </LeadField>
-        </div>
-        {selectedCustomerId ? (
-          <div className="mt-4">
+        <LeadPanel tab="Customer" active={activeTab}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <LeadField label="Contact person" required>
+              <ContactPersonSearchSelect
+                value={contactPersonValue ?? ""}
+                selectedCustomerId={selectedCustomerId ?? ""}
+                onChange={(next) => form.setValue("contactPerson", next, { shouldDirty: true })}
+                onSelectCustomer={applyCustomerSelection}
+                onUnlinkCustomer={unlinkCustomerSelection}
+                customers={customers}
+                required
+                placeholder="Search or enter a name"
+                inputClassName={`${fieldClass} pl-9 pr-10`}
+              />
+            </LeadField>
+            <LeadField label="Designation">
+              <input
+                className={fieldClass}
+                placeholder="e.g. Purchase Manager"
+                {...form.register("contactDesignation")}
+              />
+            </LeadField>
+            <LeadField label="Company / firm">
+              <input
+                className={fieldClass}
+                placeholder="Company name"
+                {...form.register("companyName")}
+              />
+            </LeadField>
+            <LeadField label="GSTIN">
+              <input
+                className={fieldClass}
+                placeholder="22AAAAA0000A1Z5"
+                maxLength={15}
+                {...form.register("gstin")}
+              />
+            </LeadField>
+            <LeadField label="Mobile">
+              <input
+                className={fieldClass}
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[6-9][0-9]{9}"
+                onInput={(event) => {
+                  const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
+                  event.currentTarget.value = digits && !/^[6-9]/.test(digits) ? "" : digits;
+                }}
+                placeholder="10-digit number"
+                {...form.register("phone", {
+                  validate: (value) =>
+                    !value ||
+                    /^[6-9]\d{9}$/.test(value) ||
+                    "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
+                })}
+              />
+            </LeadField>
+            <LeadField label="Email">
+              <input
+                className={fieldClass}
+                type="email"
+                inputMode="email"
+                placeholder="name@company.com"
+                {...form.register("email", {
+                  validate: (value) =>
+                    !value ||
+                    /^[^\s@]+@[^\s@]+$/.test(value) ||
+                    "Enter a valid email address containing @.",
+                })}
+              />
+            </LeadField>
+            <LeadField label="Address">
+              <input
+                className={fieldClass}
+                placeholder="Street, city, state, pincode"
+                {...form.register("address")}
+              />
+            </LeadField>
+            <LeadField label="Customer type" required>
+              <select
+                className={fieldClass}
+                {...form.register("customerType", {
+                  onChange: (event) => {
+                    if (event.target.value !== "CASH") {
+                      form.setValue("advancePayment", "0", { shouldDirty: true });
+                    }
+                  },
+                })}
+              >
+                <option value="CREDIT">Credit</option>
+                <option value="CASH">Cash</option>
+              </select>
+            </LeadField>
+            {customerType === "CASH" ? (
+              <LeadField label="Advance amount">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className={fieldClass}
+                  placeholder="0"
+                  {...form.register("advancePayment")}
+                />
+              </LeadField>
+            ) : null}
+            <LeadField label="Source" required>
+              <select className={fieldClass} {...form.register("source")}>
+                {LEAD_SOURCES.filter((source) => source !== "WEBSITE").map(
+                  (source) => (
+                    <option key={source} value={source}>
+                      {leadSourceLabel(source)}
+                    </option>
+                  ),
+                )}
+              </select>
+            </LeadField>
+          </div>
+          {selectedCustomerId ? (
             <CustomerPastOrders
               customerId={selectedCustomerId}
               customerLabel={
@@ -2733,116 +2456,12 @@ export function LeadCreateForm({
                 undefined
               }
             />
-          </div>
-        ) : null}
-        <div className="mt-4">
-          <LeadField label="Address">
-            <input
-              className={fieldClass}
-              placeholder="Street, city, state, pincode"
-              {...form.register("address")}
-            />
-          </LeadField>
-        </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <LeadField label="Customer type" required>
-            <select
-              className={fieldClass}
-              {...form.register("customerType", {
-                onChange: (event) => {
-                  if (event.target.value !== "CASH") {
-                    form.setValue("advancePayment", "0", { shouldDirty: true });
-                  }
-                },
-              })}
-            >
-              <option value="CREDIT">Credit</option>
-              <option value="CASH">Cash</option>
-            </select>
-          </LeadField>
-          {customerType === "CASH" ? (
-            <LeadField label="Advance amount">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                className={fieldClass}
-                placeholder="0"
-                {...form.register("advancePayment")}
-              />
-            </LeadField>
           ) : null}
-          <LeadField label="Source" required>
-            <select className={fieldClass} {...form.register("source")}>
-              {LEAD_SOURCES.filter((source) => source !== "WEBSITE").map(
-                (source) => (
-                  <option key={source} value={source}>
-                    {leadSourceLabel(source)}
-                  </option>
-                ),
-              )}
-            </select>
-          </LeadField>
-          <LeadField label="Assign to">
-            <select className={fieldClass} {...form.register("assigneeId")}>
-              <option value="">Unassigned</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </LeadField>
-        </div>
-        <div className="mt-4">
-          <p className="mb-1.5 text-[13px] font-medium text-muted">Priority</p>
-          <div className="flex flex-wrap gap-2">
-            {LEAD_PRIORITIES.map((value) => {
-              const selected = priority === value;
-              const label = leadPriorityLabel(value);
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => form.setValue("priority", value)}
-                  className={`h-9 rounded-full px-4 text-sm font-medium transition ${
-                    selected
-                      ? "bg-info text-white"
-                      : "border border-border bg-card text-foreground hover:border-info/40 hover:bg-info-soft"
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <div className="mt-4">
-          <LeadField label="Internal notes">
-            <textarea
-              className={`${fieldClass} h-auto min-h-[88px] py-2.5`}
-              placeholder="Anything this team should know…"
-              {...form.register("notes")}
-            />
-          </LeadField>
-        </div>
-        </SectionCard>
+        </LeadPanel>
       ) : null}
 
-      <SectionCard
-        step={isAppendMode ? 1 : 2}
-        title={
-          isAppendMode
-            ? "Add products to this lead"
-            : `Products & specifications (${fields.length})`
-        }
-        detail={
-          isAppendMode
-            ? "Pick a different product for the same customer. You can add multiple lines."
-            : "What they need, specs, and per-product delivery dates."
-        }
-      >
-        <div className="space-y-4">
+      <LeadPanel tab="Products" active={activeTab} standalone={isAppendMode}>
+        <div className="space-y-3">
           {fields.map((field, index) => (
             <LeadItemFields
               key={field.id}
@@ -2854,14 +2473,13 @@ export function LeadCreateForm({
               onRemove={() => remove(index)}
               products={products}
               canManageProducts={canManageProducts}
-              onCatalogVariantApplied={handleCatalogVariantApplied}
               unitPriceRequired={!isAppendMode && result === "SUCCESS"}
             />
           ))}
         </div>
         <button
           type="button"
-          className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-info hover:underline"
+          className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-info hover:underline"
           onClick={() => append(emptyItem(defaultUom))}
         >
           <span className="flex size-6 items-center justify-center rounded-full border border-info text-info">
@@ -2869,15 +2487,21 @@ export function LeadCreateForm({
           </span>
           Add product
         </button>
-      </SectionCard>
+      </LeadPanel>
 
       {!isAppendMode ? (
-        <SectionCard
-          step={3}
-          title="Follow-up & internal details"
-          detail="Record the employee, priority and enquiry result."
-        >
-          <div className="grid gap-4 md:grid-cols-2">
+        <LeadPanel tab="Follow-up" active={activeTab}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <LeadField label="Assign to">
+              <select className={fieldClass} {...form.register("assigneeId")}>
+                <option value="">Unassigned</option>
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.name}
+                  </option>
+                ))}
+              </select>
+            </LeadField>
             <LeadField label="Attended by">
               <select className={fieldClass} {...form.register("attendedById")}>
                 <option value="">Select employee</option>
@@ -2896,7 +2520,7 @@ export function LeadCreateForm({
               </select>
             </LeadField>
             {result === "FAILURE" ? (
-              <LeadField label="Reason for no" required className="md:col-span-2">
+              <LeadField label="Reason" required>
                 <select className={fieldClass} {...form.register("resultReason")}>
                   <option value="">Select reason</option>
                   <option value="Price">Price</option>
@@ -2906,10 +2530,7 @@ export function LeadCreateForm({
               </LeadField>
             ) : null}
             {result === "SUCCESS" ? (
-              <LeadField
-                label="Set quote validity (hours)"
-                detail="Used when you send quotation (optional) or create lead & sales order"
-              >
+              <LeadField label="Quote validity (hours)">
                 <input
                   type="number"
                   min={0.1}
@@ -2922,41 +2543,56 @@ export function LeadCreateForm({
               </LeadField>
             ) : null}
           </div>
-          <div className="mt-4">
-            <LeadField label="Office remarks">
-              <input
-                className={fieldClass}
-                placeholder="Internal remarks"
-                {...form.register("officeRemarks")}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="min-w-0">
+              <p className="mb-1.5 text-[13px] font-medium text-muted">Priority</p>
+              <div className="flex flex-wrap gap-2">
+                {LEAD_PRIORITIES.map((value) => {
+                  const selected = priority === value;
+                  const label = leadPriorityLabel(value);
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => form.setValue("priority", value, { shouldDirty: true })}
+                      className={`h-9 rounded-lg px-3 text-sm font-medium transition ${
+                        selected
+                          ? "bg-info text-white"
+                          : "border border-border bg-card text-foreground hover:border-info/40 hover:bg-info-soft"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <LeadField label="Remark" className="lg:col-span-2">
+              <textarea
+                className={`${fieldClass} h-auto min-h-20 py-2`}
+                rows={2}
+                {...form.register("notes")}
               />
             </LeadField>
           </div>
-        </SectionCard>
+        </LeadPanel>
       ) : null}
 
-      <FormFeedback error={error} success={success} />
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between md:sticky md:bottom-0 md:z-10">
-        <p className="text-sm text-muted">
-          <RequiredAsterisk /> Required field
-          {!isAppendMode && result === "SUCCESS" ? (
-            <span className="mt-1 block text-xs text-info">
-              Result = Success: Create lead & sales order. Send quotation is optional — if you
-              skip it, only the sales order is created (quotation is not sent).
-            </span>
-          ) : null}
-        </p>
-        <div className="flex flex-wrap items-center justify-end gap-2">
+      {(error || success) && <FormFeedback error={error} success={success} />}
+      <div className="sm:sticky sm:bottom-16 sm:[[data-activity-dock]_&]:bottom-28 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2.5 shadow-sm lg:bottom-2 lg:[[data-activity-dock]_&]:bottom-12">
+        <div className="flex items-center gap-2">
           <Link
             href={isAppendMode && appendToLeadId ? `/leads/${appendToLeadId}` : "/leads"}
-            className="btn-secondary h-11 px-5"
+            className="px-2 py-2 text-sm font-medium text-muted hover:text-foreground"
           >
             Cancel
           </Link>
           {!isAppendMode && (
             <button
               type="button"
-              className="btn-secondary h-11 px-4"
-              disabled={submitting || pending || draftAutosave.status === "saving" || !form.formState.isDirty}
+              className="btn-secondary"
+              disabled={busy || !form.formState.isDirty}
               onClick={async () => {
                 const saved = await draftAutosave.saveNow(form.getValues(), { forceMeaningful: true });
                 if (saved) toast.success(`Draft ${saved.leadNumber} saved.`);
@@ -2965,49 +2601,32 @@ export function LeadCreateForm({
               Save draft
             </button>
           )}
-          {isAppendMode ? (
-            <button
-              type="submit"
-              disabled={submitDisabled}
-              title={!canSubmitLead ? "Fill all required fields to continue" : undefined}
-              className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting || pending ? "Saving…" : "Add products to lead"}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {!isAppendMode && tabIndex > 0 && (
+            <button type="button" className="btn-secondary inline-flex items-center gap-1.5"
+              onClick={() => switchTab(leadTabs[tabIndex - 1])}>
+              <ArrowLeft size={15} aria-hidden /> Back
             </button>
-          ) : result === "SUCCESS" ? (
-            <>
-              <button
-                type="button"
-                disabled={submitDisabled}
-                title={!canSubmitLead ? "Fill all required fields (including unit price) to continue" : undefined}
-                className="inline-flex h-11 items-center justify-center rounded-[10px] border border-info bg-white px-5 text-sm font-semibold text-info transition hover:bg-info/5 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() =>
-                  void form.handleSubmit((values) => submitLead(values, "quotation"))()
-                }
-              >
-                {submitting || pending ? "Saving…" : "Send quotation"}
-              </button>
-              <button
-                type="button"
-                disabled={submitDisabled}
-                title={!canSubmitLead ? "Fill all required fields (including unit price) to continue" : undefined}
-                className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                onClick={() =>
-                  void form.handleSubmit((values) => submitLead(values, "sales_order"))()
-                }
-              >
-                {submitting || pending ? "Saving…" : "Create lead & sales order"}
-              </button>
-            </>
+          )}
+          {!isAppendMode && !lastTab ? (
+            <button key="next" type="button" className="btn-primary inline-flex items-center gap-1.5"
+              onClick={() => switchTab(leadTabs[tabIndex + 1])}>
+              Next <ArrowRight size={15} aria-hidden />
+            </button>
           ) : (
-            <button
-              type="submit"
-              disabled={submitDisabled}
-              title={!canSubmitLead ? "Fill all required fields to create the lead" : undefined}
-              className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting || pending ? "Saving…" : "Create lead"}
-            </button>
+            <>
+              <button type="submit" disabled={submitDisabled} className="btn-primary disabled:opacity-60"
+                title={isAppendMode && incompleteTab ? "Complete the required product details" : undefined}>
+                {submitting || pending ? "Saving…" : isAppendMode ? "Add products to lead"
+                  : result === "SUCCESS" ? "Create lead & sales order" : "Create lead"}
+              </button>
+              {!isAppendMode && result === "SUCCESS" && (
+                <button type="submit" value="quotation" disabled={submitDisabled} className="btn-secondary disabled:opacity-60">
+                  Send quotation
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -15,14 +15,15 @@ import { leadPriorityLabel, leadSourceLabel, leadStatusLabel } from "@/modules/l
 
 function sourceIcon(source: string) {
   const key = source.toUpperCase();
-  if (key.includes("PHONE") || key.includes("CALL")) return Phone;
-  if (key.includes("EMAIL") || key.includes("MAIL")) return Mail;
-  if (key.includes("WEB") || key.includes("SITE") || key.includes("FORM")) return Globe;
-  return UserRound;
+  const props = { className: "size-3.5", strokeWidth: 1.75, "aria-hidden": true };
+  if (key.includes("PHONE") || key.includes("CALL")) return <Phone {...props} />;
+  if (key.includes("EMAIL") || key.includes("MAIL")) return <Mail {...props} />;
+  if (key.includes("WEB") || key.includes("SITE") || key.includes("FORM")) return <Globe {...props} />;
+  return <UserRound {...props} />;
 }
 
 export function LeadDetailHeader({
-  leadNumber,
+  leadNumber, customerName, company, owner, phone, email, bookmark,
   status,
   source,
   priority,
@@ -32,6 +33,12 @@ export function LeadDetailHeader({
   resumeHref,
 }: {
   leadNumber: string;
+  customerName: string;
+  company: string;
+  owner: string;
+  phone: string;
+  email: string | null;
+  bookmark: React.ReactNode;
   status: string;
   source: string;
   priority: string;
@@ -40,7 +47,6 @@ export function LeadDetailHeader({
   canResumeDraft?: boolean;
   resumeHref?: string;
 }) {
-  const SourceIcon = sourceIcon(source);
   const statusLabel = leadStatusLabel(status);
   const sourceLabel = leadSourceLabel(source);
   const priorityLabel = leadPriorityLabel(priority);
@@ -56,18 +62,26 @@ export function LeadDetailHeader({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-[22px] font-bold leading-tight tracking-tight text-[#10284d] sm:text-[24px]">
-                {leadNumber}
+                {customerName}
               </h1>
+              {bookmark}
+              <span className="text-sm font-medium text-muted">{leadNumber}</span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#10284d] px-2.5 py-1 text-[11px] font-semibold text-white">
                 <span className="size-1.5 rounded-full bg-[#f2b735]" aria-hidden />
                 {statusLabel}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1f5] px-2.5 py-1 text-[11px] font-semibold text-[#4b5c70]">
-                <SourceIcon className="size-3.5" strokeWidth={1.75} aria-hidden />
+                {sourceIcon(source)}
                 {sourceLabel}
               </span>
             </div>
 
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {company !== customerName && <strong>{company}</strong>}
+              <span className="inline-flex items-center gap-1.5"><UserRound size={14} />{owner}</span>
+              {phone && phone !== "pending" && <a className="inline-flex items-center gap-1.5 text-accent hover:underline" href={"tel:" + phone}><Phone size={14} />{phone}</a>}
+              {email && <a className="inline-flex items-center gap-1.5 break-all text-accent hover:underline" href={"mailto:" + email}><Mail size={14} />{email}</a>}
+            </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#6b7a8d]">
               <span className="inline-flex items-center gap-1.5">
                 <CalendarDays className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />

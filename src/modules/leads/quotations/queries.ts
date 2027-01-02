@@ -1,3 +1,4 @@
+import type { Prisma as PrismaTypes } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/db";
 
@@ -113,9 +114,9 @@ export async function listLeadQuotations(leadId: string, plantIds: string[]) {
   });
 }
 
-export async function quotationDetail(id: string, plantIds: string[]) {
+export async function quotationDetail(id: string, plantIds: string[], scope?: PrismaTypes.LeadWhereInput) {
   return prisma.quotation.findFirst({
-    where: { id, plantId: { in: plantIds } },
+    where: { id, plantId: { in: plantIds }, ...(scope ? { lead: scope } : {}) },
     include: quotationDetailInclude,
   });
 }

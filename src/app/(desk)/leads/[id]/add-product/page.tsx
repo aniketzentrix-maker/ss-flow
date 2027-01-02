@@ -1,3 +1,4 @@
+import { existingLeadSession } from "@/modules/leads/lead-permission";
 import { notFound, redirect } from "next/navigation";
 import { LeadCreateForm } from "@/components/leads/lead-create-form";
 import { DeskFormPage } from "@/components/desk";
@@ -10,9 +11,9 @@ export default async function AddLeadProductPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await requirePage("lead.manage");
+  const session = existingLeadSession(await requirePage("lead.view"), "lead.manage");
   const { id } = await params;
-  const lead = await leadDetail(id, session.plantIds);
+  const lead = await leadDetail(id, session.plantIds, session, "manage");
   if (!lead) notFound();
   if (lead.status === "DRAFT") {
     redirect(`/leads/new?draftId=${encodeURIComponent(lead.id)}`);

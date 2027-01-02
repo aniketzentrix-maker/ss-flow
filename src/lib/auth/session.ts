@@ -16,6 +16,8 @@ export type SessionUser = {
   employeeId: string | null;
   plantIds: string[];
   permissions: Set<string>;
+  hasReceivedLeads?: boolean;
+  transfersOnly?: boolean;
   roles: Set<string>;
 };
 
@@ -29,6 +31,7 @@ type SessionRow = {
   disabledAt: Date | null;
   deletedAt: Date | null;
   employeeId: string | null;
+  hasReceivedLeads: boolean;
   roles: unknown;
   userPermissionCodes: unknown;
   rolePermissionCodes: unknown;
@@ -82,6 +85,12 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
         u.disabled_at AS "disabledAt",
         u.deleted_at AS "deletedAt",
         e.id AS "employeeId",
+        EXISTS (
+          SELECT 1 FROM ss_flow.lead_transfers lt
+          JOIN ss_flow.leads l ON l.id = lt.lead_id
+          WHERE lt.user_id = u.id AND l.deleted_at IS NULL AND l.plant_id = e.plant_id
+            AND e.active AND e.login_enabled AND e.deleted_at IS NULL
+        ) AS "hasReceivedLeads",
         COALESCE(
           (
             SELECT json_agg(r.code)
@@ -150,7 +159,11 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
   const activeEntityPlant = asPlantRows(session.plantRows).find(
     (row) => row.code === ACTIVE_ENTITY_PLANT_CODE,
   );
+  const transfersOnly = session.hasReceivedLeads && !permissions.has("lead.view");
+  if (transfersOnly) permissions.add("lead.view");
   const result = {
+    hasReceivedLeads: session.hasReceivedLeads,
+    transfersOnly,
     userId: session.userId,
     email: session.email,
     name: session.name,

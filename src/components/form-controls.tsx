@@ -24,10 +24,10 @@ export function Button({
     tone === "primary"
       ? "btn-primary"
       : tone === "danger"
-        ? "h-11 rounded-[10px] bg-danger px-4 text-sm font-semibold text-white hover:opacity-90"
+        ? "btn bg-danger text-white hover:opacity-90"
         : tone === "success"
-          ? "h-11 rounded-[10px] bg-success px-4 text-sm font-semibold text-white hover:opacity-90"
-          : "h-11 rounded-[10px] border border-border bg-card px-4 text-sm font-medium text-foreground transition hover:bg-accent-soft hover:border-accent/30";
+          ? "btn bg-success text-white hover:opacity-90"
+          : "btn-secondary";
 
   const handleClick = async (event: React.MouseEvent<HTMLButtonElement>) => {
     if (pending) return;

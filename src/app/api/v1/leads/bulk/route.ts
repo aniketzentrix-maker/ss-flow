@@ -1,3 +1,4 @@
+import { leadScope } from "@/modules/leads/access";
 import { z } from "zod";
 import { plantIdsForSession, requirePermission } from "@/lib/access";
 import { idempotencyKey, jsonData, jsonError, readJson } from "@/lib/api";
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
       route: "lead.bulk",
       key: idempotencyKey(request),
       run: async tx => {
-        const scope = { plantId: { in: plantIds }, deletedAt: null };
+        const scope = { ...leadScope(session, "manage"), plantId: { in: plantIds }, deletedAt: null };
         const leads = await tx.lead.findMany({
           where: { ...scope, id: { in: rows.map(row => row.id) } },
           select: {

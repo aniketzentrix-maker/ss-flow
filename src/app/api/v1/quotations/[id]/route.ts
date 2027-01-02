@@ -1,3 +1,4 @@
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { jsonData, jsonError, idempotencyKey, readJson } from "@/lib/api";
 import { requirePermission } from "@/lib/access";
 import { quotationUpdateSchema } from "@/lib/schemas";
@@ -15,7 +16,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
 
 export async function PATCH(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requirePermission("lead.manage");
+    const session = await requireLeadPermission("lead.manage");
     const { id } = await ctx.params;
     const body = await readJson(request, quotationUpdateSchema);
     const key = idempotencyKey(request);

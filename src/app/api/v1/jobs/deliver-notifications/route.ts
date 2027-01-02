@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { deliverPendingCustomerEmails } from "@/modules/leads/deliver-customer-email";
+import { deliverPendingMeetingInvites } from "@/modules/leads/meeting-invite";
 
 /** Retry pending customer emails (cron or manual). */
 export async function POST(request: Request) {
@@ -11,6 +12,9 @@ export async function POST(request: Request) {
     }
   }
 
-  const result = await deliverPendingCustomerEmails(50);
-  return NextResponse.json({ data: result });
+  const [result, meetings] = await Promise.all([
+    deliverPendingCustomerEmails(50),
+    secret ? deliverPendingMeetingInvites() : null,
+  ]);
+  return NextResponse.json({ data: result, meetings });
 }

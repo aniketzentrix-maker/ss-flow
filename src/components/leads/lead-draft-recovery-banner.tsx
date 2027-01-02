@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCallout } from "@/components/alert-callout";
+import { ChevronDown, FileClock } from "lucide-react";
 import { Button } from "@/components/ui";
 import { when } from "@/lib/format";
 
@@ -34,22 +34,22 @@ export function LeadDraftRecoveryBanner({
   if (!drafts.length) return null;
 
   return (
-    <AlertCallout className="mb-4">
-      <p className="text-sm font-semibold">Incomplete lead draft{drafts.length > 1 ? "s" : ""}</p>
-      <p className="mt-1 text-xs font-normal opacity-90">
-        You have {drafts.length} unfinished lead{drafts.length > 1 ? "s" : ""}. Resume to continue
-        where you left off — reminders escalate to your senior after two unanswered alerts.
-      </p>
-      <ul className="mt-3 space-y-2">
-        {drafts.slice(0, 5).map((draft) => (
+    <details className="group/drafts rounded-xl border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium hover:bg-slate-50 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <FileClock size={16} className="text-muted" aria-hidden />
+        My drafts
+        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-blue-700">{drafts.length}</span>
+        <ChevronDown size={16} className="ml-auto text-muted transition-transform group-open/drafts:rotate-180" aria-hidden />
+      </summary>
+      <ul className="max-h-[min(32dvh,18rem)] divide-y divide-border overflow-y-auto border-t border-border px-4">
+        {drafts.map((draft) => (
           <li
             key={draft.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/70 px-3 py-2 text-sm"
+            className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
           >
             <div>
               <p className="font-medium">
                 {draft.leadNumber}
-                <span className="ml-2 text-xs font-normal text-muted">Draft</span>
               </p>
               <p className="text-xs text-muted">
                 {draft.companyName || draft.customerName || "Untitled"}
@@ -67,7 +67,7 @@ export function LeadDraftRecoveryBanner({
                 prefetch={false}
                 className="btn-primary inline-flex h-9 items-center rounded-[10px] px-3 text-sm font-semibold text-white"
               >
-                Resume draft
+                Resume
               </Link>
               {onDiscard ? (
                 <Button type="button" tone="ghost" className="h-9 px-3 text-sm" onClick={() => onDiscard(draft.id)}>
@@ -78,7 +78,7 @@ export function LeadDraftRecoveryBanner({
           </li>
         ))}
       </ul>
-    </AlertCallout>
+    </details>
   );
 }
 
@@ -87,15 +87,12 @@ export function LeadDiscardedDraftList({ drafts }: { drafts: LeadDiscardedDraftS
     return (
       <section className="rounded-xl border border-border bg-card p-8 text-center">
         <p className="text-sm font-semibold">No discarded leads</p>
-        <p className="mt-1 text-xs text-muted">Discarded drafts will appear here for audit.</p>
       </section>
     );
   }
   return (
     <section className="rounded-xl border border-border bg-card p-4">
-      <p className="text-sm font-semibold">Discarded leads</p>
-      <p className="mt-1 text-xs text-muted">These records stay available for audit and are not resumable.</p>
-      <div className="mt-3 space-y-2">
+      <div className="space-y-2">
         {drafts.map((draft) => (
           <div
             key={draft.id}
@@ -104,7 +101,6 @@ export function LeadDiscardedDraftList({ drafts }: { drafts: LeadDiscardedDraftS
             <div>
               <p className="font-medium">
                 {draft.leadNumber}
-                <span className="ml-2 text-xs font-normal text-danger">Discarded</span>
               </p>
               <p className="text-xs text-muted">
                 {draft.companyName || draft.customerName || "Untitled"}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { Menu, Search } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationBell, type BellNote } from "@/components/notification-bell";
 import { DeskNavGreeting, DeskNavUserChip, DeskSignOutButton } from "@/components/desk-user-menu";
@@ -14,8 +14,6 @@ export function DeskTopbar({
   greetingLabel,
   dateLabel,
   userName,
-  sidebarCollapsed,
-  onToggleSidebar,
   onOpenMenu,
 }: {
   items: { href: string; label: string; group: string }[];
@@ -24,8 +22,6 @@ export function DeskTopbar({
   greetingLabel: string;
   dateLabel: string;
   userName: string;
-  sidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
   onOpenMenu: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -34,18 +30,14 @@ export function DeskTopbar({
     : [];
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:gap-4 lg:px-8">
+    <header className="sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 lg:gap-4 lg:px-8">
       <button
         type="button"
-        className="cursor-pointer grid size-10 shrink-0 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg)] lg:hidden"
+        className="cursor-pointer grid size-9 shrink-0 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg)] lg:hidden"
         onClick={onOpenMenu}
         aria-label="Open navigation menu"
       >
         <Menu className="size-5" strokeWidth={1.7} />
-      </button>
-
-      <button type="button" className="hidden size-10 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg)] lg:grid" onClick={onToggleSidebar} aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} title={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}>
-        {sidebarCollapsed ? <PanelLeftOpen className="size-5" strokeWidth={1.7} /> : <PanelLeftClose className="size-5" strokeWidth={1.7} />}
       </button>
 
       <div className="flex min-w-0 shrink-0 items-center gap-3 lg:gap-4">
@@ -56,13 +48,13 @@ export function DeskTopbar({
       </div>
 
       <div className="relative ml-auto hidden w-[260px] lg:block xl:w-[300px]">
-        <Search className="pointer-events-none absolute top-2.5 left-3 size-[18px] text-[var(--ink-muted)]" strokeWidth={1.7} />
+        <Search className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-3 size-[18px] text-[var(--ink-muted)]" strokeWidth={1.7} />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Find a page"
           aria-label="Find a page"
-          className="h-10 w-full rounded-lg border border-transparent bg-[var(--bg)] pr-3 pl-10 text-sm text-[var(--ink)] outline-none transition focus-visible:border-[var(--border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
+          className="h-9 w-full rounded-lg border border-transparent bg-[var(--bg)] pr-3 pl-10 text-sm text-[var(--ink)] outline-none transition focus-visible:border-[var(--border)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
         />
         {query.trim() ? (
           <div className="absolute top-12 right-0 left-0 z-10 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-md">

@@ -1,3 +1,10 @@
+import { TransferLeadForm } from "@/components/leads/transfer-lead-form";
+import { canTransferLead, isRecipient, hasLeadControl } from "@/modules/leads/access";
+import { transferOptions } from "@/modules/leads/transfer";
+import { SaveLead } from "@/components/leads/lead-view-tools";
+import { LeadWork } from "@/components/leads/lead-work";
+import { listLeadTaskAssignees, listLeadWork } from "@/modules/leads/work";
+import { isOpenLeadStatus } from "@/modules/leads/follow-up";
 import { LeadSections } from "@/components/leads/lead-sections";
 import { parseSpecifications } from "@/modules/leads/parse-specifications";
 import { CreateDialog } from "@/components/create-dialog";
@@ -296,14 +303,19 @@ export default async function LeadDetailPage({
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
   const { id } = await params;
-  const lead = await leadDetail(id, plantIds);
+  const lead = await leadDetail(id, plantIds, session);
   if (!lead) notFound();
+  const canControl = hasLeadControl(session, lead);
+  const received = isRecipient(session, lead);
+  const canManage = canControl && (received || session.permissions.has("lead.manage"));
+  const canTransfer = canManage && canTransferLead(session, lead) && !["DRAFT", "DISCARDED"].includes(lead.status);
+  const recipients = canTransfer ? await transferOptions(lead.plantId, lead.createdById, lead.transfers.map(row => row.userId)) : [];
 
   /** Success create already raised quote ± SO — detail is read-only for conversion CTAs. */
   const dealClosed = Boolean(lead.salesOrder) || lead.status === "CONVERTED";
   const canConvert =
     !dealClosed &&
-    session.permissions.has("lead.convert") &&
+    (canControl && (received || session.permissions.has("lead.convert"))) &&
     leadCanConvert(lead.status) &&
     lead.items.length > 0;
   const fulfillmentPreviewStatuses = [
@@ -317,23 +329,31 @@ export default async function LeadDetailPage({
     fulfillmentPreviewStatuses.includes(
       lead.status as (typeof fulfillmentPreviewStatuses)[number],
     ) &&
-    (session.permissions.has("lead.manage") ||
-      session.permissions.has("lead.convert"));
+    (canManage ||
+      (canControl && (received || session.permissions.has("lead.convert"))));
   const needsSalesProducts = canConvert || showFulfillmentPreview;
   const showLeadPipelineActions =
     !dealClosed &&
-    (session.permissions.has("lead.manage") ||
-      session.permissions.has("lead.verify") ||
-      session.permissions.has("lead.convert"));
+    (canManage ||
+      (canControl && (received || session.permissions.has("lead.verify"))) ||
+      (canControl && (received || session.permissions.has("lead.convert"))));
   const canManageQuotations =
-    !dealClosed && session.permissions.has("lead.manage");
+    !dealClosed && canManage;
   const canApproveQuotations =
     !dealClosed && session.permissions.has("quotation.approve");
 
-  const [sentQuotations, salesProducts, categories] = await Promise.all([
+  const published = !["DRAFT", "DISCARDED"].includes(lead.status);
+  const canSchedule = session.permissions.has("dashboard.view");
+  const taskAssignees = canSchedule && canManage && published && isOpenLeadStatus(lead.status)
+    ? await listLeadTaskAssignees(session, lead.plantId) : [];
+  const [sentQuotations, salesProducts, categories, saved, work] = await Promise.all([
     listSentQuotationsForLead(lead.id, plantIds),
     needsSalesProducts ? listSalesOrderProducts(plantIds) : Promise.resolve([]),
     listCategories(plantIds),
+    published ? prisma.savedLead.findUnique({
+      where: { userId_leadId: { userId: session.userId, leadId: id } }, select: { leadId: true },
+    }) : null,
+    published && canSchedule ? listLeadWork(id, lead.plantId, session.userId, isAdminSession(session)) : [],
   ]);
 
   const productStock: Record<string, number> = {};
@@ -516,9 +536,9 @@ export default async function LeadDetailPage({
     return final ? formatPrice(final) : "—";
   };
   const canEditCustomer =
-    session.permissions.has("lead.manage") && lead.status !== "DRAFT";
+    canManage && lead.status !== "DRAFT";
   const canEditRequestedItems =
-    session.permissions.has("lead.manage") &&
+    canManage &&
     (lead.result ?? "PENDING").toUpperCase() === "PENDING" &&
     lead.status !== "CONVERTED" &&
     !lead.salesOrder;
@@ -658,16 +678,22 @@ export default async function LeadDetailPage({
   }));
 
   return (
-    <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5">
+    <div className="mx-auto w-full max-w-[min(100%,1680px)] break-words space-y-3 rounded-xl bg-[var(--detail-bg)] p-3 sm:p-5 max-lg:has-[[data-lead-activity-bar]]:pr-7">
       <DeskPageLabel label={lead.leadNumber} />
       <LeadDetailHeader
         leadNumber={lead.leadNumber}
+        customerName={contactName}
+        company={companyName}
+        owner={lead.assignee?.name ?? "Unassigned"}
+        phone={lead.phoneNormalized || lead.phone}
+        email={lead.email}
+        bookmark={published && <SaveLead id={lead.id} number={lead.leadNumber} saved={Boolean(saved)} />}
         status={lead.status}
         source={lead.source}
         priority={lead.priority}
         createdAt={lead.createdAt}
         salesOrder={lead.salesOrder}
-        canResumeDraft={session.permissions.has("lead.manage") && lead.status === "DRAFT"}
+        canResumeDraft={canManage && lead.status === "DRAFT" && lead.createdById === session.userId}
         resumeHref={
           lead.status === "DRAFT"
             ? `/leads/new?draftId=${encodeURIComponent(lead.id)}`
@@ -721,16 +747,23 @@ export default async function LeadDetailPage({
             />
           </LeadQuotationsDialog>
         </Suspense>
+        {canTransfer && (
+          <CreateDialog label="Transfer lead" title="Transfer lead" secondary>
+            <TransferLeadForm leadId={lead.id} leadNumber={lead.leadNumber} employees={recipients}
+              updatedAt={lead.updatedAt.toISOString()} previousCount={lead.transfers.length} />
+          </CreateDialog>
+        )}
+        {lead.transfers.length > 0 && <span className="self-center text-sm text-muted">Transferred to {lead.transfers.map(row => row.user.name).join(", ")}</span>}
         {showLeadPipelineActions ? (
           <LeadDetailActions
             leadId={lead.id}
             status={lead.status}
             orderType={lead.orderType}
             canVerify={
-              session.permissions.has("lead.verify") &&
+              (canControl && (received || session.permissions.has("lead.verify"))) &&
               leadCanVerify(lead.status)
             }
-            canManage={session.permissions.has("lead.manage")}
+            canManage={canManage}
             canConvert={canConvert}
             showFulfillmentPreview={showFulfillmentPreview}
             productStock={needsSalesProducts ? productStock : undefined}
@@ -939,6 +972,9 @@ export default async function LeadDetailPage({
           ) : null}
         </CreateDialog>
       </div>
+      {published && <LeadWork leadId={lead.id} key={lead.id} items={work} taskAssignees={taskAssignees} clientEmail={lead.email}
+        canManage={canManage} canSchedule={canSchedule}
+        open={isOpenLeadStatus(lead.status)} />}
       <LeadSections
         count={lead.items.length}
         history={

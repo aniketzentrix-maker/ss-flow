@@ -483,7 +483,7 @@ export function LeadEditForm({
           <button
             type="submit"
             disabled={!canEditCustomer || saving}
-            className="inline-flex h-11 items-center justify-center rounded-[10px] bg-info px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn-primary"
           >
             {saving ? "Saving…" : "Save customer details"}
           </button>
@@ -503,7 +503,7 @@ export function LeadEditForm({
           <div className="mb-3 flex flex-wrap justify-end">
             <Link
               href={`/leads/${leadId}/add-product`}
-              className="inline-flex h-9 items-center justify-center rounded-[10px] bg-info px-4 text-sm font-semibold text-white transition hover:opacity-90"
+              className="btn-primary"
             >
               Add product
             </Link>

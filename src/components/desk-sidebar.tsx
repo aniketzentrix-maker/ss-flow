@@ -15,8 +15,8 @@ import {
   type SidebarBlock,
 } from "@/lib/desk-nav-ui";
 
-const SIDEBAR_WIDTH = 235;
-const SIDEBAR_COLLAPSED_WIDTH = 76;
+const SIDEBAR_WIDTH = 248;
+const SIDEBAR_COLLAPSED_WIDTH = 56;
 const ICON_STROKE = 1.75;
 
 function groupOpenByPath(pathname: string, groupId: string, hrefs: string[]) {
@@ -79,9 +79,10 @@ export function DeskSidebar({
 
   function toggleGroup(groupId: string, hrefs: string[]) {
     const open = isGroupOpen(groupId, hrefs);
+    if (collapsed) onToggleCollapse();
     setGroupToggles((prev) => ({
       ...prev,
-      [groupId]: { path: pathname, open: !open },
+      [groupId]: { path: pathname, open: collapsed || !open },
     }));
   }
 
@@ -148,7 +149,7 @@ export function DeskSidebar({
           prefetch={false}
           aria-current={active ? "page" : undefined}
           onClick={handleNav}
-          className={`flex h-9 items-center rounded-[10px] pl-10 pr-3 text-[13px] font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${
+          className={`flex h-9 items-center rounded-md pl-9 pr-3 text-sm font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${
             active
               ? "bg-[var(--sb-nested-active)] font-semibold text-[var(--sb-active)]"
               : "text-[var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[var(--sb-text-strong)]"
@@ -166,7 +167,7 @@ export function DeskSidebar({
         aria-current={active ? "page" : undefined}
         title={collapsed ? label : undefined}
         onClick={handleNav}
-        className={`flex h-10 items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${collapsed ? "justify-center" : ""} ${
+        className={`flex h-9 items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${collapsed ? "justify-center" : ""} ${
           active
             ? "bg-[var(--sb-active)] font-semibold text-[var(--sb-active-text)] shadow-sm"
             : "text-[var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[var(--sb-text-strong)]"
@@ -188,24 +189,7 @@ export function DeskSidebar({
       </Link>
     );
 
-    if (!collapsed) return link;
-
-    return (
-      <div key={href} className="group/sidebar-item relative">
-        {link}
-        <div className="pointer-events-none absolute top-0 left-full z-[70] ml-3 w-56 -translate-x-1 opacity-0 transition-all duration-150 group-hover/sidebar-item:translate-x-0 group-hover/sidebar-item:opacity-100">
-          <div className="rounded-[18px] border border-[#355985] border-l-4 border-l-[#f2b735] bg-[#10284d] px-4 py-3 text-white shadow-[0_14px_30px_rgba(16,40,77,0.28)]">
-            <div className="flex items-center gap-2 text-[16px] font-bold">
-              <Icon className="size-[18px] shrink-0" strokeWidth={2} aria-hidden />
-              <span className="truncate">{label}</span>
-            </div>
-            <Link href={href} prefetch={false} onClick={handleNav} className="pointer-events-auto mt-2 block text-[13px] font-semibold text-white/95 hover:text-white">
-              Open {label}
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
+    return link;
   }
 
   type NavBlockEntry =
@@ -235,7 +219,7 @@ export function DeskSidebar({
         if (entry.kind === "link") {
           return renderLink(entry.item.href, entry.item.label);
         }
-        const open = isGroupOpen(entry.block.id, entry.block.hrefs);
+        const open = !collapsed && isGroupOpen(entry.block.id, entry.block.hrefs);
         const GroupIcon =
           SIDEBAR_GROUP_ICONS[entry.block.id] ?? NAV_ICONS[entry.groupItems[0]!.href] ?? Factory;
         const groupActive = entry.groupItems.some((item) => isActive(item.href));
@@ -246,7 +230,7 @@ export function DeskSidebar({
               aria-expanded={open}
               onClick={() => toggleGroup(entry.block.id, entry.block.hrefs)}
               title={collapsed ? entry.block.label : undefined}
-              className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${collapsed ? "justify-center" : ""} ${
+              className={`flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${collapsed ? "justify-center" : ""} ${
                 groupActive
                   ? "bg-[var(--sb-active)] font-semibold text-[var(--sb-active-text)] shadow-sm"
                   : "text-[var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[var(--sb-text-strong)]"
@@ -280,40 +264,31 @@ export function DeskSidebar({
   );
 
   const brandBlock = (
-    <div className={`shrink-0 pb-3 pt-4 ${collapsed ? "px-2" : "px-3"}`}>
+    <div className={`shrink-0 border-b border-white/10 ${collapsed ? "flex flex-col items-center gap-1 px-1.5 py-2" : "flex h-[60px] items-center gap-2 pl-3 pr-12 lg:pr-3"}`}>
       <Link
         href="https://ss-metals-ruby.vercel.app/"
         target="_blank"
         rel="noopener noreferrer"
-        className={`flex items-center gap-2.5 transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)] ${collapsed ? "justify-center" : ""}`}
+        className="flex min-w-0 flex-1 items-center gap-2.5 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sb-active)]"
       >
-        <div className="relative size-10 shrink-0 overflow-hidden rounded-[10px] bg-white/5 ring-1 ring-white/10">
+        <div className="relative size-8 shrink-0 overflow-hidden rounded-md bg-white/5 ring-1 ring-white/10">
           <Image
             src={`/brand/${SS_METALS_LETTERHEAD.logoFile}`}
             alt="SS Metals"
-            width={40}
-            height={40}
+            width={32}
+            height={32}
             priority
             className="size-full object-contain"
           />
         </div>
         <div className={collapsed ? "sr-only" : "min-w-0 flex-1"}>
-          <span className="block text-[15px] font-bold leading-tight tracking-[0.04em] text-[var(--sb-text-strong)]">
+          <span className="block truncate text-sm font-semibold text-[var(--sb-text-strong)]">
             {SS_METALS_LETTERHEAD.companyName}
-          </span>
-          <span className="mt-1 block font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.1em] text-[var(--sb-label)]">
-            EST. 1987 · MORADABAD
           </span>
         </div>
       </Link>
-      {!collapsed ? <div
-        className="mt-3.5 h-px w-full"
-        style={{ background: "linear-gradient(90deg, transparent, var(--sb-divider), transparent)" }}
-        aria-hidden
-      /> : null}
-      <button type="button" onClick={onToggleCollapse} className="mt-3 hidden h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] text-[var(--sb-text)] transition-colors hover:bg-[var(--sb-hover)] lg:flex" aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} title={collapsed ? "Expand navigation" : "Collapse navigation"}>
+      <button type="button" onClick={onToggleCollapse} className="hidden size-8 shrink-0 place-items-center rounded-md text-[var(--sb-text)] hover:bg-[var(--sb-hover)] focus-visible:outline-2 focus-visible:outline-[var(--sb-active)] lg:grid" aria-expanded={!collapsed} aria-controls="desktop-navigation" aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} title={collapsed ? "Expand navigation" : "Collapse navigation"}>
         {collapsed ? <PanelLeftOpen className="size-[18px]" strokeWidth={ICON_STROKE} /> : <PanelLeftClose className="size-[18px]" strokeWidth={ICON_STROKE} />}
-        <span className={collapsed ? "sr-only" : "text-xs font-medium"}>Collapse</span>
       </button>
     </div>
   );
@@ -321,10 +296,10 @@ export function DeskSidebar({
   const aside = (
     <aside
       style={{ width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH }}
-      className="flex h-full shrink-0 flex-col overflow-visible rounded-r-[18px] bg-[var(--sb-bg)] text-[var(--sb-text)] shadow-[4px_0_24px_rgba(16,40,77,0.18)]"
+      className="flex h-full shrink-0 flex-col overflow-hidden border-e border-white/10 bg-[var(--sb-bg)] text-[var(--sb-text)] transition-[width] duration-200 motion-reduce:transition-none"
     >
       {brandBlock}
-      <nav className={`sidebar-scroll flex min-h-0 flex-1 flex-col px-2 pb-4 ${collapsed ? "overflow-visible" : "overflow-y-auto"}`}>
+      <nav aria-label="Workspace navigation" className="sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2">
         {navBody}
       </nav>
     </aside>
@@ -332,7 +307,7 @@ export function DeskSidebar({
 
   return (
     <>
-      <div className="sticky top-0 z-20 hidden h-screen shrink-0 lg:flex">{aside}</div>
+      <div id="desktop-navigation" className="sticky top-0 z-20 hidden h-dvh shrink-0 lg:flex">{aside}</div>
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button

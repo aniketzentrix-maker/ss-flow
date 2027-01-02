@@ -7,16 +7,22 @@ import { listLeadFormCustomers, listLeadFormEmployees, listUoms } from "@/lib/qu
 import { leadProductCatalog } from "@/modules/leads/queries";
 import { getLeadDraft, listMyLeadDrafts } from "@/modules/leads/draft-commands";
 
+function measureLeadLoad(stage: string) {
+  if (process.env.NODE_ENV !== "development" && process.env.LEAD_NEW_PERF !== "1") return;
+  const start = performance.now();
+  return (detail = "") => console.info(`[perf] /leads/new ${stage}=${Math.round(performance.now() - start)}ms${detail}`);
+}
+
 function NewLeadFormFallback() {
   return (
     <div
       aria-label="Loading new lead form"
       aria-busy="true"
-      className="animate-pulse space-y-5"
+      className="animate-pulse space-y-3"
     >
-      <div className="h-40 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
+      <div className="h-12 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
       <div className="h-64 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
-      <div className="h-52 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
+      <div className="h-14 rounded-[14px] border border-[var(--detail-border)] bg-[var(--surface)]" />
     </div>
   );
 }
@@ -28,7 +34,7 @@ async function NewLeadFormReady({
   session: SessionUser;
   draftId?: string;
 }) {
-  const dataStart = performance.now();
+  const finishLoading = measureLeadLoad("data");
   const [customers, employees, catalog, uoms, myDrafts, resumed] = await Promise.all([
     listLeadFormCustomers(session.plantIds),
     listLeadFormEmployees(session.plantIds),
@@ -40,9 +46,13 @@ async function NewLeadFormReady({
       : Promise.resolve(null),
   ]);
 
-  if (process.env.NODE_ENV === "development" || process.env.LEAD_NEW_PERF === "1") {
-    console.info(
-      `[perf] /leads/new data=${Math.round(performance.now() - dataStart)}ms products=${catalog.products.length} customers=${customers.length} employees=${employees.length}`,
+  finishLoading?.(` products=${catalog.products.length} customers=${customers.length} employees=${employees.length}`);
+
+  if (draftId && !resumed?.isOwner) {
+    return (
+      <DeskFormPage title="Draft unavailable" detail="This draft could not be opened. Check your drafts and try again." backHref="/leads">
+        <p role="alert">Only your active drafts can be resumed.</p>
+      </DeskFormPage>
     );
   }
 
@@ -53,17 +63,14 @@ async function NewLeadFormReady({
 
   return (
     <DeskFormPage
-      title={resumed ? `Resume draft ${resumed.leadNumber}` : "New lead"}
-      detail={
-        resumed
-          ? "Continuing your autosaved incomplete lead."
-          : "Record a visit, call, or referral enquiry."
-      }
+      title={resumed ? `Resume draft ${resumed.leadNumber}` : "Create lead"}
+      compact
       backHref="/leads"
       boxed={false}
       wide
     >
       <LeadCreateForm
+        key={resumed?.id ?? "new"}
         customers={customers}
         employees={employees}
         defaultAssigneeId={session.employeeId ?? ""}
@@ -98,14 +105,12 @@ export default async function NewLeadPage({
 }: {
   searchParams: Promise<{ draftId?: string }>;
 }) {
-  const pageStart = performance.now();
+  const finishAuth = measureLeadLoad("auth");
   const session = await requirePage("lead.manage");
   const params = await searchParams;
   const draftId = params.draftId?.trim() || undefined;
 
-  if (process.env.NODE_ENV === "development" || process.env.LEAD_NEW_PERF === "1") {
-    console.info(`[perf] /leads/new auth=${Math.round(performance.now() - pageStart)}ms`);
-  }
+  finishAuth?.();
 
   return (
     <Suspense fallback={<NewLeadFormFallback />}>

@@ -6,7 +6,6 @@ import {
   applySharedMmGaugeUnit,
   formatThicknessMm,
   gaugeInputToThicknessMm,
-  gaugeLabel,
   gaugeOptionLabel,
   gaugeToThicknessMm,
   parseGaugeNumber,
@@ -37,6 +36,7 @@ export function LeadWidthField({
   onSpecsChange,
   onSharedUnitChange,
   canManageProducts,
+  draftOnly = false,
   categoryId,
   parentProductId,
   disabled,
@@ -49,6 +49,7 @@ export function LeadWidthField({
   /** Notifies parent of converted thickness mm when shared unit changes. */
   onSharedUnitChange?: (thicknessMm: string) => void;
   canManageProducts: boolean;
+  draftOnly?: boolean;
   categoryId?: string;
   parentProductId?: string;
   disabled?: boolean;
@@ -57,16 +58,11 @@ export function LeadWidthField({
     specs[THICKNESS_INPUT_UNIT_SPEC_KEY] === "gauge" ? "gauge" : "mm";
   const gaugeRaw = specs[WIDTH_GAUGE_SPEC_KEY] ?? "";
   const mmValue = specs.width ?? "";
-  const mmOptions = thicknessMmOptions(options);
+  const gaugeConversionOptions = thicknessMmOptions(options);
   const gaugeOptions = COMMON_GAUGES.map((gauge) => ({
     value: String(gauge),
     label: gaugeOptionLabel(gauge),
   }));
-
-  const convertedFromGauge =
-    unit === "gauge" && gaugeRaw ? gaugeInputToThicknessMm(gaugeRaw) : null;
-  const gaugeFromMm =
-    unit === "mm" && mmValue.trim() ? thicknessInputToGauge(mmValue) : null;
 
   function setUnit(next: ThicknessInputUnit) {
     const nextSpecs = applySharedMmGaugeUnit(specs, next, thicknessOptions, options);
@@ -113,7 +109,7 @@ export function LeadWidthField({
       return;
     }
     const exactMm = formatThicknessMm(mm);
-    const catalog = snapThicknessToOptions(mm, mmOptions);
+    const catalog = snapThicknessToOptions(mm, gaugeConversionOptions);
     onSpecsChange({
       ...specs,
       [WIDTH_GAUGE_SPEC_KEY]: String(parseGaugeNumber(raw) ?? raw.trim()),
@@ -152,61 +148,46 @@ export function LeadWidthField({
             value={mmValue}
             disabled={disabled}
             onChange={(val) => applyMmWidth(val)}
-            options={mmOptions}
-            canCreate={canManageProducts}
+            options={options}
+            canCreate={canManageProducts || draftOnly} draftOnly={draftOnly}
             categoryId={categoryId}
             productId={parentProductId}
             ariaLabel="Width in mm"
             placeholder="Select or type mm…"
           />
-          {gaugeFromMm != null ? (
-            <p className="text-xs text-muted">
-              Gauge{" "}
-              <span className="font-semibold text-foreground">{gaugeLabel(gaugeFromMm)}</span>
-            </p>
-          ) : null}
         </div>
       ) : (
-        <div className="space-y-2">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <select
-              className={fieldClass}
-              disabled={disabled}
-              aria-label="Select width gauge from Farma chart"
-              value={
-                COMMON_GAUGES.some((g) => String(g) === gaugeRaw.replace(/^(swg|gauge)\s*/i, ""))
-                  ? gaugeRaw.replace(/^(swg|gauge)\s*/i, "")
-                  : ""
-              }
-              onChange={(event) => applyGauge(event.target.value)}
-            >
-              <option value="">Select gauge…</option>
-              {gaugeOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <input
-              className={fieldClass}
-              type="number"
-              min={8}
-              max={30}
-              step={1}
-              disabled={disabled}
-              aria-label="Type width gauge number"
-              placeholder="Or type gauge…"
-              value={gaugeRaw.replace(/^(swg|gauge)\s*/i, "")}
-              onChange={(event) => applyGauge(event.target.value)}
-            />
-          </div>
-          {convertedFromGauge != null ? (
-            <p className="text-xs text-muted">
-              <span className="font-semibold text-foreground">
-                {formatThicknessMm(convertedFromGauge)} mm
-              </span>
-            </p>
-          ) : null}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <select
+            className={fieldClass}
+            disabled={disabled}
+            aria-label="Select width gauge from Farma chart"
+            value={
+              COMMON_GAUGES.some((g) => String(g) === gaugeRaw.replace(/^(swg|gauge)\s*/i, ""))
+                ? gaugeRaw.replace(/^(swg|gauge)\s*/i, "")
+                : ""
+            }
+            onChange={(event) => applyGauge(event.target.value)}
+          >
+            <option value="">Select gauge…</option>
+            {gaugeOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <input
+            className={fieldClass}
+            type="number"
+            min={8}
+            max={30}
+            step={1}
+            disabled={disabled}
+            aria-label="Type width gauge number"
+            placeholder="Or type gauge…"
+            value={gaugeRaw.replace(/^(swg|gauge)\s*/i, "")}
+            onChange={(event) => applyGauge(event.target.value)}
+          />
         </div>
       )}
     </div>

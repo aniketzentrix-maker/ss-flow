@@ -24,6 +24,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   return (
     <DeskShell
       {...shell}
+      workspace="shop"
       sidebarBlocks={qcOnly ? SHOP_QC_SIDEBAR_BLOCKS : sidebarBlocksFromItems(shell.items)}
     >
       {children}

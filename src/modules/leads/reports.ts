@@ -1,8 +1,11 @@
+import { leadScope } from "@/modules/leads/access";
+import type { SessionUser } from "@/lib/auth/session";
 import { prisma } from "@/db";
 import { lostReasonLabel } from "@/modules/leads/lost-reason";
 
 export type LeadReportInput = {
   plantIds: string[];
+  session?: SessionUser;
   assigneeId?: string;
   from?: Date;
   to?: Date;
@@ -10,6 +13,7 @@ export type LeadReportInput = {
 
 function leadWhere(input: LeadReportInput) {
   return {
+    ...(input.session ? leadScope(input.session) : {}),
     plantId: { in: input.plantIds },
     deletedAt: null,
     ...(input.assigneeId ? { assigneeId: input.assigneeId } : {}),

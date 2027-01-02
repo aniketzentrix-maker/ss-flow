@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { farmaInches, inchDimensionDisplayParts } from "./dimension-units";
+import { buildLeadItemSizeColumn, buildLeadItemLineSpecSummary } from "@/modules/leads/quotations/line-description";
+import { calculateLeadItemWeightKg } from "@/modules/leads/estimate-item-weight";
 import {
-  cutProfileIsOther,
-  cutProfileNeedsRemarks,
   extractDesignFileIds,
   fieldIsVisible,
   findBestVariantForSpecs,
   invalidNumericSpecFields,
   isAllowedDesignFile,
   isAllowedDimensionSpecValue,
+  isWidthMmSuggestion,
   isConfigurableSpecPlaceholder,
   isProductComingSoon,
-  LASER_CUT_PROFILE_OPTIONS,
   missingRequiredSpecFields,
   normalizePricingSpecValue,
   pricingFieldKeys,
@@ -384,33 +385,42 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
   assert.ok(laser);
   const cutProfileField = laser.fields.find((field) => field.key === "cutProfile");
   assert.ok(cutProfileField);
-  assert.equal(cutProfileField.allowCreate, false);
-  assert.equal(cutProfileField.placeholder, "Select Cut Profile...");
-  assert.deepEqual(cutProfileField.options, [...LASER_CUT_PROFILE_OPTIONS]);
-  assert.equal(LASER_CUT_PROFILE_OPTIONS.length, 13);
-  assert.ok(LASER_CUT_PROFILE_OPTIONS.includes("Other"));
+  assert.equal(cutProfileField.type, "text");
+  assert.equal(cutProfileField.placeholder, "Type cut profile name…");
+  assert.equal(cutProfileField.required, true);
 
   const otherField = laser.fields.find((field) => field.key === "cutProfileOther");
-  assert.ok(otherField);
-  assert.equal(otherField.required, true);
-  assert.equal(otherField.pricing, false);
-  assert.equal(fieldIsVisible(otherField, { cutProfile: "Round Hole" }), false);
-  assert.equal(fieldIsVisible(otherField, { cutProfile: "Other" }), true);
-  assert.equal(cutProfileIsOther("Other"), true);
+  assert.equal(otherField, undefined);
 
   const remarksField = laser.fields.find((field) => field.key === "cutProfileRemarks");
-  assert.ok(remarksField);
-  assert.equal(remarksField.pricing, false);
-  assert.equal(
-    fieldIsVisible(remarksField, { cutProfile: "Round Hole" }),
-    false,
+  assert.equal(remarksField, undefined);
+
+  const designFilesField = laser.fields.find((field) => field.key === "designFiles");
+  assert.ok(designFilesField);
+  assert.equal(designFilesField.type, "file");
+  assert.equal(designFilesField.required, true);
+
+  assert.deepEqual(
+    missingRequiredSpecFields(laser, {
+      grade: "304",
+      thickness: "1",
+      finish: "2B",
+      cutProfile: "Round Hole",
+      dimensions: "100x100",
+    }),
+    ["Design drawing / image"],
   );
-  assert.equal(
-    fieldIsVisible(remarksField, { cutProfile: "Custom Profile" }),
-    true,
+  assert.deepEqual(
+    missingRequiredSpecFields(laser, {
+      grade: "304",
+      thickness: "1",
+      finish: "2B",
+      cutProfile: "Round Hole",
+      dimensions: "100x100",
+      designFileIds: ["file-1"] as unknown as string,
+    }),
+    [],
   );
-  assert.equal(cutProfileNeedsRemarks("Multiple Hole Pattern"), true);
-  assert.equal(cutProfileNeedsRemarks("Oval Slot"), false);
 
   assert.deepEqual(pricingFieldKeys(laser, {
     grade: "304",
@@ -418,24 +428,15 @@ test("Laser Cut Farma and Semi Finish expose pricing keys; Semi Finish stays com
     finish: "2B",
     cutProfile: "Round Hole",
     dimensions: "100x100",
-    designReference: "DRW-1",
-  }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
-
-  assert.deepEqual(pricingFieldKeys(laser, {
-    grade: "304",
-    thickness: "1",
-    finish: "2B",
-    cutProfile: "Custom Profile",
-    cutProfileRemarks: "extra holes near rim",
-    dimensions: "100x100",
-    designReference: "DRW-1",
-  }), ["grade", "thickness", "finish", "cutProfile", "dimensions", "designReference"]);
+  }), ["grade", "thickness", "finish", "cutProfile", "dimensions"]);
 });
 
 test("design file type and size rules accept drawings and reject others", () => {
-  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "application/octet-stream", size: 1024 }), false);
+  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "application/octet-stream", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "part.dxf", type: "", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "part.dwg", type: "application/acad", size: 1024 }), true);
+  assert.equal(isAllowedDesignFile({ name: "nest.DWG", type: "application/x-autocad", size: 2048 }), true);
   assert.equal(isAllowedDesignFile({ name: "part.pdf", type: "application/pdf", size: 1024 }), false);
-  assert.equal(isAllowedDesignFile({ name: "part.dwg", type: "application/acad", size: 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "part.exe", type: "application/octet-stream", size: 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "huge.jpg", type: "image/jpeg", size: 11 * 1024 * 1024 }), false);
   assert.equal(isAllowedDesignFile({ name: "sketch.png", type: "image/png", size: 2048 }), true);
@@ -500,4 +501,37 @@ test("Wire square cross section requires sizeMm instead of wire diameter", () =>
     }),
     [],
   );
+});
+
+test("Farma mm inputs match inch prices and piece weight independently", () => {
+  const config = resolveProductFieldConfig({ sku: "SSM-MFG-FARMA", name: "Farma" });
+  assert.ok(config);
+  const catalog = { grade: "304", finish: "2B", thickness: "0.9", length: "11.5", breadth: "7" };
+  const variants = [{ id: "blank", sellingPrice: "120", uom: "PCS", specs: catalog }];
+  for (const key of ["length", "breadth"] as const) {
+    const mm = key === "length" ? "292.1" : "177.8";
+    const specs = {
+      ...catalog,
+      [key]: farmaInches(mm),
+      [`${key}EnteredMm`]: mm,
+      [`${key}InputUnit`]: "mm",
+    };
+    assert.equal(specs[key], catalog[key]);
+    const item = { parentProduct: { name: "Farma" }, specifications: specs };
+    const expected = key === "length" ? "292.1 mm × 7 inch" : "11.5 inch × 177.8 mm";
+    assert.equal(buildLeadItemSizeColumn(item), expected);
+    assert.ok(buildLeadItemLineSpecSummary(item).includes(expected));
+    assert.equal(inchDimensionDisplayParts(key, specs, { catalogUnit: "inch" })?.converted, mm + " mm");
+    assert.equal(resolveExactPricedVariant(variants, specs, config).variant?.id, "blank");
+    const weight = calculateLeadItemWeightKg({ configId: "farma", quantity: "100", uom: "PCS", specs });
+    assert.equal(weight.status, "calculated");
+    assert.equal(weight.totalWeightKg, "36.692");
+  }
+  for (const invalid of ["", "0", "-1", "abc", "Infinity"]) assert.equal(farmaInches(invalid), "");
+});
+
+test("width mm suggestions start at 1000 without changing dimension validation", () => {
+  const values = ["0.3", "6", "999.99", "1000", "1250 mm", "1500", "custom"];
+  assert.deepEqual(values.filter(isWidthMmSuggestion), ["1000", "1250 mm", "1500"]);
+  assert.equal(isAllowedDimensionSpecValue("0.3"), true);
 });

@@ -1,3 +1,4 @@
+import { leadScope } from "@/modules/leads/access";
 import path from "node:path";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { requireAnyPermission, requirePermission, plantIdsForSession } from "@/lib/access";
@@ -166,7 +167,10 @@ export async function GET(request: Request) {
     if (!id) throw new AppError(400, "VALIDATION", "Design file ID is required.");
 
     const record = await prisma.leadDesignFile.findFirst({
-      where: { id, plantId: { in: plantIds } },
+      where: { id, plantId: { in: plantIds }, OR: [
+        { leadItem: { lead: leadScope(session) } },
+        { leadItemId: null, uploadedById: session.userId },
+      ] },
     });
     if (!record) throw new AppError(404, "NOT_FOUND", "Design file not found.");
 

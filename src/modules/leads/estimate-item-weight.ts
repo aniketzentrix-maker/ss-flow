@@ -1,5 +1,5 @@
 import { gaugeInputToThicknessMm } from "@/lib/domain/sheet-gauge";
-import { inchInputToMm } from "@/lib/domain/dimension-units";
+import { cmInputToMm, inchInputToMm } from "@/lib/domain/dimension-units";
 import { normalizeUom } from "@/lib/domain/uom";
 import {
   MM_PER_INCH,
@@ -83,6 +83,38 @@ function isSquareCrossSection(specs: Record<string, string>): boolean {
 
 function pieceLengthMm(specs: Record<string, string>): number | null {
   return parsePositive(specs.length) ?? parsePositive(specs.cutLengthMm);
+}
+
+/**
+ * Required dimensions for Laser Cut Farma — canonical store is mm
+ * (mm / cm / inch toggle on the lead form).
+ */
+function requiredDimensionsMm(specs: Record<string, string>): number | null {
+  const fromMain =
+    parsePositive(specs.dimensionsConvertedMm) ?? parsePositive(specs.dimensions);
+  if (fromMain != null) return fromMain;
+
+  const unit = (specs.dimensionsInputUnit ?? "").trim().toLowerCase();
+  if (unit === "inch" && specs.dimensionsInch) {
+    return inchInputToMm(specs.dimensionsInch);
+  }
+  if (unit === "cm" && specs.dimensionsCm) {
+    return cmInputToMm(specs.dimensionsCm);
+  }
+  return null;
+}
+
+/** Parse "100x150" / "100 × 150" style pairs already expressed in mm. */
+function parseDimensionsPairMm(raw: string | undefined | null): { a: number; b: number } | null {
+  if (raw == null || !String(raw).trim()) return null;
+  const match = String(raw)
+    .trim()
+    .match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)$/i);
+  if (!match) return null;
+  const a = Number(match[1]);
+  const b = Number(match[2]);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return null;
+  return { a, b };
 }
 
 function roundRodUnitKg(specs: Record<string, string>): number | null {
@@ -303,7 +335,24 @@ function estimateWithDimensions(
       unitKg = sheetPlateWeightKg(w, l, t);
       usedBrochureFormula = true;
     }
-  } else if (config === "farma" || config === "laser_cut_farma") {
+  } else if (config === "laser_cut_farma") {
+    // Lead form: Required dimensions (mm/cm/inch) + thickness → weight.
+    // Single size → circle formula (diameter). "A x B" → sheet-blank (mm × mm).
+    const t = thicknessMm(specs);
+    if (t != null) {
+      const pair = parseDimensionsPairMm(specs.dimensions);
+      if (pair) {
+        unitKg = sheetBlankWeightKg(pair.a, pair.b, t);
+        usedBrochureFormula = true;
+      } else {
+        const sizeMm = requiredDimensionsMm(specs);
+        if (sizeMm != null) {
+          unitKg = circleWeightKg(sizeMm, t);
+          usedBrochureFormula = true;
+        }
+      }
+    }
+  } else if (config === "farma") {
     const t = thicknessMm(specs);
     const w = widthMm(specs);
     const l = parsePositive(specs.length);

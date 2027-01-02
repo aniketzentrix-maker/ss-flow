@@ -1,41 +1,70 @@
 ﻿"use client";
 
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { Bookmark, Clipboard } from "lucide-react";
+import { Bookmark, Clipboard, Star } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "@/components/toast";
 import { usePost } from "@/components/use-post";
 import { LEAD_PRIORITIES, leadPriorityLabel } from "@/modules/leads/status";
 
-type SavedView = { name: string; query: string };
+import { leadViewQuery, type SavedView } from "@/modules/leads/views";
 
-export function SavedLeadViews({ userId }: { userId: string }) {
+type BrowserView = Pick<SavedView, "name" | "query">;
+
+export function SaveLead({ id, number, saved }: { id: string; number: string; saved: boolean }) {
+  const { pending, post } = usePost();
+  const label = saved ? "Remove from saved leads" : "Save lead";
+  return (
+    <button type="button" aria-pressed={saved} aria-label={label + " " + number} title={label}
+      disabled={pending} className="rounded p-1 text-slate-400 hover:bg-amber-50 hover:text-amber-600 aria-pressed:text-amber-500 disabled:opacity-50"
+      onKeyDown={event => event.stopPropagation()}
+      onClick={async event => {
+        event.stopPropagation();
+        const result = await post<{ saved: boolean }>("/api/v1/leads/saved", { leadId: id, saved: !saved }, { silent: true });
+        if (result) toast.success(result.saved ? "Lead saved." : "Removed from saved leads.");
+      }}>
+      <Star size={17} fill={saved ? "currentColor" : "none"} />
+    </button>
+  );
+}
+
+export function SavedLeadViews({ userId, views }: { userId: string; views: SavedView[] }) {
   const router = useRouter();
   const params = useSearchParams();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [views, setViews] = useState<SavedView[]>([]);
+  const [local, setLocal] = useState<BrowserView[]>([]);
+  const [importing, setImporting] = useState<BrowserView | null>(null);
+  const { post, pending } = usePost();
   const key = "lead-views:" + userId;
 
   function open() {
+    setImporting(null);
     try {
       const stored = JSON.parse(localStorage.getItem(key) ?? "[]");
-      setViews(stored.filter((view: SavedView) =>
+      setLocal(stored.filter((view: BrowserView) =>
         typeof view?.name === "string" && typeof view.query === "string"));
-      dialog.current?.showModal();
     } catch {
-      toast.error("Could not load saved views in this browser.");
+      toast.error("Could not load older browser views.");
+    }
+    dialog.current?.showModal();
+  }
+
+  function forget(view: BrowserView) {
+    try {
+      const remaining = local.filter(item => item !== view);
+      localStorage.setItem(key, JSON.stringify(remaining));
+      setLocal(remaining);
+      if (view === importing) setImporting(null);
+    } catch {
+      toast.error("Could not remove browser view.");
     }
   }
 
-  function save(next: SavedView[]) {
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setViews(next);
-      return true;
-    } catch {
-      toast.error("Could not save views in this browser.");
-      return false;
-    }
+  function apply(view: BrowserView) {
+    const query = leadViewQuery(view.query);
+    if (query === null) return toast.error("This view has invalid filters.");
+    dialog.current?.close();
+    router.push("/leads?" + query);
   }
 
   return (
@@ -43,37 +72,42 @@ export function SavedLeadViews({ userId }: { userId: string }) {
       <button type="button" onClick={open} className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm">
         <Bookmark size={15} /> Saved views
       </button>
-      <dialog ref={dialog} className="m-auto w-[min(94vw,26rem)] rounded-xl bg-card p-5 text-sm shadow-xl backdrop:bg-black/40" aria-label="Saved lead views">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Saved views</h2>
+      <dialog ref={dialog} className="m-auto w-[min(94vw,28rem)] rounded-xl bg-card p-5 text-sm shadow-xl backdrop:bg-black/40" aria-label="Saved lead views">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">My saved views</h2>
           <button type="button" onClick={() => dialog.current?.close()}>Close</button>
         </div>
         {views.map(view => (
-          <div key={view.name} className="flex items-center justify-between gap-3 border-t border-border py-3">
-            <button className="break-all text-left font-medium text-accent" onClick={() => {
-              dialog.current?.close();
-              router.push("/leads?" + view.query);
-            }}>{view.name}</button>
-            <button className="text-danger" onClick={() => save(views.filter(item => item !== view))}>Remove</button>
+          <div key={view.id} className="flex items-center justify-between gap-3 border-t border-border py-3">
+            <button className="break-all text-left font-medium text-accent" onClick={() => apply(view)}>{view.name}</button>
+            <button disabled={pending} className="text-danger" onClick={() => post("/api/v1/leads/views", { action: "remove", id: view.id }, { silent: true })}>Remove</button>
           </div>
         ))}
-        <form className="grid gap-3 border-t border-border pt-4" onSubmit={event => {
+        {local.length > 0 && <h3 className="py-2 font-semibold">Only in this browser</h3>}
+        {local.map(view => (
+          <div key={view.name} className="flex items-center gap-3 border-t border-border py-3">
+            <button className="mr-auto break-all text-left text-accent" onClick={() => apply(view)}>{view.name}</button>
+            <button disabled={pending} onClick={() => setImporting(view)}>Import</button>
+            <button disabled={pending} className="text-danger" onClick={() => forget(view)}>Remove</button>
+          </div>
+        ))}
+        <form key={importing?.name ?? ""} className="grid gap-3 border-t border-border pt-4" onSubmit={async event => {
           event.preventDefault();
-          const name = String(new FormData(event.currentTarget).get("name")).trim();
-          if (!name || views.some(view => view.name.toLowerCase() === name.toLowerCase())) {
-            toast.error("Enter a unique view name.");
-            return;
-          }
-          const query = new URLSearchParams(params);
-          query.delete("page");
-          if (save([...views, { name, query: query.toString() }])) {
-            event.currentTarget.reset();
-            toast.success("View saved in this browser.");
+          const form = event.currentTarget;
+          const name = String(new FormData(form).get("name")).trim();
+          const query = leadViewQuery(importing?.query ?? params.toString());
+          if (!name || query === null) return toast.error("Check the name and filters.");
+          const result = await post("/api/v1/leads/views", { action: "save", name, query }, { silent: true });
+          if (result) {
+            if (importing) forget(importing);
+            form.reset();
+            toast.success("View saved.");
           }
         }}>
-          <label htmlFor="view-name">Save current view in this browser</label>
-          <input id="view-name" name="name" required maxLength={60} placeholder="View name" className="rounded-lg border border-border p-2" />
-          <button className="btn-primary">Save view</button>
+          <label htmlFor="view-name">{importing ? "Import browser view" : "Save current view"}</label>
+          <input id="view-name" name="name" required maxLength={60} defaultValue={importing?.name} placeholder="View name" className="rounded-lg border border-border p-2" />
+          <button disabled={pending} className="btn-primary">{pending ? "Saving…" : "Save view"}</button>
+          {importing && <button type="button" disabled={pending} onClick={() => setImporting(null)}>Cancel import</button>}
         </form>
       </dialog>
     </>

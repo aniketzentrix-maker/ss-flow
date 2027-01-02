@@ -730,7 +730,7 @@ export function LeadRequestedItemsPanel({
               </button>
               <button
                 type="button"
-                className="inline-flex h-10 items-center rounded-[10px] bg-info px-4 text-sm font-semibold text-white disabled:opacity-60"
+                className="btn-primary"
                 onClick={() => void saveDraft()}
                 disabled={saving}
               >

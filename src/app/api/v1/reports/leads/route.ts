@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     }
 
     const data = await reportLeadAnalytics({
-      plantIds,
+      plantIds, session,
       assigneeId: scope.assigneeId,
       from,
       to: to ? new Date(to.getTime() + 86400000 - 1) : undefined,

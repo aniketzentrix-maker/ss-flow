@@ -6,6 +6,9 @@ import { useRef, useState, type ReactNode } from "react";
 import { LEAD_PRIORITIES, leadPriorityLabel, LEAD_SOURCES, LEAD_STATUSES, leadSourceLabel, leadStatusLabel } from "@/modules/leads/status";
 
 const quickFilters = [
+  ["saved", "Saved leads", "1"],
+  ["open", "Open leads", "1"],
+  ["due", "Follow-ups today", "1"],
   ["today", "Created today", "1"],
   ["overdue", "Overdue follow-ups", "1"],
   ["unconfirmed", "Unconfirmed promised dates", "1"],
@@ -25,7 +28,7 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-const rowClass = "flex cursor-pointer items-start gap-2.5 rounded-md py-2 text-slate-700 hover:text-blue-700";
+const rowClass = "flex cursor-pointer items-start gap-2.5 rounded-md py-1.5 text-slate-700 hover:text-blue-700";
 const checkClass = "mt-0.5 size-4 shrink-0 cursor-pointer accent-blue-600";
 
 export function LeadListFilters({ employees }: { employees: { id: string; name: string }[] }) {
@@ -54,16 +57,15 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
   }
 
   return (
-    <div className="min-w-0 rounded-lg border border-slate-200 bg-card p-4 text-sm">
-      <h2 className="mb-4 text-base font-semibold text-slate-800">Filter Leads by</h2>
-      <div className="relative mb-3">
+    <div className="min-w-0 rounded-lg border border-slate-200 bg-card p-3 text-sm">
+      <div className="relative mb-1.5">
         <Search size={17} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
         <input
           ref={search}
           key={params.get("q") ?? ""}
           type="search"
-          aria-label="Search by name, phone or lead number"
-          placeholder="Name, phone, lead #"
+          aria-label="Search by name, company, email, phone or lead number"
+          placeholder="Name, company, phone…"
           className="h-10 w-full min-w-0 rounded-md border border-slate-300 pl-9 pr-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           defaultValue={params.get("q") ?? ""}
           onBlur={event => update("q", event.currentTarget.value.trim())}
@@ -82,7 +84,7 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
         ))}
       </FilterGroup>
       <div className="mt-3 border-t border-slate-200 pt-2">
-        <FilterGroup title="Filter by fields">
+        <FilterGroup title="Fields">
           {fields.map(({ key, label, options }) => {
             const value = params.get(key) ?? "";
             const visible = Boolean(value) || expanded.includes(key);
@@ -116,7 +118,7 @@ export function LeadListFilters({ employees }: { employees: { id: string; name: 
           setExpanded([]);
           if (search.current) search.current.value = "";
           const settings = new URLSearchParams();
-          for (const key of ["size", "sort", "hide"]) {
+          for (const key of ["size", "sort", "hide", "layout"]) {
             const value = params.get(key);
             if (value) settings.set(key, value);
           }

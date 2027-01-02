@@ -1,3 +1,6 @@
+import { leadScope } from "@/modules/leads/access";
+import { AppError } from "@/lib/errors";
+import { requireLeadPermission } from "@/modules/leads/lead-permission";
 import { jsonData, jsonError, idempotencyKey, readJson } from "@/lib/api";
 import { requirePermission, plantIdsForSession } from "@/lib/access";
 import { prisma } from "@/db";
@@ -14,6 +17,9 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
     const session = await requirePermission("lead.view");
     const { id } = await ctx.params;
     const plantIds = await plantIdsForSession(session);
+    if (!await prisma.lead.findFirst({ where: { id, ...leadScope(session) }, select: { id: true } })) {
+      throw new AppError(404, "NOT_FOUND", "Lead not found.");
+    }
     const rows = await listLeadQuotations(id, plantIds);
     const viewerSkipsPricingApproval = sessionSkipsQuotationPricingApproval(session);
 
@@ -49,7 +55,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requirePermission("lead.manage");
+    const session = await requireLeadPermission("lead.manage");
     const { id } = await ctx.params;
     const body = await readJson(request, quotationCreateSchema);
     const key = idempotencyKey(request);

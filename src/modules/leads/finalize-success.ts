@@ -1,3 +1,4 @@
+import { leadScope } from "./access";
 import type { SessionUser } from "@/lib/auth/session";
 import { plantIdsForSession } from "@/lib/access";
 import { AppError } from "@/lib/errors";
@@ -67,7 +68,7 @@ export async function finalizeSuccessfulLeadDeal(
 
   const plantIds = await plantIdsForSession(session);
   const lead = await prisma.lead.findFirst({
-    where: { id: leadId, plantId: { in: plantIds }, deletedAt: null },
+    where: { id: leadId, ...leadScope(session, "manage"), plantId: { in: plantIds } },
     select: {
       id: true,
       status: true,

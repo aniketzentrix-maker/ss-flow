@@ -1,11 +1,15 @@
 "use client";
 import { SavedLeadViews } from "./lead-view-tools";
+import { leadColumns as columns, leadViewQuery, type SavedView } from "@/modules/leads/views";
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Columns3 } from "lucide-react";
 
 const views = [
   ["All leads", ""],
+  ["My saved leads", "saved=1"],
+  ["Open leads", "open=1"],
+  ["Follow-ups today", "due=1"],
   ["Assigned to me", "owner=me"],
   ["Unassigned", "owner=none"],
   ["Today's leads", "today=1"],
@@ -28,14 +32,10 @@ const sorts = [
   ["leadNumber", "Lead number ↓"],
 ];
 
-const columns = {
-  phone: "Phone", source: "Source", assignee: "Assigned", followup: "Next follow-up",
-  requiredDate: "Required date", promisedDate: "Promised date",
-};
 
 const control = "h-9 max-w-full rounded-md border border-border bg-card px-2 text-sm font-medium";
 
-export function LeadToolbar({ total, userId }: { total: number; userId: string }) {
+export function LeadToolbar({ total, userId, savedViews }: { total: number; userId: string; savedViews: SavedView[] }) {
   const params = useSearchParams();
   const router = useRouter();
   const settings = new URLSearchParams();
@@ -45,6 +45,8 @@ export function LeadToolbar({ total, userId }: { total: number; userId: string }
     else if (key !== "page" && key !== "tab" && value) filters.set(key, value);
   });
   const active = views.find(([, query]) => query === filters.toString());
+  const current = leadViewQuery(params.toString());
+  const selected = savedViews.find(view => view.query === current);
   const hidden = new Set(params.get("hide")?.split(",").filter(Boolean));
 
   function navigate(next: URLSearchParams) {
@@ -61,20 +63,25 @@ export function LeadToolbar({ total, userId }: { total: number; userId: string }
 
   return (
     <>
-      <select className={control} aria-label="Lead view" value={active?.[1] ?? "custom"}
+      <select className={control} aria-label="Lead view" value={selected?.id ?? active?.[1] ?? "custom"}
         onChange={event => {
+          const view = savedViews.find(item => item.id === event.target.value);
+          if (view) return navigate(new URLSearchParams(view.query));
           const next = new URLSearchParams(settings);
           new URLSearchParams(event.target.value).forEach((value, key) => next.set(key, value));
           navigate(next);
         }}>
         {!active && <option value="custom" disabled>Filtered leads</option>}
+        {savedViews.length > 0 && <optgroup label="My views">
+          {savedViews.map(view => <option key={view.id} value={view.id}>{view.name}</option>)}
+        </optgroup>}
         {views.map(([label, query]) => <option key={label} value={query}>{label}</option>)}
       </select>
       <select className={control} aria-label="Sort leads" value={params.get("sort") || "createdAt"}
         onChange={event => change("sort", event.target.value)}>
         {sorts.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <SavedLeadViews userId={userId} />
+      <SavedLeadViews userId={userId} views={savedViews} />
       <select className={control} aria-label="Lead layout" value={params.get("layout") || "table"}
         onChange={event => change("layout", event.target.value === "table" ? "" : event.target.value)}>
         <option value="table">Table</option>

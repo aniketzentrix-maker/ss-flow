@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Package } from "lucide-react";
+import { ChevronDown, Package } from "lucide-react";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDate, formatQty, labelFor, money, toneFor } from "@/lib/format";
 
@@ -53,22 +53,17 @@ export function CustomerPastOrders({
   customerId: string;
   customerLabel?: string;
 }) {
+  if (!customerId) return null;
+  return <OrderHistory key={customerId} customerId={customerId} customerLabel={customerLabel} />;
+}
+
+function OrderHistory({ customerId, customerLabel }: { customerId: string; customerLabel?: string }) {
   const [orders, setOrders] = useState<PastOrder[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!customerId) {
-      setOrders([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    setOrders([]);
 
     void (async () => {
       try {
@@ -93,40 +88,35 @@ export function CustomerPastOrders({
     return () => controller.abort();
   }, [customerId]);
 
-  if (!customerId) return null;
-
   return (
-    <div className="mt-4 rounded-xl border border-border bg-surface-muted/40 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold tracking-tight">Past orders</h3>
-          <p className="text-xs text-muted">
-            {customerLabel
-              ? `Recent sales history for ${customerLabel}`
-              : "Recent sales history for this customer"}
-          </p>
-        </div>
+    <details className="group/orders mt-3 rounded-xl border border-border bg-surface-muted/40">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 hover:bg-muted/10 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold tracking-tight">Past orders</span>
+          {customerLabel && <span className="block truncate text-xs text-muted">{customerLabel}</span>}
+        </span>
         {!loading && !error && orders.length > 0 ? (
           <span className="text-xs text-muted">
             {orders.length} recent {orders.length === 1 ? "order" : "orders"}
           </span>
         ) : null}
-      </div>
+        <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open/orders:rotate-180" aria-hidden />
+      </summary>
 
       {loading ? (
-        <p className="mt-3 text-sm text-muted">Loading past orders…</p>
+        <p className="px-4 pb-4 text-sm text-muted">Loading past orders…</p>
       ) : null}
 
       {error ? (
-        <p className="mt-3 text-sm text-danger">{error}</p>
+        <p className="px-4 pb-4 text-sm text-danger">{error}</p>
       ) : null}
 
       {!loading && !error && orders.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">No previous sales orders for this customer.</p>
+        <p className="px-4 pb-4 text-sm text-muted">No previous sales orders for this customer.</p>
       ) : null}
 
       {!loading && !error && orders.length > 0 ? (
-        <ul className="mt-3 space-y-3">
+        <ul className="max-h-[min(45vh,28rem)] space-y-3 overflow-y-auto px-4 pb-4">
           {orders.map((order) => {
             const total = orderTotal(order);
             return (
@@ -217,6 +207,6 @@ export function CustomerPastOrders({
           })}
         </ul>
       ) : null}
-    </div>
+    </details>
   );
 }
