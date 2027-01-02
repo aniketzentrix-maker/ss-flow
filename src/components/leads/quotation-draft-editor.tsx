@@ -172,6 +172,8 @@ function linesFromDetail(items: QuotationDetail["items"]): LineDraft[] {
 
 export function QuotationDraftEditor({
   quotationId,
+  customerId = null,
+  priceBooks = [],
   canEdit: fullEdit,
   onApprove,
   approving,
@@ -179,6 +181,13 @@ export function QuotationDraftEditor({
   onSaved,
 }: {
   quotationId: string;
+  customerId?: string | null;
+  priceBooks?: {
+    id: string;
+    name: string;
+    customerId: string | null;
+    entries: { materialId: string; uom: string; minQty: string; maxQty: string | null; unitPrice: string; discountPct: string }[];
+  }[];
   canEdit: boolean;
   onApprove?: (updatedAt: string) => void;
   approving?: boolean;
@@ -205,6 +214,7 @@ export function QuotationDraftEditor({
   const [notes, setNotes] = useState("");
   const [advancePayment, setAdvancePayment] = useState("0");
   const [lines, setLines] = useState<LineDraft[]>([]);
+  const [selectedPriceBookId, setSelectedPriceBookId] = useState("");
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -291,6 +301,26 @@ export function QuotationDraftEditor({
   function updateLine(index: number, patch: Partial<LineDraft>) {
     setSuccess(null);
     setLines((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  function applyPriceBook() {
+    const book = priceBooks.find((row) => row.id === selectedPriceBookId);
+    if (!book) return;
+    let applied = 0;
+    const nextLines = lines.map((line) => {
+      if (!line.productId) return line;
+      const uom = normalizeUom(line.uom);
+      const tier = book.entries
+        .filter((entry) => entry.materialId === line.productId && normalizeUom(entry.uom) === uom && Number(entry.minQty) <= Number(line.qty) && (entry.maxQty === null || Number(entry.maxQty) >= Number(line.qty)))
+        .sort((a, b) => Number(b.minQty) - Number(a.minQty))[0];
+      if (!tier) return line;
+      applied += 1;
+      const discountedRate = Number(tier.unitPrice) * (1 - Number(tier.discountPct) / 100);
+      return { ...line, offerRate: discountedRate.toFixed(2) };
+    });
+    setLines(nextLines);
+    setSuccess(applied ? `Applied ${book.name} to ${applied} matching quote line(s). Save the draft to keep these rates.` : `No product, UOM, and quantity tier matched ${book.name}.`);
+    setError(null);
   }
 
   const modified = lines.filter(line => line.offerRate.trim() !== line.savedRate);
@@ -430,6 +460,17 @@ export function QuotationDraftEditor({
           </p>
         </div>
       </div>
+
+      {canEdit && priceBooks.length ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card p-3">
+        <Field label="Apply price book">
+          <select className={controlClass} value={selectedPriceBookId} onChange={(event) => setSelectedPriceBookId(event.target.value)}>
+            <option value="">Choose customer price book</option>
+            {priceBooks.filter((book) => !book.customerId || book.customerId === customerId).map((book) => <option key={book.id} value={book.id}>{book.name}</option>)}
+          </select>
+        </Field>
+        <Button type="button" disabled={!selectedPriceBookId} onClick={applyPriceBook}>Apply rates to matching lines</Button>
+      </div> : null}
+      {success ? <p className="text-sm text-success" role="status">{success}</p> : null}
 
       <div className="space-y-4">
         {lines.map((line, index) => {

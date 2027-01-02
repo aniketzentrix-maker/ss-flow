@@ -28,6 +28,8 @@ export type UserFormOptions = {
   defaultPlantIds: string[];
   /** Active employees who can be selected as "Reporting to". */
   managers?: ManagerOption[];
+  permissions?: { code: string; name: string; module: string }[];
+  roles?: { id: string; code: string; name: string }[];
 };
 
 type AccountFields = {

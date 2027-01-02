@@ -467,6 +467,7 @@ const salesOrderLineSchema = z
 export const salesOrderSchema = z
   .object({
     customerId: z.string().uuid().optional(),
+    priceBookId: z.string().uuid().optional(),
     newCustomer: salesOrderNewCustomerSchema.optional(),
     requiredDeliveryDate: z.string().optional(),
     promisedDate: z.string().optional(),
@@ -605,6 +606,8 @@ export const userCreateSchema = z.object({
   customerId: z.string().uuid().optional().or(z.literal("")),
   supplierId: z.string().uuid().optional().or(z.literal("")),
   addressLine: z.string().max(500).optional().or(z.literal("")),
+  permissionCodes: z.array(z.string()).optional(),
+  assignedRoleId: z.string().uuid().optional().or(z.literal("")),
   ...userAccountEmployeeFields,
 });
 
@@ -617,6 +620,8 @@ export const userUpdateSchema = z.object({
   customerId: z.string().uuid().optional().or(z.literal("")),
   supplierId: z.string().uuid().optional().or(z.literal("")),
   addressLine: z.string().max(500).optional().or(z.literal("")),
+  permissionCodes: z.array(z.string()).optional(),
+  assignedRoleId: z.string().uuid().optional().or(z.literal("")),
   ...userAccountEmployeeFields,
 });
 
@@ -628,6 +633,7 @@ const employeeBaseSchema = z.object({
   designationId: z.string().uuid().optional().or(z.literal("")),
   plantIds: z.array(z.string().uuid()).optional(),
   roleIds: z.array(z.string().uuid()).optional(),
+  permissionCodes: z.array(z.string()).optional(),
   skill: z.string().optional(),
   additionalSkills: z.array(z.string()).optional(),
   skillLevel: z.enum(["trainee", "skilled", "expert"]).optional().or(z.literal("")),
@@ -708,7 +714,7 @@ export const roleSchema = z.object({
   code: z.string().max(48).optional(),
   description: z.string().max(500).optional(),
   isActive: z.boolean().optional(),
-  permissionCodes: z.array(z.string()).default([]),
+  permissionCodes: z.array(z.string()).optional(),
 });
 
 export const userRolesSchema = z.object({

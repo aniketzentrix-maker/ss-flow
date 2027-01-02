@@ -17,8 +17,8 @@ export default async function RolesPage({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   return (
     <DeskListShell
-      title="Roles & permissions"
-      detail="System roles bundle permissions for login accounts. Assign roles on the Users or Employee screens."
+      title="Roles"
+      detail="Create role labels for employees and users. Set permissions on each account when you create or edit it."
       action={
         <DeskPrimaryCta href="/roles/new" icon={Plus}>
           Create role
@@ -38,7 +38,6 @@ export default async function RolesPage({
           { id: "code", header: "Code", cell: (row) => row.code },
           { id: "name", header: "Name", cell: (row) => row.name },
           { id: "type", header: "Type", cell: (row) => (row.isSystem ? "System" : "Custom") },
-          { id: "perms", header: "Permissions", cell: (row) => row._count.permissions },
           { id: "users", header: "Users", cell: (row) => row._count.users },
           { id: "status", header: "Status", cell: (row) => (row.isActive ? "Active" : "Inactive") },
         ]}

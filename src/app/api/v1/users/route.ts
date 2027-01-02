@@ -20,5 +20,7 @@ export const POST = action("user.manage", userCreateSchema, (session, body, key)
     customerId: body.customerId || undefined,
     supplierId: body.supplierId || undefined,
     addressLine: body.addressLine || undefined,
+    permissionCodes: body.permissionCodes,
+    assignedRoleId: body.assignedRoleId || undefined,
   }, key),
 );

@@ -34,7 +34,6 @@ type SessionRow = {
   hasReceivedLeads: boolean;
   roles: unknown;
   userPermissionCodes: unknown;
-  rolePermissionCodes: unknown;
   plantRows: unknown;
 };
 
@@ -111,16 +110,6 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
         ) AS "userPermissionCodes",
         COALESCE(
           (
-            SELECT json_agg(DISTINCT p.code)
-            FROM ss_flow.user_roles ur
-            JOIN ss_flow.role_permissions rp ON rp.role_id = ur.role_id
-            JOIN ss_flow.permissions p ON p.id = rp.permission_id
-            WHERE ur.user_id = u.id
-          ),
-          '[]'::json
-        ) AS "rolePermissionCodes",
-        COALESCE(
-          (
             SELECT json_agg(json_build_object('plantId', upa.plant_id, 'code', pl.code))
             FROM ss_flow.user_plant_access upa
             JOIN ss_flow.plants pl ON pl.id = upa.plant_id
@@ -154,8 +143,7 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
 
   const roles = new Set(asStringArray(session.roles));
   const fromUser = asStringArray(session.userPermissionCodes);
-  const fromRoles = asStringArray(session.rolePermissionCodes);
-  const permissions = permissionsForSession(roles, fromUser.length ? fromUser : fromRoles);
+  const permissions = permissionsForSession(roles, fromUser);
   const activeEntityPlant = asPlantRows(session.plantRows).find(
     (row) => row.code === ACTIVE_ENTITY_PLANT_CODE,
   );

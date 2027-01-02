@@ -26,6 +26,7 @@ import {
   ShoppingCart,
   SlidersHorizontal,
   Truck,
+  Tag,
   Users,
   UsersRound,
   Warehouse,
@@ -52,6 +53,10 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   "/leads": Users,
   "/sales": FileText,
   "/purchase-orders": ShoppingCart,
+  "/inventory/price-books": Tag,
+  "/inventory/quotes": FileText,
+  "/inventory/invoices": ScrollText,
+  "/inventory/recurring-invoices": ScrollText,
   "/requisitions": ClipboardList,
   "/jobs": BriefcaseBusiness,
   "/job-approvals": ClipboardCheck,
@@ -79,6 +84,7 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   "/reports/audit-trail": ScrollText,
   "/notifications": Bell,
   "/settings": SlidersHorizontal,
+  "/roles": ShieldCheck,
   "/shop": LayoutDashboard,
   "/shop/jobs": BriefcaseBusiness,
   "/shop/requests": PackageSearch,
@@ -131,28 +137,32 @@ export const SIDEBAR_GROUP_ICONS: Record<string, LucideIcon> = {
   inventory: Package,
   quality: ShieldCheck,
   reports: FileBarChart,
+  settings: SlidersHorizontal,
 };
 
 /** Flat sidebar order (no section headings). */
 export const SIDEBAR_BLOCKS: SidebarBlock[] = [
   { type: "link", href: "/dashboard" },
-  { type: "link", href: "/users" },
-  { type: "link", href: "/employees" },
   {
     type: "group",
     id: "inventory",
     label: "Inventory",
     hrefs: [
+      "/products",
+      "/inventory/price-books",
+      "/inventory/quotes",
+      "/sales",
+      "/purchase-orders",
+      "/inventory/invoices",
+      "/inventory/recurring-invoices",
+      "/suppliers",
       "/inventory/inward",
       "/inventory/register",
       "/inventory/outward",
       "/inventory/ledger",
     ],
   },
-  { type: "link", href: "/products" },
   { type: "link", href: "/leads" },
-  { type: "link", href: "/sales" },
-  { type: "link", href: "/purchase-orders" },
   { type: "link", href: "/requisitions" },
   { type: "group", id: "jobs", label: "Jobs", hrefs: ["/jobs", "/job-approvals"] },
   {
@@ -164,6 +174,7 @@ export const SIDEBAR_BLOCKS: SidebarBlock[] = [
   { type: "group", id: "quality", label: "Quality", hrefs: ["/quality", "/maintenance"] },
   { type: "group", id: "reports", label: "Reports", hrefs: ["/reports", "/reports/purchase-orders", "/reports/sales-orders", "/reports/inventory", "/reports/audit-trail"] },
   { type: "link", href: "/notifications" },
+  { type: "group", id: "settings", label: "Settings", hrefs: ["/settings", "/roles", "/employees", "/users"] },
 ];
 
 export function itemByHref(items: DeskNavItem[], href: string) {

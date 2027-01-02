@@ -5,8 +5,7 @@ import { ListingPagination } from "@/components/listing-pagination";
 import { controlClass } from "@/components/ui";
 import { listPage } from "@/lib/listing";
 import { prisma } from "@/db";
-import { SalesOrderForm } from "@/components/forms";
-import { CreateDialog } from "@/components/create-dialog";
+import { SalesOrderFlowDialog } from "@/components/sales-order-flow-dialog";
 import { CustomerForm } from "@/components/master-forms";
 import { DataTable } from "@/components/desk";
 import { SalesOrderRowActions } from "@/components/sales-order-row-actions";
@@ -21,6 +20,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const page = listPage(params.page);
   const q = String(params.q ?? "").trim().slice(0, 120);
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   const session = await requirePage("sales.view");
   if (session.permissions.has("sales.manage")) {
     await ensurePortalCustomerRecords(session.plantIds, session.userId);
@@ -34,15 +34,29 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     OR: q ? [{ number: search }, { poNumber: search }, { customer: { name: search } },
       { items: { some: { product: { name: search } } } }] : undefined,
   };
-  const [orders, groups, statuses, customers, products] = await Promise.all([
+  const [orders, groups, statuses, customers, products, priceBooks, leads] = await Promise.all([
     prisma.salesOrder.findMany({
-      where, include: { customer: true }, skip: (page - 1) * 20, take: 20,
+      where, include: { customer: true, priceBook: { select: { name: true } } }, skip: (page - 1) * 20, take: 20,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
     prisma.salesOrder.groupBy({ by: ["status"], where, _count: true }),
     prisma.salesOrder.groupBy({ by: ["status"], where: scope, orderBy: { status: "asc" } }),
     listSalesOrderCustomers(session.plantIds),
     catalogOptions(session.plantIds).then(rows => rows.filter(row => row.salesAllowed)),
+    session.permissions.has("sales.manage")
+      ? prisma.priceBook.findMany({
+          where: { plantId: { in: session.plantIds }, active: true, AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: today } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: today } }] }] },
+          include: { entries: { include: { material: { select: { code: true } } } } },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
+    session.permissions.has("sales.manage")
+      ? prisma.lead.findMany({
+          where: { plantId: { in: session.plantIds }, salesOrderId: null, deletedAt: null, status: { notIn: ["DRAFT", "DISCARDED", "CONVERTED", "LOST", "REJECTED"] } },
+          select: { id: true, leadNumber: true, customerName: true, companyName: true, status: true },
+          orderBy: { createdAt: "desc" }, take: 100,
+        })
+      : Promise.resolve([]),
   ]);
   const total = groups.reduce((sum, group) => sum + group._count, 0);
   const count = (status: string) => groups.find(group => group.status === status)?._count ?? 0;
@@ -53,9 +67,27 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
         detail="Manufactured products explode a BOM on approve. Purchased stock such as coil is reserved and sent to dispatch."
         action={
           session.permissions.has("sales.manage") ? (
-            <CreateDialog label="Create sales order" title="Create sales order">
-              <SalesOrderForm customers={customers} products={products} />
-            </CreateDialog>
+            <SalesOrderFlowDialog
+              customers={customers}
+              products={products}
+              leads={leads}
+              priceBooks={priceBooks.map(book => ({
+                  id: book.id,
+                  name: book.name,
+                  customerId: book.customerId,
+                  entries: book.entries.map(entry => ({
+                    // The sales picker can expose either the inventory material ID
+                    // or the catalog product ID when a legacy base stock row is inactive.
+                    // Normalize to the picker ID by plant + SKU so the saved tier remains usable.
+                    materialId: products.find(product => product.plantId === book.plantId && product.code.trim().toUpperCase() === entry.material.code.trim().toUpperCase())?.id ?? entry.materialId,
+                    uom: entry.uom,
+                    minQty: entry.minQty.toString(),
+                    maxQty: entry.maxQty?.toString() ?? null,
+                    unitPrice: entry.unitPrice.toString(),
+                    discountPct: entry.discountPct.toString(),
+                  })),
+                }))}
+            />
           ) : null
         }
       />
@@ -93,6 +125,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           columns={[
             { id: "number", header: "Number", cell: order => order.number },
             { id: "customer", header: "Customer", cell: order => order.customer.name },
+            { id: "priceBook", header: "Price book", cell: order => order.priceBook?.name ?? "—" },
             {
               id: "status", header: "Status",
               cell: order => <StatusBadge label={labelFor(order.status)} tone={toneFor(order.status)} />,

@@ -2210,6 +2210,7 @@ export async function createEmployee(
     password?: string;
     roleCode?: EmployeeRole;
     roleIds?: string[];
+    permissionCodes?: string[];
     plantIds?: string[];
   },
   key: string | null,
@@ -2274,6 +2275,14 @@ export async function createEmployee(
         await syncEmployeeAllPlantAccess(tx, userId);
         for (const role of roles) {
           await tx.userRole.create({ data: { userId, roleId: role.id } });
+        }
+        const permissions = await tx.permission.findMany({ where: { code: { in: input.permissionCodes ?? [] } } });
+        if (permissions.length !== (input.permissionCodes ?? []).length) {
+          throw new AppError(400, "VALIDATION", "One or more selected permissions are unavailable.");
+        }
+        assertCanAssignRoles(session, [permissions.map((permission) => permission.code)]);
+        for (const permission of permissions) {
+          await tx.userPermission.create({ data: { userId, permissionId: permission.id } });
         }
       }
 
@@ -2365,10 +2374,6 @@ async function resolveLoginRoles(
   if (input.roleIds && roles.length !== input.roleIds.length) {
     throw new AppError(400, "VALIDATION", "One or more roles are invalid.");
   }
-  assertCanAssignRoles(
-    session,
-    roles.map((r) => r.permissions.map((p) => p.permission.code)),
-  );
   if (roles.some((r) => r.code === "admin") && !session.permissions.has("plant.manage")) {
     throw new AppError(403, "FORBIDDEN", "Only a plant administrator can assign the admin role.");
   }
@@ -2577,7 +2582,7 @@ export async function updateEmployee(
     run: async (tx) => {
       const employee = await tx.employee.findFirst({
         where: { id: employeeId, plantId },
-        include: { user: { include: { userRoles: { include: { role: true } } } } },
+        include: { user: { include: { userRoles: { include: { role: true } }, userPermissions: { include: { permission: true } } } } },
       });
       if (!employee) throw new AppError(404, "NOT_FOUND", "Employee was not found.");
       if (!input.name?.trim() || input.name.trim().length < 2) {
@@ -2633,7 +2638,11 @@ export async function updateEmployee(
         await syncEmployeeAllPlantAccess(tx, employee.user.id);
         if (input.permissionCodes) {
           const perms = await tx.permission.findMany({ where: { code: { in: input.permissionCodes } } });
-          assertCanAssignRoles(session, [perms.map((row) => row.code)]);
+          if (perms.length !== input.permissionCodes.length) {
+            throw new AppError(400, "VALIDATION", "One or more selected permissions are unavailable.");
+          }
+          const currentCodes = new Set(employee.user.userPermissions.map((row) => row.permission.code));
+          assertCanAssignRoles(session, [perms.map((row) => row.code).filter((code) => !currentCodes.has(code))]);
           await tx.userPermission.deleteMany({ where: { userId: employee.user.id } });
           for (const perm of perms) {
             await tx.userPermission.create({ data: { userId: employee.user.id, permissionId: perm.id } });
@@ -2751,6 +2760,8 @@ export async function createUser(
     customerId?: string;
     supplierId?: string;
     addressLine?: string;
+    permissionCodes?: string[];
+    assignedRoleId?: string;
   },
   key: string | null,
 ) {
@@ -2858,6 +2869,19 @@ export async function createUser(
         await syncUserPlants(tx, session, userId, accessPlants);
       }
       await tx.userRole.create({ data: { userId, roleId: role.id } });
+      if (input.assignedRoleId) {
+        const assignedRole = await tx.role.findFirst({ where: { id: input.assignedRoleId, isActive: true, isSystem: false } });
+        if (!assignedRole) throw new AppError(400, "VALIDATION", "Choose an active custom role.");
+        await tx.userRole.create({ data: { userId, roleId: assignedRole.id } });
+      }
+      const permissions = await tx.permission.findMany({ where: { code: { in: input.permissionCodes ?? [] } } });
+      if (permissions.length !== (input.permissionCodes ?? []).length) {
+        throw new AppError(400, "VALIDATION", "One or more selected permissions are unavailable.");
+      }
+      assertCanAssignRoles(session, [permissions.map((permission) => permission.code)]);
+      for (const permission of permissions) {
+        await tx.userPermission.create({ data: { userId, permissionId: permission.id } });
+      }
 
       if (input.roleCode === "employee") {
         const designationFields = await resolveDesignationForUser(
@@ -2952,6 +2976,8 @@ export async function updateUser(
     supplierId?: string;
     addressLine?: string;
     password?: string;
+    permissionCodes?: string[];
+    assignedRoleId?: string;
   },
   key: string | null,
 ) {
@@ -3002,6 +3028,15 @@ export async function updateUser(
         if (currentAdmin) await keepLastAdmin(tx, userId);
         await tx.userRole.deleteMany({ where: { userId } });
         await tx.userRole.create({ data: { userId, roleId: role.id } });
+      }
+      if (input.roleCode === "employee" && input.assignedRoleId !== undefined) {
+        const assignedRoleId = input.assignedRoleId.trim();
+        if (assignedRoleId) {
+          const assignedRole = await tx.role.findFirst({ where: { id: assignedRoleId, isActive: true, isSystem: false } });
+          if (!assignedRole) throw new AppError(400, "VALIDATION", "Choose an active custom role.");
+        }
+        await tx.userRole.deleteMany({ where: { userId, role: { isSystem: false } } });
+        if (assignedRoleId) await tx.userRole.create({ data: { userId, roleId: assignedRoleId } });
       }
 
       let customerId: string | null = null;
@@ -3081,6 +3116,18 @@ export async function updateUser(
             : {}),
         },
       });
+
+      if (input.permissionCodes !== undefined) {
+        const permissions = await tx.permission.findMany({ where: { code: { in: input.permissionCodes } } });
+        if (permissions.length !== input.permissionCodes.length) {
+          throw new AppError(400, "VALIDATION", "One or more selected permissions are unavailable.");
+        }
+        assertCanAssignRoles(session, [permissions.map((permission) => permission.code)]);
+        await tx.userPermission.deleteMany({ where: { userId } });
+        for (const permission of permissions) {
+          await tx.userPermission.create({ data: { userId, permissionId: permission.id } });
+        }
+      }
 
       if (input.roleCode === "employee") {
         const designationFields = await resolveDesignationForUser(

@@ -300,12 +300,15 @@ function specsAlreadyInColumns(
 
 export default async function LeadDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ open?: string }>;
 }) {
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const autoOpenSalesOrder = query.open === "sales-order";
   let lead = await leadDetail(id, session);
   if (!lead) notFound();
   // Older creates stripped designFileIds before linking — reattach orphans once.
@@ -359,12 +362,21 @@ export default async function LeadDetailPage({
     !dealClosed && canManageLead;
   const canApproveQuotations =
     !dealClosed && session.permissions.has("quotation.approve");
+  const priceBookToday = new Date();
+  priceBookToday.setUTCHours(0, 0, 0, 0);
 
-  const [sentQuotations, salesProducts, categories, recipients] = await Promise.all([
+  const [sentQuotations, salesProducts, categories, recipients, quotePriceBooks] = await Promise.all([
     listSentQuotationsForLead(lead.id, session),
     needsSalesProducts ? listSalesOrderProducts(plantIds) : Promise.resolve([]),
     listCategories(plantIds),
     canTransfer ? transferOptions(lead.plantId, lead.createdById, lead.transfers.map(t => t.userId)) : [],
+    canManageQuotations
+      ? prisma.priceBook.findMany({
+          where: { plantId: { in: plantIds }, active: true, AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: priceBookToday } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: priceBookToday } }] }] },
+          include: { entries: { select: { materialId: true, uom: true, minQty: true, maxQty: true, unitPrice: true, discountPct: true } } },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
   ]);
 
   const productStock: Record<string, number> = {};
@@ -748,6 +760,20 @@ export default async function LeadDetailPage({
             <LeadQuotationsPanel
               key={JSON.stringify([lead.email, lead.phoneNormalized || lead.phone || lead.customer?.phone, editableItems.map(i => i.pricingVersion)])}
               leadId={lead.id}
+              customerId={lead.customerId}
+              priceBooks={quotePriceBooks.map(book => ({
+                id: book.id,
+                name: book.name,
+                customerId: book.customerId,
+                entries: book.entries.map(entry => ({
+                  materialId: entry.materialId,
+                  uom: entry.uom,
+                  minQty: entry.minQty.toString(),
+                  maxQty: entry.maxQty?.toString() ?? null,
+                  unitPrice: entry.unitPrice.toString(),
+                  discountPct: entry.discountPct.toString(),
+                })),
+              }))}
               canManage={canManageQuotations}
               canApprove={canApproveQuotations}
               skipPricingApproval={isAdminSession(session)}
@@ -767,6 +793,7 @@ export default async function LeadDetailPage({
         {showLeadPipelineActions ? (
           <LeadDetailActions
             leadId={lead.id}
+            autoOpenSalesOrder={autoOpenSalesOrder}
             status={lead.status}
             orderType={lead.orderType}
             canVerify={

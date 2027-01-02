@@ -2,21 +2,24 @@ import { EditEmployeeForm, type EmployeeEditValues } from "@/components/employee
 import { DeskFormPage } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { getEmployee, listAllEmployeesForReporting } from "@/lib/queries";
-import {
-  ensureEmployeeJobRoles,
-  isEmployeeJobRoleCode,
-} from "@/lib/rbac/employee-job-roles";
+import { listAssignableRoles, listGrantablePermissions } from "@/modules/rbac/roles";
+import { ensureEmployeeJobRoles } from "@/lib/rbac/employee-job-roles";
 import { notFound } from "next/navigation";
 
 export default async function EditEmployeePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePage("employee.manage");
   const { id } = await params;
-  const [employee, allEmployees, jobRoles] = await Promise.all([
-    getEmployee(id, session.plantIds),
-    listAllEmployeesForReporting(),
-    ensureEmployeeJobRoles(),
-  ]);
+  const employee = await getEmployee(id, session.plantIds);
   if (!employee) notFound();
+  await ensureEmployeeJobRoles();
+  const selectedPermissionCodes = employee.user?.userPermissions.length
+    ? employee.user.userPermissions.map((row) => row.permission.code)
+    : employee.user?.userRoles.flatMap((link) => link.role.permissions.map((row) => row.permission.code)) ?? [];
+  const [allEmployees, jobRoles, permissions] = await Promise.all([
+    listAllEmployeesForReporting(),
+    listAssignableRoles(session),
+    listGrantablePermissions(session, selectedPermissionCodes),
+  ]);
   const email = employee.user?.email || employee.email || "";
   const phone = employee.phone?.trim() || employee.user?.phone?.trim() || "";
   const reportCandidates = allEmployees
@@ -38,7 +41,7 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
         role.name.toLowerCase() ===
         (employee.designationRecord?.name ?? employee.designation ?? "").toLowerCase(),
     ) ??
-    jobRoles.find((role) => isEmployeeJobRoleCode(role.code) && role.code === "manager");
+      jobRoles.find((role) => role.code === "manager");
 
   const values: EmployeeEditValues = {
     id: employee.id,
@@ -49,6 +52,7 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
     employmentStatus: employee.employmentStatus ?? "active",
     jobRoleId: matchedJobRole?.id ?? jobRoles[0]?.id ?? "",
     roleIds: employee.user?.userRoles.map((link) => link.roleId) ?? [],
+    permissionCodes: selectedPermissionCodes,
     supervisorId: employee.supervisorId ?? "",
     reportIds: allEmployees.filter((row) => row.supervisorId === employee.id).map((row) => row.id),
   };
@@ -58,6 +62,7 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
       <EditEmployeeForm
         employee={values}
         jobRoles={jobRoles}
+        permissions={permissions}
         reportCandidates={reportCandidates}
         redirectTo={`/employees/${id}`}
       />

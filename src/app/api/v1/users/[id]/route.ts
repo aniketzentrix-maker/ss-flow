@@ -32,6 +32,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           supplierId: body.supplierId || undefined,
           addressLine: body.addressLine,
           password: body.password || undefined,
+          permissionCodes: body.permissionCodes,
+          assignedRoleId: body.assignedRoleId,
         },
         idempotencyKey(request),
       ),

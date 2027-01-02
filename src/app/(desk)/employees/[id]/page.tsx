@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Pencil } from "lucide-react";
-import { EmployeeAccessForm } from "@/components/employee-actions";
 import { DeskFormPage, DeskPageLabel, DeskSecondaryCta } from "@/components/desk";
 import { requirePage } from "@/lib/access";
 import { getEmployee } from "@/lib/queries";
@@ -10,10 +9,7 @@ import { notFound } from "next/navigation";
 export default async function EmployeeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requirePage("employee.manage");
   const { id } = await params;
-  const [employee, catalog] = await Promise.all([
-    getEmployee(id, session.plantIds),
-    listGrantablePermissions(session),
-  ]);
+  const employee = await getEmployee(id, session.plantIds);
   if (!employee) notFound();
   const admin = session.roles.has("admin");
   const selectedCodes = employee.user?.userPermissions.length
@@ -23,7 +19,10 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           employee.user?.userRoles.flatMap((link) => link.role.permissions.map((row) => row.permission.code)) ?? [],
         ),
       ];
-  const grantable = catalog.filter((item) => session.permissions.has(item.code) || session.roles.has("admin"));
+  const catalog = await listGrantablePermissions(session, selectedCodes);
+  const visiblePermissions = selectedCodes
+    .map((code) => catalog.find((item) => item.code === code))
+    .filter((item): item is (typeof catalog)[number] => Boolean(item));
 
   return (
     <DeskFormPage title={employee.name} detail={employee.code} backHref="/employees" backLabel="Back to employees">
@@ -100,13 +99,11 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
       <section className="mt-8 space-y-3">
         <h2 className="text-lg font-semibold">Software access</h2>
         {employee.user ? (
-          <EmployeeAccessForm
-            employeeId={employee.id}
-            name={employee.name}
-            code={employee.code}
-            permissions={grantable}
-            selectedCodes={selectedCodes}
-          />
+          <div className="rounded-xl border border-border bg-card p-4">
+            {visiblePermissions.length ? <ul className="flex flex-wrap gap-2">
+              {visiblePermissions.map((permission) => <li key={permission.code} className="rounded-full border border-border bg-muted/20 px-3 py-1.5 text-sm">{permission.name}</li>)}
+            </ul> : <p className="text-sm text-muted">No permissions assigned.</p>}
+          </div>
         ) : (
           <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted">
             This employee has no login yet. Edit the employee record and enable system login (linked user for

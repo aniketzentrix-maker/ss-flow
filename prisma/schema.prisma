@@ -42,6 +42,11 @@ model User {
   fileAssetsUploaded FileAsset[]        @relation("FileAssetUploadedBy")
   quotationsCreated  Quotation[]        @relation("QuotationCreatedBy")
   quotationsApproved Quotation[]        @relation("QuotationApprovedBy")
+  priceBooksCreated  PriceBook[]        @relation("PriceBookCreatedBy")
+  invoicesCreated    CustomerInvoice[]  @relation("InvoiceCreatedBy")
+  invoicePaymentsRecorded InvoicePayment[] @relation("InvoicePaymentRecordedBy")
+  creditNotesCreated CreditNote[] @relation("CreditNoteCreatedBy")
+  recurringInvoiceTemplates RecurringInvoiceTemplate[] @relation("RecurringInvoiceCreatedBy")
   @@map("users")
 }
 
@@ -144,6 +149,10 @@ model Plant {
   stats        PlantDailyStat[]
   sequences    NumberSequence[]
   customers    Customer[]
+  priceBooks   PriceBook[]
+  invoices     CustomerInvoice[]
+  creditNotes CreditNote[]
+  recurringInvoiceTemplates RecurringInvoiceTemplate[]
   sales        SalesOrder[]
   shipments    Shipment[]
   maintenance  MaintenanceWorkOrder[]
@@ -538,6 +547,9 @@ model MaterialMaster {
   leadItems             LeadItem[]
   quotationItems        QuotationItem[]
   purchaseOrderItems    PurchaseOrderItem[]
+  priceBookEntries      PriceBookEntry[]
+  invoiceItems          CustomerInvoiceItem[]
+  recurringInvoiceItems RecurringInvoiceTemplateItem[]
   @@unique([plantId, code])
   @@index([plantId, category])
   @@index([plantId, categoryId])
@@ -1260,6 +1272,9 @@ model Customer {
   orders    SalesOrder[]
   leads     Lead[]
   customerNotifications CustomerNotification[]
+  priceBooks PriceBook[]
+  invoices CustomerInvoice[]
+  recurringInvoiceTemplates RecurringInvoiceTemplate[]
   @@unique([plantId, code])
   @@map("customers")
 }
@@ -1279,6 +1294,7 @@ model SalesOrder {
   poAttachmentUrl String?        @map("po_attachment_url")
   advanceAmount Decimal?         @map("advance_amount") @db.Decimal(18, 2)
   quotationId   String?          @map("quotation_id") @db.Uuid
+  priceBookId   String?          @map("price_book_id") @db.Uuid
   /** Confirmed ship-to address for dispatch (from lead or edited on SO). */
   deliveryAddress String?        @map("delivery_address")
   notes         String?
@@ -1298,7 +1314,9 @@ model SalesOrder {
   jobCards         JobCard[]
   lead             Lead?    @relation("LeadSalesOrder")
   quotation        Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  priceBook        PriceBook? @relation(fields: [priceBookId], references: [id], onDelete: SetNull)
   customerNotifications CustomerNotification[]
+  invoices CustomerInvoice[]
   @@unique([plantId, number])
   @@index([quotationId])
   @@index([plantId, status, promisedDate])
@@ -1340,6 +1358,7 @@ model SalesOrderItem {
   requirements   MaterialRequirement[]
   reservations   StockReservation[]
   shipmentItems  ShipmentItem[]
+  invoiceItems   CustomerInvoiceItem[]
   @@map("sales_order_items")
 }
 
@@ -1854,6 +1873,191 @@ model LeadPublicSubmission {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   @@index([plantId, ipHash, createdAt(sort: Desc)])
   @@map("lead_public_submissions")
+}
+
+/** Commercial selling prices. Additive model; does not change existing catalog rates. */
+model PriceBook {
+  id           String           @id @db.Uuid
+  plantId      String           @map("plant_id") @db.Uuid
+  customerId   String?          @map("customer_id") @db.Uuid
+  name         String
+  description  String?
+  pricingModel String           @default("fixed") @map("pricing_model")
+  currency     String           @default("INR")
+  active       Boolean          @default(true)
+  validFrom    DateTime?        @map("valid_from") @db.Date
+  validUntil   DateTime?        @map("valid_until") @db.Date
+  createdBy    String           @map("created_by") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant        Plant            @relation(fields: [plantId], references: [id])
+  customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  creator      User             @relation("PriceBookCreatedBy", fields: [createdBy], references: [id])
+  entries      PriceBookEntry[]
+  salesOrders  SalesOrder[]
+  @@unique([plantId, name])
+  @@index([plantId, active, customerId])
+  @@map("price_books")
+}
+
+/** Quantity tiers are separate from catalog sellingPrice and existing quotation snapshots. */
+model PriceBookEntry {
+  id          String         @id @db.Uuid
+  priceBookId String         @map("price_book_id") @db.Uuid
+  materialId  String         @map("material_id") @db.Uuid
+  uom         String         @default("PCS")
+  minQty      Decimal        @default(0) @map("min_qty") @db.Decimal(18, 3)
+  maxQty      Decimal?       @map("max_qty") @db.Decimal(18, 3)
+  unitPrice   Decimal        @map("unit_price") @db.Decimal(18, 2)
+  discountPct Decimal        @default(0) @map("discount_pct") @db.Decimal(8, 4)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  priceBook   PriceBook      @relation(fields: [priceBookId], references: [id], onDelete: Cascade)
+  material    MaterialMaster @relation(fields: [materialId], references: [id])
+  @@unique([priceBookId, materialId, minQty])
+  @@index([materialId])
+  @@map("price_book_entries")
+}
+
+/** Customer invoices are commercial records only; creating them never posts stock movements. */
+model CustomerInvoice {
+  id            String                 @id @db.Uuid
+  plantId       String                 @map("plant_id") @db.Uuid
+  customerId    String                 @map("customer_id") @db.Uuid
+  salesOrderId  String?                @map("sales_order_id") @db.Uuid
+  number        String
+  status        String                 @default("draft")
+  invoiceDate   DateTime               @default(now()) @map("invoice_date") @db.Date
+  dueDate       DateTime?              @map("due_date") @db.Date
+  currency      String                 @default("INR")
+  subtotal      Decimal                @default(0) @db.Decimal(18, 2)
+  discountTotal Decimal                @default(0) @map("discount_total") @db.Decimal(18, 2)
+  taxTotal      Decimal                @default(0) @map("tax_total") @db.Decimal(18, 2)
+  total         Decimal                @default(0) @db.Decimal(18, 2)
+  amountPaid    Decimal                @default(0) @map("amount_paid") @db.Decimal(18, 2)
+  amountCredited Decimal               @default(0) @map("amount_credited") @db.Decimal(18, 2)
+  paymentTerms  String?                @map("payment_terms")
+  notes         String?
+  createdBy     String                 @map("created_by") @db.Uuid
+  sentAt        DateTime?              @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant         Plant                  @relation(fields: [plantId], references: [id])
+  customer      Customer               @relation(fields: [customerId], references: [id])
+  salesOrder    SalesOrder?            @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  creator       User                   @relation("InvoiceCreatedBy", fields: [createdBy], references: [id])
+  items         CustomerInvoiceItem[]
+  payments      InvoicePayment[]
+  creditNotes   CreditNote[]
+  recurringTemplateId String?           @map("recurring_template_id") @db.Uuid
+  recurringTemplate RecurringInvoiceTemplate? @relation(fields: [recurringTemplateId], references: [id], onDelete: SetNull)
+  @@unique([plantId, number])
+  @@index([plantId, status, invoiceDate])
+  @@index([customerId, dueDate])
+  @@index([salesOrderId])
+  @@map("customer_invoices")
+}
+
+model CustomerInvoiceItem {
+  id              String          @id @db.Uuid
+  invoiceId       String          @map("invoice_id") @db.Uuid
+  salesOrderItemId String?        @map("sales_order_item_id") @db.Uuid
+  materialId      String?         @map("material_id") @db.Uuid
+  productCode     String          @map("product_code")
+  productName     String          @map("product_name")
+  description     String?
+  quantity        Decimal         @db.Decimal(18, 3)
+  uom             String          @default("PCS")
+  unitPrice       Decimal         @map("unit_price") @db.Decimal(18, 2)
+  discountPct     Decimal         @default(0) @map("discount_pct") @db.Decimal(8, 4)
+  taxPct          Decimal         @default(0) @map("tax_pct") @db.Decimal(8, 4)
+  lineSubtotal    Decimal         @map("line_subtotal") @db.Decimal(18, 2)
+  lineDiscount    Decimal         @default(0) @map("line_discount") @db.Decimal(18, 2)
+  lineTax         Decimal         @default(0) @map("line_tax") @db.Decimal(18, 2)
+  lineTotal       Decimal         @map("line_total") @db.Decimal(18, 2)
+  invoice         CustomerInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  salesOrderItem  SalesOrderItem? @relation(fields: [salesOrderItemId], references: [id], onDelete: SetNull)
+  material        MaterialMaster? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  @@index([invoiceId])
+  @@index([salesOrderItemId])
+  @@map("customer_invoice_items")
+}
+
+model InvoicePayment {
+  id         String          @id @db.Uuid
+  invoiceId  String          @map("invoice_id") @db.Uuid
+  amount     Decimal         @db.Decimal(18, 2)
+  paidAt     DateTime        @default(now()) @map("paid_at") @db.Date
+  method     String?
+  reference  String?
+  notes      String?
+  recordedBy String          @map("recorded_by") @db.Uuid
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  invoice    CustomerInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  recorder   User            @relation("InvoicePaymentRecordedBy", fields: [recordedBy], references: [id])
+  @@index([invoiceId, paidAt])
+  @@map("invoice_payments")
+}
+
+model CreditNote {
+  id          String          @id @db.Uuid
+  plantId     String          @map("plant_id") @db.Uuid
+  invoiceId   String          @map("invoice_id") @db.Uuid
+  number      String
+  status      String           @default("issued")
+  reason      String
+  amount      Decimal          @db.Decimal(18, 2)
+  issuedAt    DateTime         @default(now()) @map("issued_at") @db.Date
+  createdBy   String           @map("created_by") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  invoice     CustomerInvoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  plant       Plant            @relation(fields: [plantId], references: [id])
+  creator     User             @relation("CreditNoteCreatedBy", fields: [createdBy], references: [id])
+  @@unique([plantId, number])
+  @@index([invoiceId, issuedAt])
+  @@map("credit_notes")
+}
+
+model RecurringInvoiceTemplate {
+  id             String                       @id @db.Uuid
+  plantId        String                       @map("plant_id") @db.Uuid
+  customerId     String                       @map("customer_id") @db.Uuid
+  name           String
+  frequency      String                       @default("monthly")
+  intervalCount  Int                          @default(1) @map("interval_count")
+  nextRunAt      DateTime                     @map("next_run_at") @db.Date
+  endAt          DateTime?                    @map("end_at") @db.Date
+  active         Boolean                      @default(true)
+  notes          String?
+  paymentTerms   String?                      @map("payment_terms")
+  createdBy      String                       @map("created_by") @db.Uuid
+  createdAt      DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plant          Plant                        @relation(fields: [plantId], references: [id])
+  customer       Customer                     @relation(fields: [customerId], references: [id])
+  creator        User                         @relation("RecurringInvoiceCreatedBy", fields: [createdBy], references: [id])
+  items          RecurringInvoiceTemplateItem[]
+  invoices       CustomerInvoice[]
+  @@index([plantId, active, nextRunAt])
+  @@map("recurring_invoice_templates")
+}
+
+model RecurringInvoiceTemplateItem {
+  id           String                    @id @db.Uuid
+  templateId   String                    @map("template_id") @db.Uuid
+  materialId   String?                   @map("material_id") @db.Uuid
+  productCode  String                    @map("product_code")
+  productName  String                    @map("product_name")
+  description  String?
+  quantity     Decimal                   @db.Decimal(18, 3)
+  uom          String                    @default("PCS")
+  unitPrice    Decimal                   @map("unit_price") @db.Decimal(18, 2)
+  discountPct  Decimal                   @default(0) @map("discount_pct") @db.Decimal(8, 4)
+  taxPct       Decimal                   @default(0) @map("tax_pct") @db.Decimal(8, 4)
+  template     RecurringInvoiceTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  material     MaterialMaster?           @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  @@index([templateId])
+  @@map("recurring_invoice_template_items")
 }
 
 model GradeMaster {

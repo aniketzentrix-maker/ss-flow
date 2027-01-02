@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { controlClass } from "@/components/ui";
 
 export type SupervisorCandidate = {
@@ -37,14 +38,18 @@ export function EmployeeSupervisorPicker({
   }, [candidates, excludeId, query]);
 
   return (
-    <div className="md:col-span-2 space-y-3 rounded-xl border border-border bg-muted/15 p-4">
-      <div>
-        <p className="text-sm font-semibold">Reporting to</p>
-        <p className="mt-1 text-xs text-muted">
+    <details className="group md:col-span-2 rounded-xl border border-border bg-muted/15 p-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <span>Reporting to</span>
+        <span className="flex items-center gap-2 text-xs font-normal text-muted">
+          {value ? "1 selected" : "None selected"}<ChevronDown aria-hidden="true" className="size-4" />
+        </span>
+      </summary>
+      <div className="mt-3 space-y-3">
+        <p className="text-xs text-muted">
           Tick the senior this employee reports to. Price approval requests go to that person&apos;s
           login. Untick to clear.
         </p>
-      </div>
       <input
         className={controlClass}
         type="search"
@@ -88,6 +93,7 @@ export function EmployeeSupervisorPicker({
           <li className="text-sm text-muted">No employees match this search.</li>
         )}
       </ul>
-    </div>
+      </div>
+    </details>
   );
 }

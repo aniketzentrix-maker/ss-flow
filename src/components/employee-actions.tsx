@@ -27,52 +27,19 @@ export type EmployeeEditValues = {
   roleIds: string[];
   supervisorId?: string;
   reportIds?: string[];
+  permissionCodes?: string[];
 };
-
-export function EmployeeAccessForm({
-  employeeId,
-  name,
-  code,
-  permissions,
-  selectedCodes,
-}: {
-  employeeId: string;
-  name: string;
-  code: string;
-  permissions: { code: string; name: string; module: string }[];
-  selectedCodes: string[];
-}) {
-  const { post, error, success, pending } = usePost();
-  const [codes, setCodes] = useState(selectedCodes);
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!codes.length) return;
-        void post(
-          `/api/v1/employees/${employeeId}`,
-          { name, code, permissionCodes: codes },
-          { redirectTo: `/employees/${employeeId}`, successMessage: "Employee access updated." },
-        );
-      }}
-    >
-      <PermissionChecklist permissions={permissions} value={codes} onChange={setCodes} />
-      {!codes.length ? <p className="text-sm text-danger">Select at least one permission.</p> : null}
-      <FormFeedback error={error} success={success} />
-      <Button pending={pending}>Save access</Button>
-    </form>
-  );
-}
 
 export function EditEmployeeForm({
   employee,
   jobRoles,
+  permissions,
   reportCandidates,
   redirectTo = "/employees",
 }: {
   employee: EmployeeEditValues;
   jobRoles: { id: string; code: string; name: string }[];
+  permissions: { code: string; name: string; module: string }[];
   reportCandidates: ReportCandidate[];
   redirectTo?: string;
 }) {
@@ -80,6 +47,7 @@ export function EditEmployeeForm({
   const [visible, setVisible] = useState(false);
   const [reportIds, setReportIds] = useState(employee.reportIds ?? []);
   const [supervisorId, setSupervisorId] = useState(employee.supervisorId ?? "");
+  const [permissionCodes, setPermissionCodes] = useState(employee.permissionCodes ?? []);
   const form = useForm({
     defaultValues: {
       ...employee,
@@ -107,6 +75,7 @@ export function EditEmployeeForm({
             designation: selected.name,
             employmentStatus: values.employmentStatus || undefined,
             roleIds: hasLogin ? [selected.id] : undefined,
+            permissionCodes: hasLogin ? permissionCodes : undefined,
             supervisorId,
             reportIds,
             password: values.password || undefined,
@@ -151,8 +120,9 @@ export function EditEmployeeForm({
             </option>
           ))}
         </select>
-        <p className="mt-1 text-xs text-muted">Permissions follow this role when the employee has login.</p>
+        <p className="mt-1 text-xs text-muted">Role is a label. Account permissions are selected separately.</p>
       </Field>
+      {hasLogin ? <div className="md:col-span-2"><PermissionChecklist permissions={permissions} value={permissionCodes} onChange={setPermissionCodes} /></div> : null}
       <Field label="Employment status">
         <select className={controlClass} {...form.register("employmentStatus")}>
           <option value="active">Active</option>

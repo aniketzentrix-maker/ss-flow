@@ -8,6 +8,7 @@ import {
   plantSetup,
 } from "@/lib/queries";
 import { listActiveDesignations } from "@/modules/rbac/designations";
+import { listAssignableRoles, listGrantablePermissions } from "@/modules/rbac/roles";
 import { directoryEntry, type DirectoryRoute } from "../entry";
 
 export default async function UserEditPage(route: DirectoryRoute) {
@@ -23,12 +24,14 @@ export default async function UserEditPage(route: DirectoryRoute) {
       </DeskFormPage>
     );
   }
-  const [departments, designations, shifts, setup, employees] = await Promise.all([
+  const [departments, designations, shifts, setup, employees, permissions, roles] = await Promise.all([
     listDepartments(session.plantIds),
     listActiveDesignations(session.plantIds),
     listShifts(session.plantIds),
     plantSetup(session.plantIds),
     listAllEmployeesForReporting(),
+    listGrantablePermissions(session),
+    listAssignableRoles(session, { customOnly: true }),
   ]);
 
   const roleCodes = user.userRoles.map((link) => link.role.code);
@@ -60,6 +63,8 @@ export default async function UserEditPage(route: DirectoryRoute) {
           supervisorId: emp?.supervisorId ?? "",
           password: "",
           addressLine: user.supplier?.contact ?? "",
+          permissionCodes: user.userPermissions.map((row) => row.permission.code),
+          assignedRoleId: user.userRoles.find((link) => !link.role.isSystem)?.roleId ?? "",
         }}
         options={{
           departments: departments.map((d) => ({ id: d.id, name: d.name })),
@@ -68,6 +73,8 @@ export default async function UserEditPage(route: DirectoryRoute) {
           plants: setup.plants.map((p) => ({ id: p.id, name: p.name, code: p.code })),
           defaultPlantIds: session.plantIds.slice(0, 1),
           managers,
+          permissions,
+          roles,
         }}
       />
     </DeskFormPage>

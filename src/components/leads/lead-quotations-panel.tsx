@@ -115,6 +115,8 @@ function validityLabel(validUntil: string, status: string, now: number) {
 
 export function LeadQuotationsPanel({
   leadId,
+  customerId = null,
+  priceBooks = [],
   canManage,
   skipPricingApproval = false,
   leadEmail = "",
@@ -123,6 +125,13 @@ export function LeadQuotationsPanel({
   companyName = "",
 }: {
   leadId: string;
+  customerId?: string | null;
+  priceBooks?: {
+    id: string;
+    name: string;
+    customerId: string | null;
+    entries: { materialId: string; uom: string; minQty: string; maxQty: string | null; unitPrice: string; discountPct: string }[];
+  }[];
   canManage: boolean;
   /** Plant admin: no senior price-approval workflow. */
   skipPricingApproval?: boolean;
@@ -767,6 +776,8 @@ export function LeadQuotationsPanel({
                   <QuotationDraftEditor
                     key={selected.id + selected.updatedAt}
                     quotationId={selected.id}
+                    customerId={customerId}
+                    priceBooks={priceBooks.filter((book) => !book.customerId || book.customerId === customerId)}
                     canEdit={canManage}
                     approving={actionPost.pending}
                     onApprove={selected.viewerCanApprovePricing && !skipsPricingApproval && !selected.approvedAt && selected.approvalRequired

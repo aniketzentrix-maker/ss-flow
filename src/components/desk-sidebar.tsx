@@ -35,7 +35,12 @@ function groupOpenByPath(pathname: string, groupId: string, hrefs: string[]) {
     );
   }
   if (groupId === "inventory") {
-    return pathname.startsWith("/inventory");
+    return (
+      pathname.startsWith("/inventory") ||
+      ["/products", "/sales", "/purchase-orders", "/suppliers"].some(
+        (href) => pathname === href || pathname.startsWith(`${href}/`),
+      )
+    );
   }
   if (groupId === "quality") {
     return pathname.startsWith("/quality") || pathname.startsWith("/maintenance");
