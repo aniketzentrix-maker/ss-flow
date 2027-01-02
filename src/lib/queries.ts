@@ -641,6 +641,7 @@ export async function listDeskUsers(plantIds: string[]) {
     },
     include: {
       userRoles: { include: { role: true } },
+      userPermissions: { include: { permission: true } },
       customer: { select: { code: true, name: true } },
       supplier: { select: { code: true, name: true } },
       employee: { select: { phone: true } },
@@ -662,6 +663,7 @@ export async function getDeskUser(id: string, plantIds: string[]) {
     },
     include: {
       userRoles: { include: { role: true } },
+      userPermissions: { include: { permission: true } },
       customer: { select: { address: true, id: true, code: true, name: true } },
       supplier: { select: { id: true, code: true, name: true, contact: true } },
       employee: {

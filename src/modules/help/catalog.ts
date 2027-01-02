@@ -150,6 +150,22 @@ const guides: Record<string, Guide> = {
       ], undefined, "/products/new"),
     ],
   },
+  "/inventory/price-books": {
+    purpose: "Set customer and volume pricing while keeping catalog rates intact.",
+    features: [feature("Create a price book", "Apply negotiated prices to quotations.", ["Choose Create price book and set the customer and validity dates.", "Add product rates and quantity limits, then save and review the prices on a quotation."])],
+  },
+  "/inventory/quotes": {
+    purpose: "Track quotations across leads.",
+    features: [feature("Review a quote", "Check revisions and approvals before sharing a document.", ["Find the quotation by lead or customer.", "Review the current revision and open the lead to manage the quotation."])],
+  },
+  "/inventory/invoices": {
+    purpose: "Bill dispatched sales orders and track payments.",
+    features: [feature("Create an invoice", "Bill quantities already dispatched.", ["Choose Create invoice and select the sales order.", "Check quantities, totals and due date before sending the invoice."])],
+  },
+  "/inventory/recurring-invoices": {
+    purpose: "Manage repeating invoices from a saved invoice snapshot.",
+    features: [feature("Schedule an invoice", "Reuse the terms of a sent invoice.", ["Open a sent invoice and choose Make recurring.", "Save the schedule and generate the next invoice when due."])],
+  },
   "/inventory": {
     purpose: "Review available, reserved, QC hold and rejected material balances for your plant.",
     features: [

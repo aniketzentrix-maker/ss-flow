@@ -304,12 +304,15 @@ function specsAlreadyInColumns(
 
 export default async function LeadDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ open?: string }>;
 }) {
   const session = await requirePage("lead.view");
   const plantIds = await plantIdsForSession(session);
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const autoOpenSalesOrder = query.open === "sales-order";
   const lead = await leadDetail(id, plantIds, session);
   if (!lead) notFound();
   const canControl = hasLeadControl(session, lead);
@@ -348,12 +351,14 @@ export default async function LeadDetailPage({
     !dealClosed && canManage;
   const canApproveQuotations =
     !dealClosed && session.permissions.has("quotation.approve");
+  const priceBookToday = new Date();
+  priceBookToday.setUTCHours(0, 0, 0, 0);
 
   const published = !["DRAFT", "DISCARDED"].includes(lead.status);
   const canSchedule = session.permissions.has("dashboard.view");
   const taskAssignees = canSchedule && canManage && published && isOpenLeadStatus(lead.status)
     ? await listLeadTaskAssignees(session, lead.plantId) : [];
-  const [sentQuotations, salesProducts, categories, saved, work] = await Promise.all([
+  const [sentQuotations, salesProducts, categories, saved, work, quotePriceBooks] = await Promise.all([
     listSentQuotationsForLead(lead.id, session),
     needsSalesProducts ? listSalesOrderProducts(plantIds) : Promise.resolve([]),
     listCategories(plantIds),
@@ -361,6 +366,13 @@ export default async function LeadDetailPage({
       where: { userId_leadId: { userId: session.userId, leadId: id } }, select: { leadId: true },
     }) : null,
     published && canSchedule ? listLeadWork(id, lead.plantId, session.userId, isAdminSession(session)) : [],
+    canManageQuotations
+      ? prisma.priceBook.findMany({
+          where: { plantId: { in: plantIds }, active: true, AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: priceBookToday } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: priceBookToday } }] }] },
+          include: { entries: { select: { materialId: true, uom: true, minQty: true, maxQty: true, unitPrice: true, discountPct: true } } },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
   ]);
 
   const productStock: Record<string, number> = {};
@@ -757,6 +769,20 @@ export default async function LeadDetailPage({
             <LeadQuotationsPanel
               key={JSON.stringify([lead.email, lead.phoneNormalized || lead.phone || lead.customer?.phone, editableItems.map(i => i.pricingVersion)])}
               leadId={lead.id}
+              customerId={lead.customerId}
+              priceBooks={quotePriceBooks.map(book => ({
+                id: book.id,
+                name: book.name,
+                customerId: book.customerId,
+                entries: book.entries.map(entry => ({
+                  materialId: entry.materialId,
+                  uom: entry.uom,
+                  minQty: entry.minQty.toString(),
+                  maxQty: entry.maxQty?.toString() ?? null,
+                  unitPrice: entry.unitPrice.toString(),
+                  discountPct: entry.discountPct.toString(),
+                })),
+              }))}
               canManage={canManageQuotations}
               canApprove={canApproveQuotations}
               skipPricingApproval={isAdminSession(session)}
@@ -777,6 +803,7 @@ export default async function LeadDetailPage({
         {showLeadPipelineActions ? (
           <LeadDetailActions
             leadId={lead.id}
+            autoOpenSalesOrder={autoOpenSalesOrder}
             status={lead.status}
             orderType={lead.orderType}
             canVerify={

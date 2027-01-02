@@ -17,6 +17,7 @@ export function CreateDialog({
   wide = false,
   triggerClassName,
   defaultOpen = false,
+  onOpen,
 }: {
   secondary?: boolean;
   closeOnSave?: boolean;
@@ -27,6 +28,7 @@ export function CreateDialog({
   children: React.ReactNode;
   /** Open immediately (e.g. deep-link from a notification). */
   defaultOpen?: boolean;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
 
@@ -56,7 +58,7 @@ export function CreateDialog({
         className={
           triggerClassName ?? (secondary ? "cursor-pointer btn-ghost" : "cursor-pointer btn-primary")
         }
-        onClick={() => setOpen(true)}
+        onClick={() => { onOpen?.(); setOpen(true); }}
       >
         {label}
       </button>

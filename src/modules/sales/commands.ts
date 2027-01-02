@@ -47,6 +47,7 @@ export async function createSalesOrder(
   session: SessionUser,
   input: {
     customerId?: string;
+    priceBookId?: string;
     newCustomer?: { name: string; phone?: string };
     requiredDeliveryDate?: string;
     promisedDate?: string;
@@ -108,12 +109,36 @@ export async function createSalesOrder(
         resolvedProducts.push({ lineIndex: i, material: { id: material.id, uom: material.uom } });
       }
 
+      const priceBook = input.priceBookId
+        ? await tx.priceBook.findFirst({
+            where: {
+              id: input.priceBookId,
+              plantId,
+              active: true,
+              OR: [{ customerId: null }, { customerId }],
+            },
+            include: { entries: true },
+          })
+        : null;
+      if (input.priceBookId && !priceBook) {
+        throw new AppError(404, "PRICE_BOOK_NOT_AVAILABLE", "That active price book is not available for this customer.");
+      }
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      if (priceBook?.validFrom && priceBook.validFrom > today) {
+        throw new AppError(409, "PRICE_BOOK_NOT_VALID", "This price book is not valid yet.");
+      }
+      if (priceBook?.validUntil && priceBook.validUntil < today) {
+        throw new AppError(409, "PRICE_BOOK_EXPIRED", "This price book has expired.");
+      }
+
       const number = await nextNumber(tx, plantId, "SO");
       const order = await tx.salesOrder.create({
         data: {
           id: uuidv7(),
           plantId,
           customerId,
+          priceBookId: priceBook?.id ?? null,
           number,
           status: "draft",
           priority: input.priority ?? "normal",
@@ -124,13 +149,24 @@ export async function createSalesOrder(
           items: {
             create: input.lines.map((line, index) => {
               const product = resolvedProducts.find((p) => p.lineIndex === index)!.material;
+              const tier = priceBook?.entries
+                .filter((entry) =>
+                  entry.materialId === product.id &&
+                  entry.uom.trim().toUpperCase() === product.uom.trim().toUpperCase() &&
+                  Number(entry.minQty) <= Number(line.qtyOrdered) &&
+                  (entry.maxQty === null || Number(entry.maxQty) >= Number(line.qtyOrdered)),
+                )
+                .sort((a, b) => Number(b.minQty) - Number(a.minQty))[0];
+              if (priceBook && !tier) {
+                throw new AppError(409, "PRICE_BOOK_TIER_NOT_FOUND", `No price tier matches ${line.qtyOrdered} ${product.uom} for the selected product.`);
+              }
               return {
                 id: uuidv7(),
                 productId: product.id,
                 qtyOrdered: line.qtyOrdered,
-                unitPrice: line.unitPrice ?? "0",
+                unitPrice: tier?.unitPrice.toString() ?? line.unitPrice ?? "0",
                 taxPct: line.taxPct ?? "0",
-                discountPct: line.discountPct ?? "0",
+                discountPct: tier?.discountPct.toString() ?? line.discountPct ?? "0",
                 uom: product.uom,
                 specs: (line.specs ?? {}) as object,
               };

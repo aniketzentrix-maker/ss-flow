@@ -38,8 +38,8 @@ test("each workspace navigation module has a documented purpose and steps", () =
 test("lead readers cannot see management guides and transfer-only users cannot see lead reports", () => {
   const reader = session(["customer-relationship-manager"], ["lead.view"]);
   const visible = helpGuidesForSession(reader, "desk");
-  assert.deepEqual(visible.map(guide => guide.href), ["/leads"]);
-  const titles = visible[0].features.map(feature => feature.title);
+  assert.deepEqual(visible.map(guide => guide.href).sort(), ["/inventory/quotes", "/leads"]);
+  const titles = visible.find(guide => guide.href === "/leads")!.features.map(feature => feature.title);
   assert.ok(titles.includes("My Follow-ups"));
   assert.ok(!titles.includes("Create or resume a lead"));
   assert.ok(!titles.includes("Transfer lead access"));

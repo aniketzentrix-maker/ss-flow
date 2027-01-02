@@ -7,6 +7,7 @@ import { UserAccountTypeFields, type UserFormOptions } from "@/components/user-a
 import { Button, Field, controlClass, emailInputProps, emailValidation, mobileInputProps, mobileValidation } from "@/components/ui";
 import { usePost } from "@/components/use-post";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { PermissionChecklist } from "@/components/employee-rbac-fields";
 
 /** Customer portal logins are temporarily disabled. */
 const USER_CREATE_ROLES = ["employee", "supplier"] as const;
@@ -25,6 +26,8 @@ type FormValues = {
   shiftId: string;
   supervisorId: string;
   addressLine: string;
+  permissionCodes: string[];
+  assignedRoleId: string;
 };
 
 export function UserCreateForm({ options, userId, contact, initial }: {
@@ -36,6 +39,7 @@ export function UserCreateForm({ options, userId, contact, initial }: {
   const editing = Boolean(userId || contact);
   const { post, error, success, pending } = usePost();
   const [visible, setVisible] = useState(false);
+  const [permissionCodes, setPermissionCodes] = useState<string[]>(initial?.permissionCodes ?? []);
   const form = useForm<FormValues>({
     defaultValues: {
       name: "",
@@ -51,6 +55,8 @@ export function UserCreateForm({ options, userId, contact, initial }: {
       shiftId: "",
       supervisorId: "",
       addressLine: "",
+      permissionCodes: [],
+      assignedRoleId: "",
       ...initial,
     },
   });
@@ -72,6 +78,8 @@ export function UserCreateForm({ options, userId, contact, initial }: {
             newDesignation: values.newDesignation?.trim() || undefined,
             employeeCode: values.employeeCode || undefined,
             addressLine: values.roleCode === "supplier" ? values.addressLine : undefined,
+            permissionCodes: values.roleCode === "employee" ? permissionCodes : undefined,
+            assignedRoleId: values.roleCode === "employee" ? values.assignedRoleId : undefined,
           },
           {
             redirectTo: "/users",
@@ -125,6 +133,8 @@ export function UserCreateForm({ options, userId, contact, initial }: {
         editing={editing}
         options={options}
       />
+      {!contact && roleCode === "employee" ? <Field label="Role"><select className={controlClass} {...form.register("assignedRoleId")}><option value="">No role label</option>{(options.roles ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select><span className="mt-1 block text-xs text-muted">The role organizes this user. Permissions are selected separately below.</span></Field> : null}
+      {!contact && roleCode === "employee" ? <div className="md:col-span-2"><PermissionChecklist permissions={options.permissions ?? []} value={permissionCodes} onChange={setPermissionCodes} /></div> : null}
       <div className="md:col-span-2 space-y-3">
         <FormFeedback error={error} success={success} />
         <Button type="submit" pending={pending}>

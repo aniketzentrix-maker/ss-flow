@@ -3,7 +3,7 @@ import { prisma } from "@/db";
 import { AppError } from "@/lib/errors";
 import { uuidv7 } from "@/lib/ids";
 import { audit, runCommand } from "@/lib/inventory/post";
-import { assertCanAssignRoles, requirePermission } from "@/lib/rbac/authz";
+import { requirePermission } from "@/lib/rbac/authz";
 
 function slugCode(name: string) {
   return name
@@ -16,10 +16,12 @@ function slugCode(name: string) {
 
 export async function listPermissionCatalog(session: SessionUser) {
   requirePermission(session, "role.manage");
-  return prisma.permission.findMany({ orderBy: [{ module: "asc" }, { name: "asc" }] });
+  const permissions = await prisma.permission.findMany({ orderBy: [{ module: "asc" }, { name: "asc" }] });
+  if (session.roles.has("admin") || session.permissions.has("plant.manage")) return permissions;
+  return permissions.filter((permission) => session.permissions.has(permission.code));
 }
 
-export async function listGrantablePermissions(session: SessionUser) {
+export async function listGrantablePermissions(session: SessionUser, includeCodes: string[] = []) {
   if (
     !session.permissions.has("employee.manage") &&
     !session.permissions.has("user.manage") &&
@@ -27,10 +29,13 @@ export async function listGrantablePermissions(session: SessionUser) {
   ) {
     throw new AppError(403, "FORBIDDEN", "You do not have access to permissions.");
   }
-  return prisma.permission.findMany({ orderBy: [{ module: "asc" }, { name: "asc" }] });
+  const permissions = await prisma.permission.findMany({ orderBy: [{ module: "asc" }, { name: "asc" }] });
+  if (session.roles.has("admin") || session.permissions.has("plant.manage")) return permissions;
+  const included = new Set(includeCodes);
+  return permissions.filter((permission) => session.permissions.has(permission.code) || included.has(permission.code));
 }
 
-export async function listAssignableRoles(session: SessionUser) {
+export async function listAssignableRoles(session: SessionUser, options?: { customOnly?: boolean }) {
   if (
     !session.permissions.has("user.manage") &&
     !session.permissions.has("employee.manage") &&
@@ -39,7 +44,7 @@ export async function listAssignableRoles(session: SessionUser) {
     throw new AppError(403, "FORBIDDEN", "You do not have access to roles.");
   }
   return prisma.role.findMany({
-    where: { isActive: true },
+    where: { isActive: true, ...(options?.customOnly ? { isSystem: false } : {}) },
     orderBy: [{ isSystem: "desc" }, { name: "asc" }],
     select: { id: true, code: true, name: true, isSystem: true },
   });
@@ -99,14 +104,12 @@ async function permissionCodesForRoleIds(roleIds: string[]) {
 
 export async function createRole(
   session: SessionUser,
-  input: { name: string; code?: string; description?: string; permissionCodes: string[] },
+  input: { name: string; code?: string; description?: string; permissionCodes?: string[] },
   key: string | null,
 ) {
   requirePermission(session, "role.manage");
   const code = slugCode(input.code?.trim() || input.name);
   if (!code) throw new AppError(400, "VALIDATION", "Enter a valid role name.");
-  const perms = await prisma.permission.findMany({ where: { code: { in: input.permissionCodes } } });
-  assertCanAssignRoles(session, [perms.map((p) => p.code)]);
   return runCommand({
     userId: session.userId,
     route: "role.create",
@@ -124,15 +127,12 @@ export async function createRole(
           isActive: true,
         },
       });
-      for (const perm of perms) {
-        await tx.rolePermission.create({ data: { roleId: role.id, permissionId: perm.id } });
-      }
       await audit(tx, {
         userId: session.userId,
         action: "role.create",
         resource: "role",
         resourceId: role.id,
-        payload: { permissionCodes: perms.map((p) => p.code) },
+        payload: { permissionCodes: [] },
       });
       return { id: role.id };
     },
@@ -142,12 +142,10 @@ export async function createRole(
 export async function updateRole(
   session: SessionUser,
   id: string,
-  input: { name: string; code?: string; description?: string; isActive?: boolean; permissionCodes: string[] },
+  input: { name: string; code?: string; description?: string; isActive?: boolean; permissionCodes?: string[] },
   key: string | null,
 ) {
   requirePermission(session, "role.manage");
-  const perms = await prisma.permission.findMany({ where: { code: { in: input.permissionCodes } } });
-  assertCanAssignRoles(session, [perms.map((p) => p.code)]);
   return runCommand({
     userId: session.userId,
     route: "role.update",
@@ -157,9 +155,6 @@ export async function updateRole(
       if (!existing) throw new AppError(404, "NOT_FOUND", "Role was not found.");
       if (existing.code === "admin" && input.isActive === false) {
         throw new AppError(409, "LAST_ADMIN", "The admin role cannot be deactivated.");
-      }
-      if (existing.isSystem && existing.code === "admin" && input.permissionCodes.length === 0) {
-        throw new AppError(409, "INVALID_STATE", "Admin role must keep permissions.");
       }
       const code = input.code ? slugCode(input.code) : existing.code;
       const dup = await tx.role.findFirst({ where: { code, id: { not: id } } });
@@ -179,16 +174,12 @@ export async function updateRole(
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         },
       });
-      await tx.rolePermission.deleteMany({ where: { roleId: id } });
-      for (const perm of perms) {
-        await tx.rolePermission.create({ data: { roleId: id, permissionId: perm.id } });
-      }
       await audit(tx, {
         userId: session.userId,
         action: "role.update",
         resource: "role",
         resourceId: id,
-        payload: { permissionCodes: perms.map((p) => p.code) },
+        payload: { permissionsChanged: false },
       });
       return { id };
     },
@@ -226,10 +217,6 @@ export async function setUserRoles(
     include: { permissions: { include: { permission: true } } },
   });
   if (roles.length !== roleIds.length) throw new AppError(400, "VALIDATION", "One or more roles are invalid.");
-  assertCanAssignRoles(
-    session,
-    roles.map((r) => r.permissions.map((p) => p.permission.code)),
-  );
   if (roles.some((r) => r.code === "admin") && !session.permissions.has("plant.manage")) {
     throw new AppError(403, "FORBIDDEN", "Only a plant administrator can assign the admin role.");
   }

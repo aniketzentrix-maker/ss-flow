@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { controlClass } from "@/components/ui";
 
 export type ReportCandidate = {
@@ -37,14 +38,16 @@ export function EmployeeReportingHierarchy({
   }, [candidates, query]);
 
   return (
-    <div className="md:col-span-2 space-y-3 rounded-xl border border-border bg-muted/15 p-4">
-      <div>
-        <p className="text-sm font-semibold">Employees reporting under {managerName}</p>
-        <p className="mt-1 text-xs text-muted">
+    <details className="group md:col-span-2 rounded-xl border border-border bg-muted/15 p-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <span>Employees reporting under {managerName}</span>
+        <span className="flex items-center gap-2 text-xs font-normal text-muted">{value.length} selected<ChevronDown aria-hidden="true" className="size-4" /></span>
+      </summary>
+      <div className="mt-3 space-y-3">
+        <p className="text-xs text-muted">
           Tick employees to assign them under {managerName}. Untick to remove. Changing manager for a
           selected employee replaces their previous reporting manager.
         </p>
-      </div>
       <input
         className={controlClass}
         type="search"
@@ -88,6 +91,7 @@ export function EmployeeReportingHierarchy({
           <li className="text-sm text-muted">No employees match this search.</li>
         )}
       </ul>
-    </div>
+      </div>
+    </details>
   );
 }

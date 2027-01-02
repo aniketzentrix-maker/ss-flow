@@ -42,6 +42,7 @@ export function LeadDetailActions({
   promisedDeliveryDate,
   competitorName: initialCompetitorName = "",
   competitorRate: initialCompetitorRate = "",
+  autoOpenSalesOrder = false,
 }: {
   leadId: string;
   status: string;
@@ -69,6 +70,7 @@ export function LeadDetailActions({
   promisedDeliveryDate?: string;
   competitorName?: string;
   competitorRate?: string;
+  autoOpenSalesOrder?: boolean;
 }) {
   const verifyPost = usePost();
   const rejectPost = usePost();
@@ -366,7 +368,7 @@ export function LeadDetailActions({
         </CreateDialog>
       ) : null}
       {canVerify || showConvert ? (
-        <CreateDialog label={canVerify ? "Sales Order · Verify requirement" : "Create Sales Order"} title={canVerify ? "Verify requirement" : "Create Sales Order"}>
+        <CreateDialog label={canVerify ? "Sales Order · Verify requirement" : "Create Sales Order"} title={canVerify ? "Verify requirement" : "Create Sales Order"} defaultOpen={autoOpenSalesOrder}>
         {canVerify ? (
           <section
             className={`space-y-3 rounded-xl border p-4 ${

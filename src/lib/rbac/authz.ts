@@ -27,10 +27,10 @@ export function requirePermission(session: SessionUser, code: string) {
   }
 }
 
-/** User may assign only roles whose permissions are a subset of their own (unless plant admin). */
+/** A user may grant only permissions they hold, unless they are a plant admin. */
 export function assertCanAssignRoles(session: SessionUser, targetRolePermissionCodes: string[][]) {
   if (session.permissions.has("plant.manage") || session.roles.has("admin")) return;
-  if (!session.permissions.has("user.manage") && !session.permissions.has("role.manage")) {
+  if (!session.permissions.has("user.manage") && !session.permissions.has("employee.manage") && !session.permissions.has("role.manage")) {
     throw new AppError(403, "FORBIDDEN", "You cannot assign roles.");
   }
   for (const codes of targetRolePermissionCodes) {

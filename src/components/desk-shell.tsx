@@ -9,6 +9,7 @@ import { DeskSidebar } from "@/components/desk-sidebar";
 import { DeskTopbar } from "@/components/desk-topbar";
 import { DeskPageNavProvider } from "@/components/desk-page-label";
 import { DeskPageNav } from "@/components/desk-page-nav";
+import { NavigationLoader } from "@/components/navigation-loader";
 import type { BellNote } from "@/components/notification-bell";
 import { NAV_ICONS, SHOP_SIDEBAR_BLOCKS, SIDEBAR_BLOCKS, type SidebarBlock } from "@/lib/desk-nav-ui";
 
@@ -61,6 +62,7 @@ export function DeskShell({
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]" data-activity-dock="">
+      <NavigationLoader />
       <div className="flex min-h-screen">
         <DeskSidebar
           items={items}

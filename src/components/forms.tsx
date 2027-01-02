@@ -2,7 +2,7 @@
 
 import { LeadThicknessField } from "@/components/leads/lead-thickness-field";
 import { LeadWidthField } from "@/components/leads/lead-width-field";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -19,6 +19,7 @@ import { SupplierPicker, type SupplierOption } from "@/components/supplier-picke
 export { SupplierForm } from "@/components/supplier-picker";
 import { usePost } from "@/components/use-post";
 import { toast } from "@/components/toast";
+import { PermissionChecklist } from "@/components/employee-rbac-fields";
 import { useConfirmModal } from "@/components/confirmation-modal";
 import {
   EmployeeSupervisorPicker,
@@ -1237,17 +1238,20 @@ export function MaintenanceForm({
 
 export function EmployeeForm({
   jobRoles,
+  permissions,
   supervisors = [],
   redirectTo = "/employees",
 }: {
-  /** Job roles for the single Role dropdown (permissions come from the selected role). */
+  /** Custom role labels available for the employee account. */
   jobRoles: { id: string; code: string; name: string }[];
+  permissions: { code: string; name: string; module: string }[];
   /** Candidates for Reporting to (Employee APIs / employee IDs). */
   supervisors?: SupervisorCandidate[];
   redirectTo?: string;
 }) {
   const { post, error, success, pending } = usePost();
   const [supervisorId, setSupervisorId] = useState("");
+  const [permissionCodes, setPermissionCodes] = useState<string[]>([]);
   const form = useForm({
     defaultValues: {
       name: "",
@@ -1281,6 +1285,7 @@ export function EmployeeForm({
             // Store role title on employee for listing/details (no free-text designation field).
             designation: selected.name,
             roleIds: loginEnabled ? [selected.id] : undefined,
+            permissionCodes: loginEnabled ? permissionCodes : undefined,
             loginEnabled,
             password: loginEnabled ? values.password : undefined,
           },
@@ -1316,7 +1321,7 @@ export function EmployeeForm({
           ))}
         </select>
         <p className="mt-1 text-xs text-muted">
-          Permissions are assigned from this role
+          Role is a label. Select this account’s permissions below
           {jobRoleId
             ? ` (${jobRoles.find((role) => role.id === jobRoleId)?.name ?? "selected"})`
             : ""}
@@ -1334,6 +1339,7 @@ export function EmployeeForm({
       </label>
       {loginEnabled ? (
         <>
+          <div className="md:col-span-2"><PermissionChecklist permissions={permissions} value={permissionCodes} onChange={setPermissionCodes} /></div>
           <Field label="Login email">
             <input
               className={controlClass}
@@ -1362,9 +1368,16 @@ const SALES_ORDER_NEW_OPTION = "__new__";
 export function SalesOrderForm({
   customers,
   products,
+  priceBooks,
 }: {
   customers: { id: string; name: string }[];
   products: { id: string; name: string; uom: string }[];
+  priceBooks: {
+    id: string;
+    name: string;
+    customerId: string | null;
+    entries: { materialId: string; uom: string; minQty: string; maxQty: string | null; unitPrice: string; discountPct: string }[];
+  }[];
 }) {
   const { post, error, success, pending } = usePost();
   const form = useForm({
@@ -1379,10 +1392,14 @@ export function SalesOrderForm({
       productId: products[0]?.id ?? "",
       qtyOrdered: "",
       unitPrice: "0",
+      priceBookId: "",
+      discountPct: "0",
     },
   });
   const customerId = useWatch({ control: form.control, name: "customerId" });
   const productId = useWatch({ control: form.control, name: "productId" });
+  const quantity = useWatch({ control: form.control, name: "qtyOrdered" });
+  const priceBookId = useWatch({ control: form.control, name: "priceBookId" });
   const requiredDeliveryDate = useWatch({ control: form.control, name: "requiredDeliveryDate" });
   const promisedDate = useWatch({ control: form.control, name: "promisedDate" });
   const isPromisedLate = Boolean(
@@ -1392,6 +1409,29 @@ export function SalesOrderForm({
   );
   const newCustomer = customerId === SALES_ORDER_NEW_OPTION;
   const lineUom = (products.find((p) => p.id === productId)?.uom ?? "PCS");
+  const applicablePriceBooks = priceBooks.filter((book) => !book.customerId || (!newCustomer && book.customerId === customerId));
+  const selectedPriceBook = applicablePriceBooks.find((book) => book.id === priceBookId);
+  const availableTiers = selectedPriceBook?.entries
+    .filter((entry) => entry.materialId === productId && entry.uom.trim().toUpperCase() === lineUom.trim().toUpperCase())
+    .sort((a, b) => Number(a.minQty) - Number(b.minQty)) ?? [];
+  const matchingTier = availableTiers
+    .filter((entry) => Number(entry.minQty) <= Number(quantity || 0) && (entry.maxQty === null || Number(entry.maxQty) >= Number(quantity || 0)))
+    .sort((a, b) => Number(b.minQty) - Number(a.minQty))[0];
+
+  useEffect(() => {
+    if (!priceBookId) return;
+    if (!selectedPriceBook) {
+      form.setValue("priceBookId", "");
+      return;
+    }
+    if (matchingTier) {
+      form.setValue("unitPrice", matchingTier.unitPrice);
+      form.setValue("discountPct", matchingTier.discountPct);
+    } else {
+      form.setValue("unitPrice", "0");
+      form.setValue("discountPct", "0");
+    }
+  }, [form, matchingTier, priceBookId, selectedPriceBook]);
 
   return (
     <form
@@ -1400,6 +1440,7 @@ export function SalesOrderForm({
         const line: Record<string, unknown> = {
           qtyOrdered: values.qtyOrdered,
           unitPrice: values.unitPrice,
+          discountPct: values.discountPct,
         };
         line.productId = values.productId;
 
@@ -1407,6 +1448,7 @@ export function SalesOrderForm({
           requiredDeliveryDate: values.requiredDeliveryDate || undefined,
           promisedDate: values.promisedDate || undefined,
           priority: values.priority,
+          priceBookId: values.priceBookId || undefined,
           notes: values.notes || undefined,
           lines: [line],
         };
@@ -1430,6 +1472,31 @@ export function SalesOrderForm({
           <option value={SALES_ORDER_NEW_OPTION}>+ Add new customer…</option>
         </select>
       </Field>
+      <Field label="Price book">
+        <select className={controlClass} {...form.register("priceBookId")}>
+          <option value="">Use entered price</option>
+          {applicablePriceBooks.map((book) => <option key={book.id} value={book.id}>{book.name}</option>)}
+        </select>
+      </Field>
+      {selectedPriceBook ? (
+        <Field label="Price tier">
+          <select
+            className={controlClass}
+            value={matchingTier ? String(matchingTier.minQty) : ""}
+            disabled={availableTiers.length === 0}
+            onChange={(event) => {
+              const tier = availableTiers.find((entry) => String(entry.minQty) === event.target.value);
+              if (!tier) return;
+              form.setValue("qtyOrdered", String(Number(tier.minQty) > 0 ? tier.minQty : 1), { shouldDirty: true, shouldValidate: true });
+              form.setValue("unitPrice", tier.unitPrice);
+              form.setValue("discountPct", tier.discountPct);
+            }}
+          >
+            <option value="">{availableTiers.length ? "Choose matching tier" : "No tiers for this product and UOM"}</option>
+            {availableTiers.map((tier) => <option key={tier.minQty} value={String(tier.minQty)}>{tier.minQty}–{tier.maxQty ?? "∞"} {lineUom} · ₹{tier.unitPrice} · {tier.discountPct}% off</option>)}
+          </select>
+        </Field>
+      ) : null}
       {newCustomer ? (
         <>
           <Field label="New customer name" required>
@@ -1451,7 +1518,11 @@ export function SalesOrderForm({
         <input className={controlClass} inputMode="decimal" {...form.register("qtyOrdered")} />
       </Field>
       <Field label={`Unit price (${formatRatePerUom(lineUom)})`}>
-        <input className={controlClass} inputMode="decimal" {...form.register("unitPrice")} />
+        <input className={controlClass} inputMode="decimal" readOnly={Boolean(selectedPriceBook)} {...form.register("unitPrice")} />
+      </Field>
+      {selectedPriceBook ? <p className="text-xs text-muted md:col-span-2">{matchingTier ? `Price book rate applied: ₹${matchingTier.unitPrice} with ${matchingTier.discountPct}% discount.` : "No quantity tier matches this product yet. Change quantity or choose another price book."}</p> : null}
+      <Field label="Discount %">
+        <input className={controlClass} inputMode="decimal" readOnly={Boolean(selectedPriceBook)} {...form.register("discountPct")} />
       </Field>
       <div className="md:col-span-2 rounded-xl border border-border bg-card p-4 space-y-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">

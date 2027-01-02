@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { FieldValues, Path, UseFormRegister } from "react-hook-form";
 
 export type DesignationOption = {
@@ -84,41 +85,44 @@ export function PermissionChecklist({
   value: string[];
   onChange: (codes: string[]) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return permissions.filter((item) => !q || `${item.name} ${item.code} ${item.module}`.toLowerCase().includes(q));
+  }, [permissions, query]);
   const modules = [...new Set(permissions.map((item) => item.module))];
   return (
-    <div className="space-y-4">
+    <div className="relative space-y-2">
       <div>
-        <p className="text-sm font-medium">What this employee can do</p>
-        <p className="text-xs text-muted">Checked screens appear in their login. Uncheck anything they should not see.</p>
+        <p className="text-sm font-medium">Permissions</p>
+        <p className="text-xs text-muted">Choose the screens and actions this account can use.</p>
       </div>
-      {modules.map((module) => (
-        <section key={module} className="rounded-xl border border-border p-3">
-          <h3 className="text-sm font-semibold">{module}</h3>
-          <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-            {permissions
-              .filter((item) => item.module === module)
-              .map((item) => (
-                <li key={item.code}>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={value.includes(item.code)}
-                      onChange={(event) => {
-                        if (event.target.checked) onChange([...value, item.code]);
-                        else onChange(value.filter((code) => code !== item.code));
-                      }}
-                    />
-                    <span>
-                      <span className="font-medium">{item.name}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{item.code}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-          </ul>
-        </section>
-      ))}
+      <button type="button" className="flex h-11 w-full items-center justify-between rounded-[10px] border border-border bg-card px-3 text-left text-sm" onClick={() => setOpen((v) => !v)}>
+        <span>{value.length ? `${value.length} permissions selected` : "Select permissions"}</span><span aria-hidden="true">⌄</span>
+      </button>
+      {open ? <div className="absolute z-30 mt-1 max-h-80 w-full overflow-auto rounded-xl border border-border bg-card p-3 shadow-xl">
+        <input className="mb-3 h-10 w-full rounded-lg border border-border px-3 text-sm" placeholder="Search permissions…" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <div className="mb-2 flex justify-between text-xs">
+          <button type="button" className="text-accent" onClick={() => onChange([...new Set([...value, ...filtered.map((p) => p.code)])])}>Select shown</button>
+          <button type="button" className="text-muted" onClick={() => onChange([])}>Clear all</button>
+        </div>
+        {modules.map((module) => {
+          const rows = filtered.filter((item) => item.module === module);
+          if (!rows.length) return null;
+          return <section key={module} className="border-t border-border py-2 first:border-0">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{module}</h3>
+            <ul className="grid gap-1 sm:grid-cols-2">{rows.map((item) => <li key={item.code}>
+              <label className="flex items-center gap-2 rounded-md px-1 py-1.5 text-sm hover:bg-muted/30">
+                <input type="checkbox" checked={value.includes(item.code)} onChange={(event) => event.target.checked ? onChange([...value, item.code]) : onChange(value.filter((code) => code !== item.code))} />
+                <span>{item.name}</span>
+              </label>
+            </li>)}</ul>
+          </section>;
+        })}
+        {!filtered.length ? <p className="py-3 text-sm text-muted">No permissions match.</p> : null}
+        <div className="sticky bottom-0 mt-2 flex justify-end border-t border-border bg-card pt-2"><button type="button" className="btn-primary px-4 py-2 text-sm" onClick={() => setOpen(false)}>Done</button></div>
+      </div> : null}
     </div>
   );
 }
@@ -137,7 +141,7 @@ export function RoleCheckboxList({
   const visible = roles.filter((r) => r.code !== "admin" || canAssignAdmin);
   return (
     <div className="md:col-span-2 space-y-2">
-      <p className="text-sm font-medium">System roles (permissions)</p>
+      <p className="text-sm font-medium">System roles</p>
       <ul className="grid gap-2 sm:grid-cols-2">
         {visible.map((role) => (
           <li key={role.id}>
